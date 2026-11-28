@@ -69,7 +69,7 @@
 - [x] 1. Red-First の確認の一時クローンでの実行で、対象のテストのファイルの読み込みの例外を、種類を問わずそのファイルのエラーとして数える（Red: モジュールの先頭でまだない属性を参照するテストのファイルが、チェックポイントで `NOT_RED`（`NO_TESTS_RAN`）になる）（GATE-23）
 - [x] 2. `record-review` と `commit-step` に `--maker-delegate-model` を加え、Checker と委任先の系統の独立と、査読の記録との一致を確かめ、査読の記録と Evidence に `maker_delegates` を残し、スキルに申告の仕方を書く（Red: Checker と同じ系統の委任先を申告しても、コミットできる）（TEAM-34）
 - [x] 3. `teams.json` のチームの `maker` に `delegation`（`forbidden`・`same-family`・`any`）を書けるようにし、チームの worktree の `commit-step` で、宣言に合わない委任先を `TEAM_PROFILE_MISMATCH:` で拒否する（Red: `forbidden` のチームで委任先を申告しても、コミットできる）（TEAM-35）
-- [ ] 4. `teams.json` のチームの `maker`・`checker` に役ごとの `skills` を書けるようにし、`path` のあるスキルの中身の SHA-256 を `team_profile` に残す（Red: `path` つきのスキルを宣言しても、`team_profile` に中身の SHA-256 がない）（TEAM-36）
+- [x] 4. `teams.json` のチームの `maker`・`checker` に役ごとの `skills` を書けるようにし、`path` のあるスキルの中身の SHA-256 を `team_profile` に残す（Red: `path` つきのスキルを宣言しても、`team_profile` に中身の SHA-256 がない）（TEAM-36）
 - [ ] 5. どれかのチームのスキルの `path` に書いたファイルを、`verify-step` と `commit-step` の保護ファイルの検査の対象にする（Red: Maker がチームの Checker のスキルを書き換えても、検証が通る）（TEAM-37）
 - [ ] 6. `verify-step` が、検証の出力を試行ごとに `.dev/verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、上書きせず、パスを標準エラーに `VERIFY_LOG:` で示す（Red: 検証を2回実行すると、1回目の出力が残らない）（DX-17）
 
