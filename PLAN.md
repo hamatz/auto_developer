@@ -71,15 +71,15 @@
 - [x] 3. `teams.json` のチームの `maker` に `delegation`（`forbidden`・`same-family`・`any`）を書けるようにし、チームの worktree の `commit-step` で、宣言に合わない委任先を `TEAM_PROFILE_MISMATCH:` で拒否する（Red: `forbidden` のチームで委任先を申告しても、コミットできる）（TEAM-35）
 - [x] 4. `teams.json` のチームの `maker`・`checker` に役ごとの `skills` を書けるようにし、`path` のあるスキルの中身の SHA-256 を `team_profile` に残す（Red: `path` つきのスキルを宣言しても、`team_profile` に中身の SHA-256 がない）（TEAM-36）
 - [x] 5. どれかのチームのスキルの `path` に書いたファイルを、`verify-step` と `commit-step` の保護ファイルの検査の対象にする（Red: Maker がチームの Checker のスキルを書き換えても、検証が通る）（TEAM-37）
-- [ ] 6. `verify-step` が、検証の出力を試行ごとに `.dev/verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、上書きせず、パスを標準エラーに `VERIFY_LOG:` で示す（Red: 検証を2回実行すると、1回目の出力が残らない）（DX-17）
+- [ ] 6. `verify-step` が、検証の出力を試行ごとに `.dev/verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、上書きせず、パスを標準エラーに `VERIFY_LOG:` で示す（Red: 検証を2回実行すると、1回目の出力が残らない）（DX-17） **[FAILED]**
 
 ## 止まっていること・判断待ち
-- なし。
+- ステップ 6（DX-17）は隔離し、Phase 85 に延期する（2026-11-29、人間が決めた）。検証で、許していない既存テスト `tests/test_gate9_temp_index.py` の2件が失敗した（`.gitignore` のない一時リポジトリで、`verify-step` の後に `?? .dev/` が増える）。Maker は既存テストを変えずに止まり、`rollback-step` で隔離した（隔離ブランチ `quarantine/6-1795884650`、新しいテストはスナップショット `.dev/quarantines/snapshot_task_6_1795884650.tar.gz` の `tests/test_dx17_verify_logs.py`）。テストではなく SPEC の置き場所の誤り: `.dev/` を無視していないリポジトリでは、ログが作業ツリーの SHA に入り、`commit-step` でコミットされる。Evidence とイベントの記録は、通常のリポジトリでは `.git/nightly_evidence/` にあり、`.dev/` は `.git` がファイルの worktree だけで使う。SPEC はフェーズの途中で変えない（Phase 70 で、途中の SPEC の変更が Bundle を INVALID にした）ので、Phase 85 の準備で DX-17 の置き場所を Evidence と同じ場所に直して入れ直す。
 
 ## 人間が行うこと（Maker は実行しない）
 - [ ] Phase 84 の準備コミット: SPEC.md（Phase 83 の要件を 4 章へ移す。INV-6 の文言。5.1 に Phase 84 の要件）、PLAN.md、BACKLOG.md（IDEA-046〜054）、docs/contracts/v0.11-draft.md、docs/contracts/phase84.md。
 - [x] 準備のコミットの前に: Phase 83 の Evidence の記録と査読の記録を `.git/nightly_evidence/archive/phase83/` に退かせる（監査の記録 `audit_stage.json` は残す）。
-- [ ] ステップ 6 の完了後:
+- [ ] ステップ 5 の完了後（ステップ 6 は Phase 85 に延期）:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
   - Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
@@ -87,6 +87,7 @@
   - ad-team-trial で、cli チームに `delegation: "forbidden"`、core チームに `delegation: "same-family"` を宣言し、委任先を申告した `commit-step` が止まること、Checker と同じ系統の委任先が `CHECKER_POLICY_VIOLATION` で止まることを確かめる。cli の Checker のスキルを `path` つきで宣言し、その変更が拒否されることを確かめる。
 
 ## 記録
+- 2026-11-29: ステップ 6（DX-17）の隔離と延期。1〜5 は完了（ステップ 3 は1回目の査読が REJECT（`delegation: null` の扱い）、2回目で APPROVE）。ステップ 6 の検証（約 16 分）は `tests/test_gate9_temp_index.py` の2件で失敗し、Maker は作業手順どおり既存テストを変えずに止まって隔離した。DX-17 が書こうとしていた試行ごとのログ（`.dev/verify_logs/task_6/attempt_1.txt`）に、この失敗の出力が残っていた。原因は SPEC（と契約書の 3.5）の置き場所の判断の誤りで、`.dev/` が無視されることを前提にしていた（準備のときは、`verify-step` の標準出力と標準エラーを確かめるテストだけを調べ、`git status` を確かめるテストを見落とした）。人間が、Phase 84 を 1〜5 で閉じ、DX-17 を Phase 85 の最初に、置き場所を直して入れ直すことに決めた。
 - 2026-11-28: Phase 84 の準備。Phase 83 の後の独立監査（`claude-opus-5-5`、対象 b55b540）は `SUCCESS`。指摘は AUD-1012（P2、GATE-22 の `loadTestsFromName` が `ImportError` 以外の読み込みの例外を外に出し、`NO_TESTS_RAN` で `NOT_RED` になる）の1件で、手元（Python 3.10）で、モジュールの先頭でまだない属性を参照するテストのファイルが、`discover` では「エラー1件」、`loadTestsFromName` では例外が外に出ることを確かめた。`enforce` で誤って止める向きなので、最初のステップで直す（GATE-23）。T の続きとして、ad-team-trial のシナリオ 3 と pstack の調べ（auto_developer_notes）から出た IDEA-046（委任で INV-6 が見えないまま崩れる）と IDEA-047（役ごとのスキルと、中身の SHA-256）を入れ、IDEA-045 を DX-17 として加える（人間が決めた。委任先の引数は `--maker-delegate-model <モデル>[=<系統>]`）。IDEA-053・IDEA-054 を BACKLOG に入れた。作業手順に、委任の申告の【手順】を1行足した（【機械】12 行、【手順】14 行）。範囲は docs/contracts/phase84.md。
 - 2026-11-28: ad-team-trial のシナリオ 3（持ち物の違う2チーム、job-20261128-185840-21ee44）。core（Maker `gemini-4-hydrogen-medium`・Checker `claude-sonnet-5-5`、スキルを宣言だけ）と cli（Maker `claude-opus-5-5`・Checker `gemini-4-hydrogen-medium`、査読の文書 `docs/cli_style.md`、検証スクリプト `scripts/verify_cli.sh`）が、それぞれ1回の検証・査読・コミットで完了し、統合して RC ができた（約3分）。cli の `verify-step` は `verify_cli.sh` を使い（Evidence の SHA-256 がファイルと一致）、Red-First は cli が `enforce`、core が `warn`（リポジトリの検証スクリプトに `red-first` の行がない）で、どちらも `CONFIRMED`。`team_profile` は Evidence と査読の記録の両方に残った。cli の Checker は、渡した規約の文書に沿って査読した。宣言の誤り（同じ系統）は `teams status` が終了コード 2、`docs/cli_style.md` の変更は `verify-step` が終了コード 10 で止めた。宣言と違うモデルでのコミットは、Linux の複製での事前の通しの確認で終了コード 4 になった。モデルの一致は、渡された名前でしか確かめていない（IDEA-046）。cli の Maker は既存のテスト3つを、アサーションを強める向きに書き換えた（ad-team-trial には既存テストの変更の決まりがない。Checker は触れなかった）。シナリオ 2 は、準備の手順（auto_developer_notes の apply.sh の最初の版）が途中で止まったため2回実行された。2回とも `src/core/` は変えなかったが、べき乗を `core` ではなく `cli` の中で計算し、不変条件 2（文書だけの規則）から外れた。Checker は2回とも指摘しなかった。
 - 2026-11-28: Phase 83 の完了後の確認。6 ステップすべて完了し、隔離は0回、査読はすべて1回目で APPROVE。Red-First（`enforce`）は6ステップとも `CONFIRMED`（`GENUINE_RED` 2、`UNHANDLED_EXCEPTION` 4）で、`enforce` で止まったステップはなかった。保護ファイルと既存テストの変更なし。査読の記録の突き合わせで、`.dev/checker/review_p83_*.txt` の6件すべてが履歴に記録された。Linux で `AUTO_DEV_REQUIRE_SANDBOX=1` 付きの全テスト（144 モジュール・1270 件）がすべて通った。Bundle は VERIFIED（Audit Stage VERIFIED）。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）も通った。
