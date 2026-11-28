@@ -4,29 +4,30 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 82 は 9815c08 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 83 は 61c88be 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 83: テーマ G を閉じ、テーマ T（チームの専門化）の最初として、チームの持ち物を宣言・保護・使用・記録する（SPEC.md 5.1: GATE-22, TEAM-29〜33）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase83.md を参照する。
+- Phase 84: Phase 83 の後の監査の指摘 AUD-1012 を直し（GATE-23）、テーマ T の続きとして、Maker の作業の委任を INV-6 の検査の対象にし（TEAM-34・35）、役ごとのスキルとその中身の記録・保護を入れる（TEAM-36・37）。あわせて、検証の出力を試行ごとに残す（DX-17、IDEA-045）（SPEC.md 5.1）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase84.md を参照する。
   - v0.11 の全体の方向と進み具合は docs/contracts/v0.11-draft.md（6 章）。
-- このフェーズから、このリポジトリの Red-First の確認は `enforce`（検証スクリプトの見出し。人間が準備のコミットで変えた）。
-- スコープ外: `teams run` の経路のチームごとのモデルとコマンド、`teams report`・ダッシュボードへの持ち物の表示、Spec Compiler によるチームの分け方の提案（Phase 84 以降）。
+- このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。ステップ 1 は、Red-First の確認そのものを直すステップである。
+- スコープ外: `teams run` の経路のチームごとのモデルとコマンド、`teams report`・ダッシュボードへの持ち物の表示、Spec Compiler によるチームの分け方の提案、委任を Maker の外から検知すること（Phase 85 以降）。
 
-## 作業手順（Phase 83・LESSONS.md に基づく）
+## 作業手順（Phase 84・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
   - Checker: `claude-sonnet-5-5`（Anthropic API 利用。環境変数 `ANTHROPIC_API_KEY` を利用）
+- 【手順（委任先の系統の検査は、commit-step が機械で行う）】 Maker は、別のモデル（サブエージェントなど）にコードやテストを書かせない。書かせた場合は、`record-review` と `commit-step` に `--maker-delegate-model <モデル>` で申告する（TEAM-34。Checker と同じ系統の委任先は終了コード 4 で拒否される）。
 - 【機械】 **Red-First の確認**: 題名に `Red-First` か `Red:` を含むステップでは、`verify-step` が、そのステップで変えたテストがチェックポイントのコードでは失敗し、今のコードでは通ることを、一時クローンの中で確かめる。このリポジトリは `enforce` なので、確かめられなければ `RED_FIRST_NOT_CONFIRMED:` で検証の失敗になる（INV-4 の回数に数える）。結果は `red_first.json` のファイルごとの理由を見て、テストが本当にチェックポイントで失敗しないなら、テストを直す。
 - 【機械】 **検証の制限時間**: 検証スクリプトの先頭の行（`# auto-dev: verify-timeout=1200`）で決まる（DX-13）。`auto-dev verify-step --checkpoint <SHA> --task-id <n>` でよい。打ち切られた場合は、出力の案内に従う。
 - 【機械】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
 - 【手順】 Checker には、指摘は要点だけにして、判定（`DECISION: APPROVE` / `DECISION: REJECT` の行、または出力全体が1つの JSON）を必ず出力の最後に書くよう求める。Checker の出力の上限（`max_tokens`）は 16384 にする（4096 では、考える部分と合わせて出力が途中で切れることがあった）。
 - 【機械】 Checker への入力は、要約・再構成しない。
-  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase83.md`
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p83_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p83_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase84.md`
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p84_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p84_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -56,38 +57,39 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase83.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase84.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- ステップ 1・3（GATE-22・TEAM-30）: 既存テストは変更しない。
-- ステップ 2（TEAM-29）: `teams status --json`・`teams prepare --json` の項目の集合を完全な一致で確かめている既存テストは、`profile` を期待に加えてよい。
-- ステップ 4（TEAM-31）: Evidence の記録の項目の集合を完全な一致で確かめている既存テストは、検証スクリプトのパスと SHA-256 の項目を期待に加えてよい。
-- ステップ 5・6（TEAM-32・TEAM-33）: `review-input` の出力先のファイルの集合、Evidence と査読の記録の項目の集合を完全な一致で確かめている既存テストは、チームの worktree の場合だけ、`team_profile.json`・`team_review_docs/`・`team_profile` を期待に加えてよい。
-- 持ち物の宣言のない `teams.json` や、`teams.json` のないリポジトリで、既存テストの結果が変わった場合は、変更せずに止まって報告する（今の挙動を変えない約束が破れている）。
-- CLI を変えたステップでは `docs/cli.md` を作り直す（既存テストの変更ではない）。
+- ステップ 1〜6: 既存テストは変更しない。
+  - ステップ 1 で、GATE-22 のテスト（`tests/test_gate22_red_first_single_file.py`）が失敗した場合は、変更せずに止まって報告する（GATE-22 の約束が破れている）。
+  - ステップ 3〜5 で、持ち物の新しい項目を宣言しない `teams.json` や、`teams.json` のないリポジトリで、既存テストの結果が変わった場合は、変更せずに止まって報告する（宣言しなければ形も挙動も今と同じ、の約束が破れている）。
+- CLI を変えたステップ（ステップ 2）では `docs/cli.md` を作り直す（既存テストの変更ではない）。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. Red-First の確認の一時クローンでの実行で、対象のテストのファイルそのものだけを読み込んで実行する（Red: 中身のない変更をした `tests/test_a.py` が、下の `tests/sub/test_a.py` の失敗で `CONFIRMED` になる）（GATE-22）
-- [x] 2. `teams.json` のチームの項目に、任意の `skills`・`maker`・`checker`・`review_docs`・`verify_script` を書けるようにし、規則に合わなければ読み込みの誤りにし、`teams status --json`・`teams prepare --json` に `profile` を示す（Red: `maker` と `checker` が同じ系統の宣言が、誤りにならない）（TEAM-29）
-- [x] 3. どれかのチームの `review_docs` と `verify_script` に書いたファイルを、`verify-step` と `commit-step` の保護ファイルの検査の対象にする（Red: Maker がチームの査読の文書を書き換えても、検証が通る）（TEAM-30）
-- [x] 4. チームの worktree の `verify-step` で、そのチームの `verify_script` を検証スクリプトとして使い（制限時間と Red-First の設定もそこから読む）、Evidence に検証スクリプトのパスと SHA-256 を残す（Red: チームの検証スクリプトが失敗しても、検証が通る）（TEAM-31）
-- [x] 5. チームの worktree の `review-input` が、出力先に `team_profile.json` と `team_review_docs/` を書き、スキルに Checker への渡し方を書く（Red: チームの worktree の `review-input` の出力に、チームの持ち物がない）（TEAM-32）
-- [x] 6. チームの worktree の `commit-step` で、宣言したモデルと実際のモデルが違えば `TEAM_PROFILE_MISMATCH:` で終了コード 4 にし、Evidence と査読の記録に `team_profile` を残す（Red: 宣言と違う Maker のモデルでコミットできる）（TEAM-33）
+- [ ] 1. Red-First の確認の一時クローンでの実行で、対象のテストのファイルの読み込みの例外を、種類を問わずそのファイルのエラーとして数える（Red: モジュールの先頭でまだない属性を参照するテストのファイルが、チェックポイントで `NOT_RED`（`NO_TESTS_RAN`）になる）（GATE-23）
+- [ ] 2. `record-review` と `commit-step` に `--maker-delegate-model` を加え、Checker と委任先の系統の独立と、査読の記録との一致を確かめ、査読の記録と Evidence に `maker_delegates` を残し、スキルに申告の仕方を書く（Red: Checker と同じ系統の委任先を申告しても、コミットできる）（TEAM-34）
+- [ ] 3. `teams.json` のチームの `maker` に `delegation`（`forbidden`・`same-family`・`any`）を書けるようにし、チームの worktree の `commit-step` で、宣言に合わない委任先を `TEAM_PROFILE_MISMATCH:` で拒否する（Red: `forbidden` のチームで委任先を申告しても、コミットできる）（TEAM-35）
+- [ ] 4. `teams.json` のチームの `maker`・`checker` に役ごとの `skills` を書けるようにし、`path` のあるスキルの中身の SHA-256 を `team_profile` に残す（Red: `path` つきのスキルを宣言しても、`team_profile` に中身の SHA-256 がない）（TEAM-36）
+- [ ] 5. どれかのチームのスキルの `path` に書いたファイルを、`verify-step` と `commit-step` の保護ファイルの検査の対象にする（Red: Maker がチームの Checker のスキルを書き換えても、検証が通る）（TEAM-37）
+- [ ] 6. `verify-step` が、検証の出力を試行ごとに `.dev/verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、上書きせず、パスを標準エラーに `VERIFY_LOG:` で示す（Red: 検証を2回実行すると、1回目の出力が残らない）（DX-17）
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 83 の準備コミット: SPEC.md（Phase 82 の要件を 4 章へ移す。5.1 に Phase 83 の要件）、PLAN.md（作業手順の印の付け替え）、BACKLOG.md、`scripts/verify_local.sh`（`red-first=enforce`）、docs/contracts/v0.11-draft.md（6 章）、docs/contracts/phase83.md。
-- [x] 準備のコミットの前に: Phase 82 の Evidence の記録と査読の記録を `.git/nightly_evidence/archive/phase82/` に退かせる（監査の記録 `audit_stage.json` は残す）。
+- [ ] Phase 84 の準備コミット: SPEC.md（Phase 83 の要件を 4 章へ移す。INV-6 の文言。5.1 に Phase 84 の要件）、PLAN.md、BACKLOG.md（IDEA-046〜054）、docs/contracts/v0.11-draft.md、docs/contracts/phase84.md。
+- [x] 準備のコミットの前に: Phase 83 の Evidence の記録と査読の記録を `.git/nightly_evidence/archive/phase83/` に退かせる（監査の記録 `audit_stage.json` は残す）。
 - [ ] ステップ 6 の完了後:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
   - Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
   - `enforce` で止まったステップがあれば、その理由が正しかったかを確かめる。
-  - ad-team-trial で、持ち物の違う2チームを宣言し、低レベルのコマンドの経路で動かす。宣言したファイルの変更と、宣言と違うモデルでのコミットが拒否されることを確かめる。
+  - ad-team-trial で、cli チームに `delegation: "forbidden"`、core チームに `delegation: "same-family"` を宣言し、委任先を申告した `commit-step` が止まること、Checker と同じ系統の委任先が `CHECKER_POLICY_VIOLATION` で止まることを確かめる。cli の Checker のスキルを `path` つきで宣言し、その変更が拒否されることを確かめる。
 
 ## 記録
+- 2026-11-28: Phase 84 の準備。Phase 83 の後の独立監査（`claude-opus-5-5`、対象 b55b540）は `SUCCESS`。指摘は AUD-1012（P2、GATE-22 の `loadTestsFromName` が `ImportError` 以外の読み込みの例外を外に出し、`NO_TESTS_RAN` で `NOT_RED` になる）の1件で、手元（Python 3.10）で、モジュールの先頭でまだない属性を参照するテストのファイルが、`discover` では「エラー1件」、`loadTestsFromName` では例外が外に出ることを確かめた。`enforce` で誤って止める向きなので、最初のステップで直す（GATE-23）。T の続きとして、ad-team-trial のシナリオ 3 と pstack の調べ（auto_developer_notes）から出た IDEA-046（委任で INV-6 が見えないまま崩れる）と IDEA-047（役ごとのスキルと、中身の SHA-256）を入れ、IDEA-045 を DX-17 として加える（人間が決めた。委任先の引数は `--maker-delegate-model <モデル>[=<系統>]`）。IDEA-053・IDEA-054 を BACKLOG に入れた。作業手順に、委任の申告の【手順】を1行足した（【機械】12 行、【手順】14 行）。範囲は docs/contracts/phase84.md。
+- 2026-11-28: ad-team-trial のシナリオ 3（持ち物の違う2チーム、job-20261128-185840-21ee44）。core（Maker `gemini-4-hydrogen-medium`・Checker `claude-sonnet-5-5`、スキルを宣言だけ）と cli（Maker `claude-opus-5-5`・Checker `gemini-4-hydrogen-medium`、査読の文書 `docs/cli_style.md`、検証スクリプト `scripts/verify_cli.sh`）が、それぞれ1回の検証・査読・コミットで完了し、統合して RC ができた（約3分）。cli の `verify-step` は `verify_cli.sh` を使い（Evidence の SHA-256 がファイルと一致）、Red-First は cli が `enforce`、core が `warn`（リポジトリの検証スクリプトに `red-first` の行がない）で、どちらも `CONFIRMED`。`team_profile` は Evidence と査読の記録の両方に残った。cli の Checker は、渡した規約の文書に沿って査読した。宣言の誤り（同じ系統）は `teams status` が終了コード 2、`docs/cli_style.md` の変更は `verify-step` が終了コード 10 で止めた。宣言と違うモデルでのコミットは、Linux の複製での事前の通しの確認で終了コード 4 になった。モデルの一致は、渡された名前でしか確かめていない（IDEA-046）。cli の Maker は既存のテスト3つを、アサーションを強める向きに書き換えた（ad-team-trial には既存テストの変更の決まりがない。Checker は触れなかった）。シナリオ 2 は、準備の手順（auto_developer_notes の apply.sh の最初の版）が途中で止まったため2回実行された。2回とも `src/core/` は変えなかったが、べき乗を `core` ではなく `cli` の中で計算し、不変条件 2（文書だけの規則）から外れた。Checker は2回とも指摘しなかった。
+- 2026-11-28: Phase 83 の完了後の確認。6 ステップすべて完了し、隔離は0回、査読はすべて1回目で APPROVE。Red-First（`enforce`）は6ステップとも `CONFIRMED`（`GENUINE_RED` 2、`UNHANDLED_EXCEPTION` 4）で、`enforce` で止まったステップはなかった。保護ファイルと既存テストの変更なし。査読の記録の突き合わせで、`.dev/checker/review_p83_*.txt` の6件すべてが履歴に記録された。Linux で `AUTO_DEV_REQUIRE_SANDBOX=1` 付きの全テスト（144 モジュール・1270 件）がすべて通った。Bundle は VERIFIED（Audit Stage VERIFIED）。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）も通った。
 - 2026-11-28: Phase 83 の準備。Phase 82 の後の独立監査（`claude-opus-5-5`、起点 5c8e960、対象 3418eaa、2 ファイル・約 20KB、1組）は `SUCCESS`。入力 1 万トークンあたりの考えた量は約 835 トークン。指摘は AUD-1011（P2、Red-First の確認が、下のディレクトリの同じ名前の別のファイルも実行する）の1件で、手元で、中身のない変更しかしていない対象のファイルが `CONFIRMED` になることを確かめた。`enforce` で誤って通る向きで、誤って止める向きではないので、`enforce` への切り替えはこの修正を待たずに行う。人間の変更: `scripts/verify_local.sh` の見出しに `# auto-dev: red-first=enforce` を加えた。これでテーマ G を閉じる（v0.11-draft の 6 章）。作業手順の印を付け替えた（テストの書き方の3行を【機械】の1行にまとめ、Red-First の確認の【機械】の行を加えた。【機械】12 行、【手順】13 行）。テーマ T の最初として、チームの持ち物の宣言・保護・使用・記録を行う。範囲は docs/contracts/phase83.md。
 - 2026-11-28: Red-First の試し直し（Linux、HEAD d15424c のコード、一時クローンでの実行）。Phase 81 の後と同じ 15 ステップに Phase 82 の4ステップを加えた 19 ステップで、19 すべてが `CONFIRMED`、今のコードでの実行はすべて `PASSED`。Phase 81 の後に誤って `NOT_RED` だった2件（fcab915 の `tests/test_sbx9_sandbox_git_env.py`、abefc3b の `tests/test_cmp15_impact_details.py`）も `CONFIRMED` になった。ステップ 3（GATE-21）で `git init` のブランチの名前を足しただけの既存テストの 22 ファイルは、正しく `NOT_RED`（`ALREADY_GREEN`）だった。macOS でも、ステップ 2〜4 の確認は `runner: clone` で `CONFIRMED`、今のコードでの実行は `PASSED` で、Phase 81 で `NOT_GREEN` だった GATE-16〜18 のテストも `CONFIRMED` になった（IDEA-043 の解消）。逆の向きの確認: テストがクローンの `origin` をたどって元のリポジトリにファイルを書くと、`REPO_MODIFIED` になった（書き込みそのものは止めない設計どおり。メッセージの変わったパスの並びが読みにくい。IDEA-044）。誤りの判定がなくなったので、**次のフェーズの準備で、このリポジトリの検証スクリプトを `red-first=enforce` に変え、テーマ G を閉じる。**
 - 2026-11-28: Phase 82 の完了後の確認。4 ステップすべて完了し、隔離は0回、査読はすべて1回目で APPROVE。ステップ 1 は、1回目の検証が約 29 分で終了コード 1 になり、2回目で通った。検証の出力ファイル（`.dev/checker/verify_p82_task1.txt`）が2回目で上書きされていて、1回目の失敗の原因は分からない（IDEA-045）。保護ファイルの変更なし。既存テストの変更は、許可した範囲（`git init` のブランチの名前、目印の組み立て、GATE-16〜18 の期待）だけだった。査読の記録の突き合わせで、`.dev/checker/review_p82_*.txt` の4件すべてが履歴に記録された。Linux で `AUTO_DEV_REQUIRE_SANDBOX=1` 付きの全テスト（134 モジュール・1206 件）がすべて通った。Bundle は VERIFIED（`AUDIT_OUTDATED` は Phase 82 の後の監査で解消する）。README（日本語・英語）の `init` の説明に、雛形の設定の行とプロジェクトの規則の段を書いた（人間の変更）。README の実行の確認（DX-1）とドキュメントのコマンドの検査（144 コマンド）は通った。
