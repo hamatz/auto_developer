@@ -204,6 +204,9 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 規則に合わない今のテストを直す（`git init` は約 55 か所、目印は2か所）。どうしても対象外にするものは、テストの中の許可の一覧に、理由とともに書く。
 - [x] **GATE-22 Red-First の確認で、対象のファイルだけを実行する（AUD-1011）**（不具合は GATE-23 で修正）: GATE-20 の一時クローンでの実行で、対象のテストのファイルそのものだけを読み込んで実行する。今は、対象のファイルのディレクトリから、ファイルの名前を型にしてテストを探すので、下のディレクトリにある同じ名前の別のファイル（例: 対象が `tests/test_a.py` のときの `tests/sub/test_a.py`）も実行し、その結果を対象のファイルの結果として数える。そのため、中身のない変更しかしていない対象のファイルが、別のファイルの失敗で `CONFIRMED` になる（`enforce` で誤って通る）。
   - 対象のファイルが、パッケージの中（`__init__.py` のあるディレクトリ）にある場合も、ない場合も、そのファイルだけを実行する。
+- [x] **GATE-23 Red-First の確認で、読み込みの例外をエラーとして数える（AUD-1012）**: GATE-20 の一時クローンでの実行で、対象のテストのファイルを読み込むときに起きた例外は、種類を問わず（`ImportError` に加え、`AttributeError`・`NameError`・`SyntaxError`・製品のモジュールが送出する例外など）、そのファイルのエラーとして数える。今は `ImportError` 以外の例外がランナーの外に出て、実行したテストが0件として扱われ、`NO_TESTS_RAN` で `NOT_RED` になる（`enforce` で、正しいステップを誤って止める）。
+  - 結果の理由は、`ImportError` のときは今と同じ `IMPORT_ERROR`、それ以外は `UNHANDLED_EXCEPTION` とする。`reason_detail` に例外の型の名前を含める。
+  - GATE-22（対象のファイルそのものだけを読み込む）は変えない。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -458,6 +461,24 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **TEAM-33 宣言したモデルで動いたことの確認と記録**: チームの worktree の中で `commit-step` を実行したとき、そのチームに `maker` や `checker` の宣言があれば、渡されたモデル（`--maker-model`・`--checker-model`、査読の記録のモデル）が、宣言したモデルと一致することを確かめる。一致しなければ、HEAD・計画ファイル・Evidence を変えずに、`TEAM_PROFILE_MISMATCH:` で始まるメッセージ（宣言と実際）を出して終了コード 4 とする。
   - Evidence と査読の記録に、そのチームの持ち物（`team_profile`。TEAM-32 の `team_profile.json` と同じ内容）を残す。スキルは、使ったと宣言したもの（`declared`）として残す（実際に使ったかは、ツールでは確かめられない）。
   - 宣言がないチームと、チームの worktree の外では、今と同じ挙動とする。
+- [x] **TEAM-34 作業の委任の申告と、委任先の系統の独立**: `record-review` と `commit-step` に、任意の `--maker-delegate-model <モデル>[=<系統>]` を加える（何回でも書ける）。Maker が、サブエージェントなどの別のモデルに作業（コードやテストを書くこと）を任せたときに、そのモデルを申告する。`=<系統>` を省略したときは、既存の系統の判定（DX-7）で決める。
+  - `commit-step` は、Checker の系統が、Maker と、申告したすべての委任先の系統と違うことを確かめる（INV-6）。同じ系統、または系統を判定できない委任先があれば、`CHECKER_POLICY_VIOLATION:` で始まるメッセージ（どの委任先か）を出して終了コード 4 とする。Evidence は消費せず、HEAD と計画ファイルも変えない（GATE-4 と同じ）。
+  - `commit-step` は、査読の記録の委任先（`record-review` で申告したもの）と、`commit-step` で申告した委任先が、順序を問わず一致することを確かめる。一致しなければ `CHECKER_POLICY_VIOLATION:` で終了コード 4 とする（`--maker-model` の照合と同じ扱い）。
+  - 査読の記録と Evidence に、委任先の一覧（`maker_delegates`。各要素は `{"model", "family", "family_source"}`）を残す。委任先を申告しなければ、この項目を書かない（記録の形は今と同じ）。
+  - `=<系統>` の値の検査（空、`unknown`、組み込みの判定との食い違い）は、DX-7 の `--maker-family` と同じく終了コード 2 とする。
+  - スキル（`/nightly-run`）に、委任したときの申告の仕方と、委任先が Checker と同じ系統になってはいけないことを書く。
+- [x] **TEAM-35 委任の扱いの宣言**: `teams.json` のチームの `maker` に、任意の `delegation`（`"forbidden"`・`"same-family"`・`"any"` のどれか）を書けるようにする。ほかの値・型は読み込みの誤り（`teams` の各コマンドの終了コード 2）とする。
+  - チームの worktree の中の `commit-step` は、`forbidden` のチームで委任先を申告していれば、`same-family` のチームで宣言の Maker と系統の違う委任先があれば、`TEAM_PROFILE_MISMATCH:` で始まるメッセージ（宣言と実際）を出して終了コード 4 とする。HEAD・計画ファイル・Evidence は変えない（TEAM-33 と同じ）。
+  - `any` と、宣言のないチームは、今と同じ挙動とする（TEAM-34 の Checker との独立だけを確かめる）。
+  - `delegation` を宣言したチームだけ、`profile`・`team_profile` の `maker` に `delegation` を示す。宣言のないチームの形は今と同じ。
+  - スキル（`/nightly-run`）に、`forbidden` のチームでは Maker が自分で書くことを書く。
+- [x] **TEAM-36 役ごとのスキルと、その中身の記録**: `teams.json` のチームの `maker`・`checker` に、任意の `skills` を書けるようにする。要素の形はチームの `skills`（TEAM-29）に、任意の `path` を加えたもの（`{"name", "version", "path"}`）。チームの `skills` は残し、両方の役のスキルとして扱う。
+  - `path` は、リポジトリの最上位からの相対パス（ファイルかディレクトリ）。glob・絶対パス・`..` を含むものは誤りとする（TEAM-29 の `review_docs` と同じ規則）。チームの `skills` の要素にも `path` を書ける。
+  - チームの worktree の中で `review-input`・`commit-step`・`record-review` が `team_profile` を作るとき、`path` のあるスキルには、その中身の SHA-256（`sha256`）を加える。ファイルはその中身の SHA-256、ディレクトリは、中のすべてのファイル（シンボリックリンクは誤り）を相対パスの順に並べ、各行を `<ディレクトリからの相対パス>\0<ファイルの SHA-256>\n` とした列の SHA-256 とする。`path` がないか、読めない場合は、`team_profile` を作れない誤り（TEAM-33 の `TEAM_PROFILE_ERROR:`）とする。
+  - `team_profile` の `skills` は、`declared` に今と同じくチームのスキルを示し、役ごとのスキルは `maker`・`checker` の中の `skills` に示す。役ごとのスキルを宣言しないチームの形は今と同じ。
+  - `teams status --json`・`teams prepare --json` の `profile` にも、役ごとのスキルを示す（`sha256` は示さない。worktree の外で計算しないため）。
+  - スキル（`/nightly-run`）に、Maker と Checker に、それぞれの役のスキルとチームのスキルを渡すことを書く。
+- [x] **TEAM-37 役ごとのスキルの保護**: どれかのチームのスキル（チームの `skills` と、役ごとの `skills`）の `path` に書いたファイル（ディレクトリなら、その下のすべてのファイル）を、保護ファイル（INV-1）として扱う。TEAM-30 と同じく、チェックポイントの時点の `teams.json` から読み、`verify-step` と `commit-step` の保護ファイルの検査で、追加・変更・削除を拒否する。
 
 ### 4.9 REL — リリースと互換性
 
@@ -703,37 +724,33 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
      Phase 81 は G の続き: Phase 80 の後の確認で、サンドボックスの中で git が動かず、Red-First の確認の `CONFIRMED` の多くが環境による失敗だったことが分かった。それを直し（SBX-9・SBX-10）、今のコードでの成功も確かめる（GATE-18）。あわせて、ファイル名の扱いの不具合（RCV-9、AUD-1009 の AUDIT-10）を直し、同じ種類の不具合を防ぐ規則をテストにする（GATE-19）。影響分析と設計の判断は docs/contracts/phase81.md を参照。
      Phase 82 は G の仕上げ: Phase 81 の後の確認と監査（AUD-1010）で残った Red-First の確認の誤り（未追跡のファイルの写し、自明な Red の判定、macOS の入れ子のサンドボックス）を、実行の場所を一時クローンに移して直す（SBX-11・GATE-20）。PLAN の【手順】のうち、テストの書き方の3つを静的なテストにし（GATE-21）、`init` の検証スクリプトの雛形に設定の行とプロジェクトの規則の場所を足す（DX-16）。影響分析と設計の判断は docs/contracts/phase82.md を参照。
      Phase 83 で G を閉じる（このリポジトリの検証スクリプトを red-first=enforce にし、監査の指摘 AUD-1011 を GATE-22 で直す）。あわせて T（チームの専門化）の最初として、teams.json にチームの持ち物（スキル・モデル・査読の文書・検証スクリプト）を宣言し、守り、使い、記録する（TEAM-29〜33）。影響分析と設計の判断は docs/contracts/phase83.md を参照。
-     Phase 84 は、Phase 83 の後の監査の指摘 AUD-1012（GATE-22 の修正で、ImportError 以外の読み込みの例外が NOT_RED になる）を GATE-23 で直し、T の続きとして、Maker の作業の委任を INV-6 の検査の対象にし（TEAM-34・35）、役ごとのスキルと、その中身の記録と保護を入れる（TEAM-36・37）。あわせて、検証の出力を試行ごとに残す（DX-17、IDEA-045）。影響分析と設計の判断は docs/contracts/phase84.md を参照。 -->
+     Phase 84 は、Phase 83 の後の監査の指摘 AUD-1012（GATE-22 の修正で、ImportError 以外の読み込みの例外が NOT_RED になる）を GATE-23 で直し、T の続きとして、Maker の作業の委任を INV-6 の検査の対象にし（TEAM-34・35）、役ごとのスキルと、その中身の記録と保護を入れる（TEAM-36・37）。あわせて、検証の出力を試行ごとに残す（DX-17、IDEA-045）。影響分析と設計の判断は docs/contracts/phase84.md を参照。
+     Phase 84 の DX-17 は、ログを .dev/ の下に書く案が、.dev/ を無視していないリポジトリでログをコミットに入れてしまうので、ステップを隔離して延期した（フェーズの途中で SPEC を変えない）。
+     Phase 85 は、Phase 84 と ad-team-trial のシナリオ 3・4 で見つかった、記録と表示の穴を埋める小さなフェーズとする: 置き場所を直した DX-17（AUD-1013）、チームのタスクの経過の記録の保全（TEAM-38）、Checker に渡す担当範囲とスキル（TEAM-39・40）、チームの検証の設定の表示（TEAM-41）、REPO_MODIFIED の示し方（GATE-24）。影響分析と設計の判断は docs/contracts/phase85.md を参照。 -->
 
-### 5.1 Phase 84 — AUD-1012 の修正、テーマ T の続き: 作業の委任と役ごとのスキル
+### 5.1 Phase 85 — 記録と表示の穴を埋める（小さな修正）
 
-- [ ] **GATE-23 Red-First の確認で、読み込みの例外をエラーとして数える（AUD-1012）**: GATE-20 の一時クローンでの実行で、対象のテストのファイルを読み込むときに起きた例外は、種類を問わず（`ImportError` に加え、`AttributeError`・`NameError`・`SyntaxError`・製品のモジュールが送出する例外など）、そのファイルのエラーとして数える。今は `ImportError` 以外の例外がランナーの外に出て、実行したテストが0件として扱われ、`NO_TESTS_RAN` で `NOT_RED` になる（`enforce` で、正しいステップを誤って止める）。
-  - 結果の理由は、`ImportError` のときは今と同じ `IMPORT_ERROR`、それ以外は `UNHANDLED_EXCEPTION` とする。`reason_detail` に例外の型の名前を含める。
-  - GATE-22（対象のファイルそのものだけを読み込む）は変えない。
-- [ ] **TEAM-34 作業の委任の申告と、委任先の系統の独立**: `record-review` と `commit-step` に、任意の `--maker-delegate-model <モデル>[=<系統>]` を加える（何回でも書ける）。Maker が、サブエージェントなどの別のモデルに作業（コードやテストを書くこと）を任せたときに、そのモデルを申告する。`=<系統>` を省略したときは、既存の系統の判定（DX-7）で決める。
-  - `commit-step` は、Checker の系統が、Maker と、申告したすべての委任先の系統と違うことを確かめる（INV-6）。同じ系統、または系統を判定できない委任先があれば、`CHECKER_POLICY_VIOLATION:` で始まるメッセージ（どの委任先か）を出して終了コード 4 とする。Evidence は消費せず、HEAD と計画ファイルも変えない（GATE-4 と同じ）。
-  - `commit-step` は、査読の記録の委任先（`record-review` で申告したもの）と、`commit-step` で申告した委任先が、順序を問わず一致することを確かめる。一致しなければ `CHECKER_POLICY_VIOLATION:` で終了コード 4 とする（`--maker-model` の照合と同じ扱い）。
-  - 査読の記録と Evidence に、委任先の一覧（`maker_delegates`。各要素は `{"model", "family", "family_source"}`）を残す。委任先を申告しなければ、この項目を書かない（記録の形は今と同じ）。
-  - `=<系統>` の値の検査（空、`unknown`、組み込みの判定との食い違い）は、DX-7 の `--maker-family` と同じく終了コード 2 とする。
-  - スキル（`/nightly-run`）に、委任したときの申告の仕方と、委任先が Checker と同じ系統になってはいけないことを書く。
-- [ ] **TEAM-35 委任の扱いの宣言**: `teams.json` のチームの `maker` に、任意の `delegation`（`"forbidden"`・`"same-family"`・`"any"` のどれか）を書けるようにする。ほかの値・型は読み込みの誤り（`teams` の各コマンドの終了コード 2）とする。
-  - チームの worktree の中の `commit-step` は、`forbidden` のチームで委任先を申告していれば、`same-family` のチームで宣言の Maker と系統の違う委任先があれば、`TEAM_PROFILE_MISMATCH:` で始まるメッセージ（宣言と実際）を出して終了コード 4 とする。HEAD・計画ファイル・Evidence は変えない（TEAM-33 と同じ）。
-  - `any` と、宣言のないチームは、今と同じ挙動とする（TEAM-34 の Checker との独立だけを確かめる）。
-  - `delegation` を宣言したチームだけ、`profile`・`team_profile` の `maker` に `delegation` を示す。宣言のないチームの形は今と同じ。
-  - スキル（`/nightly-run`）に、`forbidden` のチームでは Maker が自分で書くことを書く。
-- [ ] **TEAM-36 役ごとのスキルと、その中身の記録**: `teams.json` のチームの `maker`・`checker` に、任意の `skills` を書けるようにする。要素の形はチームの `skills`（TEAM-29）に、任意の `path` を加えたもの（`{"name", "version", "path"}`）。チームの `skills` は残し、両方の役のスキルとして扱う。
-  - `path` は、リポジトリの最上位からの相対パス（ファイルかディレクトリ）。glob・絶対パス・`..` を含むものは誤りとする（TEAM-29 の `review_docs` と同じ規則）。チームの `skills` の要素にも `path` を書ける。
-  - チームの worktree の中で `review-input`・`commit-step`・`record-review` が `team_profile` を作るとき、`path` のあるスキルには、その中身の SHA-256（`sha256`）を加える。ファイルはその中身の SHA-256、ディレクトリは、中のすべてのファイル（シンボリックリンクは誤り）を相対パスの順に並べ、各行を `<ディレクトリからの相対パス>\0<ファイルの SHA-256>\n` とした列の SHA-256 とする。`path` がないか、読めない場合は、`team_profile` を作れない誤り（TEAM-33 の `TEAM_PROFILE_ERROR:`）とする。
-  - `team_profile` の `skills` は、`declared` に今と同じくチームのスキルを示し、役ごとのスキルは `maker`・`checker` の中の `skills` に示す。役ごとのスキルを宣言しないチームの形は今と同じ。
-  - `teams status --json`・`teams prepare --json` の `profile` にも、役ごとのスキルを示す（`sha256` は示さない。worktree の外で計算しないため）。
-  - スキル（`/nightly-run`）に、Maker と Checker に、それぞれの役のスキルとチームのスキルを渡すことを書く。
-- [ ] **TEAM-37 役ごとのスキルの保護**: どれかのチームのスキル（チームの `skills` と、役ごとの `skills`）の `path` に書いたファイル（ディレクトリなら、その下のすべてのファイル）を、保護ファイル（INV-1）として扱う。TEAM-30 と同じく、チェックポイントの時点の `teams.json` から読み、`verify-step` と `commit-step` の保護ファイルの検査で、追加・変更・削除を拒否する。
-- [ ] **DX-17 検証の出力を試行ごとに残す（IDEA-045）**: `verify-step` は、検証スクリプトの出力（標準出力と標準エラー）を、試行ごとに `.dev/verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、前の試行のファイルを上書きしない（`<番号>` は、そのディレクトリにあるファイルの番号の最大値の次。1 から始める）。検証の成功・失敗・打ち切り（DX-13）のどれでも書く。今は、作業手順で出力を手でファイルに保存していて、やり直すと上書きされ、前の失敗の原因が分からなくなる（Phase 82 のステップ 1）。
+- [ ] **DX-17 検証の出力を試行ごとに残す（IDEA-045、AUD-1013）**: `verify-step` は、検証スクリプトの出力（標準出力と標準エラー）を、試行ごとに、Evidence の記録と同じ場所の下の `verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、前の試行のファイルを上書きしない。Evidence の記録と同じ場所とは、通常のリポジトリでは `.git/nightly_evidence/`、`.git` がファイルの worktree（チームの worktree）では `.dev/evidence/` である（`evidence.py` の決め方に従う）。`<番号>` は、そのディレクトリにあるファイルの番号の最大値の次（1 から始める）。検証の成功・失敗・打ち切り（DX-13）のどれでも書く。
+  - **作業ツリーを変えない**: ログを書いても、`verify-step` の前後で `git status --porcelain` は変わらず（GATE-9）、ログは作業ツリーの SHA（Evidence の `tree_sha`）にもコミットにも入らない。`.dev/` を `.gitignore` に書いていないリポジトリでも同じ。（Phase 84 の最初の案は `.dev/verify_logs/` に書き、`.dev/` を無視していないリポジトリでログがコミットに入るため、隔離した。）
   - ファイルの先頭に、タスク・チェックポイント・開始と終了の時刻・終了コード（打ち切りなら、そのこと）・使った検証スクリプトのパス（TEAM-31 のチームの検証スクリプトを含む）を書く。
   - 出力が 1 MiB を超える場合は、末尾の 1 MiB だけを残し、先頭を捨てたことをファイルの先頭に書く。
   - 書いたファイルのパスを、標準エラーに `VERIFY_LOG: <パス>` の1行で示す。標準出力の形は変えない。
-  - 書き込みに失敗しても、検証の結果と終了コードは変えない（`VERIFY_LOG_WARNING:` で始まる警告を標準エラーに出す）。
-  - INV-4 の失敗の数え方、Evidence の発行は変えない。
+  - 書き込みに失敗しても、検証の結果と終了コードは変えない（`VERIFY_LOG_WARNING:` で始まる警告を標準エラーに出す）。INV-4 の数え方、Evidence の発行は変えない。
+- [ ] **TEAM-38 チームのタスクの経過の記録を残す（IDEA-055）**: `teams integrate` がチームの Evidence Bundle を保全するとき、あわせて、各チームの worktree の中のイベントの記録（`.dev/metrics/events.jsonl`）と、査読の記録と履歴（`.dev/evidence/reviews/` の下のすべてのファイル）を、本体の `.dev/integration_jobs/<job_id>/history/<team_id>/` に、元の相対パスの形のまま写す。今は、これらが `teams cleanup` で worktree ごと消え、Bundle にも入らないので、片付けた後は、チームのタスクの試行の回数や REJECT の有無を確かめられない。
+  - 写したファイルのパスと SHA-256 の一覧を、ジョブの記録（`job.json`）の各チームの `history_files` に残す。
+  - `teams cleanup` は、統合していないジョブ（`--force` を含む）でも、worktree を消す前に、まだ写していなければ同じように写す。写せなかった場合は、`--force` がなければ消さずに止まる（`TEAM_CLEANUP_ERROR:`）。
+  - チームの Evidence Bundle の形式（`bundle_manifest.json` と中のファイル）は変えない。
+- [ ] **TEAM-39 機械が使う担当範囲を Checker に示す（IDEA-057）**: チームの worktree の `review-input` が書く `team_profile.json` と、Evidence・査読の記録の `team_profile` に、機械の担当範囲の検査（BoundaryGuard）が実際に使う担当範囲（`owns`。`teams.json` の `owns` に、チームの計画ファイルを自動で加えたもの）と、計画ファイルのパス（`plan`）を加える。今は Checker に `teams.json` の `owns` しか渡らず、計画ファイルの完了の印（ツールが付ける）を、担当範囲の外の変更と見なす Checker がある（ad-team-trial のシナリオ 4 の REJECT）。
+  - スキル（`/nightly-run`）に、計画ファイルの完了の印はツールが付けるもので、担当範囲の中であることを書く。
+- [ ] **TEAM-40 Checker のスキルの写し（IDEA-056）**: チームの worktree の `review-input` は、そのチームの Checker が使うスキル（チームの `skills` と `checker.skills`）のうち `path` のあるものの写しを、出力先の `team_skills/` の下に、元のパスの形のまま書く（ディレクトリなら、その下のすべてのファイル）。今は `team_profile.json` に名前・`path`・`sha256` が入るだけで、Checker にスキルが渡るかはエージェントの手順に任されている。
+  - 写したファイルの中身は、`team_profile.json` の `sha256`（TEAM-36 の求め方）と一致すること。一致しなければ、`review-input` を誤り（`TEAM_PROFILE_ERROR:`）とする。
+  - `path` のあるスキルがないチームでは、`team_skills/` を作らない（出力の形は今と同じ）。
+  - スキル（`/nightly-run`）に、Checker に `team_skills/` の下のファイルを渡すことを書く。
+- [ ] **TEAM-41 チームの検証の設定を示す（IDEA-053）**: `teams status --json` と `teams prepare --json` の各チームの `profile` に、`verification` を加える。中身は、そのチームの worktree の `verify-step` が使う検証スクリプトのパス（`verify_script`。チームの `verify_script` があればそれ、なければリポジトリの `scripts/verify_local.sh`）、その出どころ（`source`: `team` か `repo`）、その検証スクリプトから読む Red-First の設定（`red_first`: `off`・`warn`・`enforce`。GATE-16）と制限時間（`verify_timeout`。DX-13）。今は、チームごとに Red-First の強さが違うこと（ad-team-trial のシナリオ 3・4 では、core は `warn`、cli は `enforce`）が見えない。
+  - 検証スクリプトの設定の行が読めない場合は、`teams` の各コマンドの読み込みの誤りにせず、`red_first`・`verify_timeout` を `null`、`error` に理由を示す。
+  - `profile` の既存の項目（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）の形は変えない。
+- [ ] **GATE-24 `REPO_MODIFIED` の示し方（IDEA-044）**: Red-First の確認が `REPO_MODIFIED`（GATE-20）になったときの `reason_detail` に、実行の前後で状態が変わったパスだけを、重ねずに、パスの順に、変わり方（`added`・`modified`・`deleted`）とあわせて示す。今は、前後の状態の行をそのままつないでいて読みにくい（例: `PWNED.txt, PWNED.txt ?? src/m.py ?? tests/test_evil.py , src/m.py ?? tests/test_evil.py`）。
+  - 判定（`REPO_MODIFIED` になる条件）は変えない。
 
 ## 6. スコープ外
 
