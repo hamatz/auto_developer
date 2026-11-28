@@ -410,8 +410,14 @@ print(json.dumps(data))
             files_to_check.update(paths)
         return files_to_check
 
-    def _get_team_protected_paths(self, checkpoint: str) -> set[str]:
-        """チェックポイント時点の teams.json に宣言された review_docs / verify_script の一覧を返す (TEAM-30)。"""
+    def _get_team_protected_paths(self, checkpoint: str) -> tuple[set[str], set[str]]:
+        """チェックポイント時点の teams.json に宣言された保護対象パスを返す (TEAM-30 / TEAM-37)。
+
+        Returns:
+            (exact_paths, skill_paths):
+                exact_paths は review_docs / verify_script（完全一致）。
+                skill_paths はチーム・役ごとの skills[*].path（ファイルまたはディレクトリ配下）。
+        """
         from auto_developer.manifest import (
             ManifestValidationError,
             _normalize_rel_path,
@@ -421,33 +427,57 @@ print(json.dumps(data))
         try:
             manifest = load_committed_teams_manifest(self.repo_dir, ref=checkpoint)
         except (ManifestValidationError, OSError, subprocess.SubprocessError, ValueError):
-            return set()
+            return set(), set()
         if manifest is None:
-            return set()
+            return set(), set()
 
-        protected: set[str] = set()
+        exact_paths: set[str] = set()
+        skill_paths: set[str] = set()
         for team in manifest.teams:
             for doc_path in team.review_docs:
-                norm = _normalize_rel_path(doc_path)
+                norm = _normalize_rel_path(doc_path).rstrip("/")
                 if norm:
-                    protected.add(norm)
+                    exact_paths.add(norm)
             if team.verify_script:
-                norm_vs = _normalize_rel_path(team.verify_script)
+                norm_vs = _normalize_rel_path(team.verify_script).rstrip("/")
                 if norm_vs:
-                    protected.add(norm_vs)
-        return protected
+                    exact_paths.add(norm_vs)
+            skill_lists: list[list[dict[str, str]]] = [team.skills]
+            if isinstance(team.maker, dict) and isinstance(team.maker.get("skills"), list):
+                skill_lists.append(team.maker["skills"])
+            if isinstance(team.checker, dict) and isinstance(team.checker.get("skills"), list):
+                skill_lists.append(team.checker["skills"])
+            for s_list in skill_lists:
+                for skill in s_list:
+                    if isinstance(skill, dict) and isinstance(skill.get("path"), str):
+                        norm_sp = _normalize_rel_path(skill["path"]).rstrip("/")
+                        if norm_sp and norm_sp != ".":
+                            skill_paths.add(norm_sp)
+        return exact_paths, skill_paths
+
+    @staticmethod
+    def _is_team_protected_file(
+        file_path: str,
+        exact_paths: set[str],
+        skill_paths: set[str],
+    ) -> bool:
+        """ファイルパスがチームの保護対象（完全一致またはスキルディレクトリ配下）か判定する。"""
+        if file_path in exact_paths:
+            return True
+        return any(file_path == sp or file_path.startswith(f"{sp}/") for sp in skill_paths)
 
     def get_modified_protected_files(
         self, checkpoint: str, allow_immunity_additions: bool = False
     ) -> list[str]:
         """チェックポイント以降に変更・追加された保護ファイルのパス一覧を返す。"""
         files_to_check = self._collect_changed_files(checkpoint)
-        team_protected = self._get_team_protected_paths(checkpoint)
+        exact_paths, skill_paths = self._get_team_protected_paths(checkpoint)
         patterns = self.BASE_PROTECTED_PATTERNS if allow_immunity_additions else self.PROTECTED_PATTERNS
         matched = [
             fp
             for fp in sorted(files_to_check)
-            if fp in team_protected or any(pat.search(fp) for pat in patterns)
+            if self._is_team_protected_file(fp, exact_paths, skill_paths)
+            or any(pat.search(fp) for pat in patterns)
         ]
         if allow_immunity_additions:
             for fp in sorted(files_to_check):
@@ -471,11 +501,11 @@ print(json.dumps(data))
         既存の免疫テストの変更・削除・改変は依然として厳格に遮断する。
         さらに、新規追加されるファイルは通常ファイル（非symlink）かつ test_*.py の命名規則を満たす必要がある。
         """
-        team_protected = self._get_team_protected_paths(checkpoint)
+        exact_paths, skill_paths = self._get_team_protected_paths(checkpoint)
         if not allow_immunity_additions:
             files_to_check = self._collect_changed_files(checkpoint)
             for file_path in files_to_check:
-                if file_path in team_protected:
+                if self._is_team_protected_file(file_path, exact_paths, skill_paths):
                     return False
                 for pattern in self.PROTECTED_PATTERNS:
                     if pattern.search(file_path):
@@ -486,7 +516,7 @@ print(json.dumps(data))
         # A. 基本保護対象 (.github/, SPEC.md, scripts/verify_local.sh, teams.json, 承認IR, チーム宣言ファイル) の検査
         files_to_check_base = self._collect_changed_files(checkpoint)
         for file_path in files_to_check_base:
-            if file_path in team_protected:
+            if self._is_team_protected_file(file_path, exact_paths, skill_paths):
                 return False
             for pattern in self.BASE_PROTECTED_PATTERNS:
                 if pattern.search(file_path):
