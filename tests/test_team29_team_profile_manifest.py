@@ -272,6 +272,12 @@ class TestTeam29CliIntegration(unittest.TestCase):
                     "checker": {"model": "claude-sonnet-4", "family": "claude"},
                     "review_docs": ["docs/design.md"],
                     "verify_script": "scripts/verify_ui.sh",
+                    "verification": {
+                        "verify_script": "scripts/verify_ui.sh",
+                        "source": "team",
+                        "red_first": "warn",
+                        "verify_timeout": 300,
+                    },
                 },
             )
 

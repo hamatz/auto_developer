@@ -71,7 +71,7 @@
 - [x] 2. `teams integrate` と `teams cleanup` が、チームの worktree のイベントの記録と査読の記録・履歴を、`.dev/integration_jobs/<job_id>/history/<team_id>/` に写し、`job.json` に `history_files` を残す（Red: 片付けた後に、チームのタスクのイベントの記録が残っていない）（TEAM-38）
 - [x] 3. チームの worktree の `review-input` の `team_profile.json` と、Evidence・査読の記録の `team_profile` に、機械が使う担当範囲（計画ファイルを含む `owns`）と `plan` を加え、スキルに計画ファイルの完了の印の扱いを書く（Red: `team_profile.json` に計画ファイルを含む担当範囲がない）（TEAM-39）
 - [x] 4. チームの worktree の `review-input` が、Checker のスキルのうち `path` のあるものを `team_skills/` に写し、`sha256` との一致を確かめ、スキルに渡し方を書く（Red: `checker.skills` を `path` つきで宣言しても、`review-input` の出力にスキルの写しがない）（TEAM-40）
-- [ ] 5. `teams status --json` と `teams prepare --json` の `profile` に、チームが使う検証スクリプト・その出どころ・Red-First の設定・制限時間（`verification`）を示す（Red: `profile` に、チームが使う Red-First の設定がない）（TEAM-41）
+- [x] 5. `teams status --json` と `teams prepare --json` の `profile` に、チームが使う検証スクリプト・その出どころ・Red-First の設定・制限時間（`verification`）を示す（Red: `profile` に、チームが使う Red-First の設定がない）（TEAM-41）
 - [ ] 6. Red-First の確認の `REPO_MODIFIED` の `reason_detail` に、変わったパスだけを、重ねずに、変わり方とあわせて示す（Red: 同じパスが `reason_detail` に2回以上現れる）（GATE-24）
 
 ## 止まっていること・判断待ち

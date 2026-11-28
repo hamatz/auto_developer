@@ -34,7 +34,7 @@ from auto_developer.integration_gate import (
 )
 from auto_developer.manifest import ManifestValidationError, TeamManifest, load_teams_manifest
 from auto_developer.models import JobState
-from auto_developer.verifier import resolve_verify_timeout
+from auto_developer.verifier import resolve_red_first_mode, resolve_verify_timeout
 from auto_developer.worktree import SECRET_PATTERNS, WorktreeError, WorktreeInfo, WorktreeManager
 
 logger = logging.getLogger(__name__)
@@ -1716,7 +1716,12 @@ def prepare_teams_job(
             "branch": f"team/{team.id}",
             "worktree_path": str(wt_paths[team.id]),
             "plan": team.plan,
-            "profile": team.to_profile_dict(),
+            "profile": _build_team_profile_with_verification(
+                team.to_profile_dict(),
+                verify_script_rel=team.verify_script,
+                repo_dir=resolved_repo,
+                wt_path=wt_paths[team.id],
+            ),
         }
         for team in manifest.teams
     ]
@@ -1732,6 +1737,61 @@ def prepare_teams_job(
     }
     _save_team_job_record(resolved_repo, payload)
     return payload, 0, ""
+
+
+def _build_team_verification_profile(
+    verify_script_rel: str | None,
+    repo_dir: Path,
+    wt_path: Path | None,
+) -> dict[str, Any]:
+    """チームの検証スクリプト・出どころ・Red-First・制限時間を解決して返す (TEAM-41)。"""
+    if verify_script_rel:
+        effective_rel = verify_script_rel
+        source = "team"
+    else:
+        effective_rel = "scripts/verify_local.sh"
+        source = "repo"
+
+    if wt_path is not None and wt_path.exists():
+        wt_candidate = wt_path / effective_rel
+        script_path = wt_candidate if wt_candidate.exists() else (repo_dir / effective_rel)
+    else:
+        script_path = repo_dir / effective_rel
+
+    try:
+        red_first = resolve_red_first_mode(script_path)
+        verify_timeout, _ = resolve_verify_timeout(None, script_path)
+    except (ValueError, OSError) as err:
+        return {
+            "verify_script": effective_rel,
+            "source": source,
+            "red_first": None,
+            "verify_timeout": None,
+            "error": str(err),
+        }
+
+    return {
+        "verify_script": effective_rel,
+        "source": source,
+        "red_first": red_first,
+        "verify_timeout": verify_timeout,
+    }
+
+
+def _build_team_profile_with_verification(
+    profile: dict[str, Any],
+    verify_script_rel: str | None,
+    repo_dir: Path,
+    wt_path: Path | None,
+) -> dict[str, Any]:
+    """チーム profile 辞書に verification 情報を付加して返す (TEAM-41)。"""
+    result = dict(profile)
+    result["verification"] = _build_team_verification_profile(
+        verify_script_rel=verify_script_rel,
+        repo_dir=repo_dir,
+        wt_path=wt_path,
+    )
+    return result
 
 
 def _parse_plan_counts(
@@ -1951,7 +2011,7 @@ def get_teams_status(
             if raw_err:
                 worker_error = str(raw_err).strip() or None
 
-        profile = (
+        base_profile = (
             m_team.to_profile_dict()
             if m_team is not None
             else {
@@ -1961,6 +2021,12 @@ def get_teams_status(
                 "review_docs": [],
                 "verify_script": None,
             }
+        )
+        profile = _build_team_profile_with_verification(
+            base_profile,
+            verify_script_rel=m_team.verify_script if m_team is not None else None,
+            repo_dir=resolved_repo,
+            wt_path=wt_path if wt_exists else None,
         )
 
         team_statuses.append(
