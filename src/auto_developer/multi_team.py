@@ -1344,6 +1344,114 @@ def _team_job_record_path(repo_dir: Path, job_id: str) -> Path:
     return repo_dir / ".dev" / "integration_jobs" / job_id / "job.json"
 
 
+def _preserve_team_history(
+    resolved_repo: Path,
+    job_id: str,
+    team_id: str,
+    wt_path: Path,
+) -> list[dict[str, str]]:
+    """TEAM-38: worktree 内のイベント記録と査読履歴を本体の integration_jobs/<job_id>/history/<team_id>/ へ写す。"""
+    if not wt_path.is_dir():
+        return []
+
+    sources: list[tuple[str, Path]] = []
+    events_src = wt_path / ".dev" / "metrics" / "events.jsonl"
+    if events_src.is_file():
+        sources.append((".dev/metrics/events.jsonl", events_src))
+
+    reviews_root = wt_path / ".dev" / "evidence" / "reviews"
+    if reviews_root.is_dir():
+        for candidate in sorted(reviews_root.rglob("*")):
+            if candidate.is_file():
+                rel_posix = candidate.relative_to(wt_path).as_posix()
+                sources.append((rel_posix, candidate))
+
+    sources.sort(key=lambda item: item[0])
+    dest_root = resolved_repo / ".dev" / "integration_jobs" / job_id / "history" / team_id
+    preserved: list[dict[str, str]] = []
+
+    for rel_posix, src_file in sources:
+        src_bytes = src_file.read_bytes()
+        src_sha = hashlib.sha256(src_bytes).hexdigest()
+        dest_file = dest_root / rel_posix
+
+        if dest_file.is_file():
+            existing_sha = hashlib.sha256(dest_file.read_bytes()).hexdigest()
+            if existing_sha == src_sha:
+                preserved.append({"path": rel_posix, "sha256": existing_sha})
+                continue
+
+        dest_file.parent.mkdir(parents=True, exist_ok=True)
+        tmp_file = dest_file.parent / f"{dest_file.name}.tmp_{os.getpid()}_{time.time_ns()}"
+        try:
+            shutil.copy2(src_file, tmp_file)
+            copied_sha = hashlib.sha256(tmp_file.read_bytes()).hexdigest()
+            if copied_sha != src_sha:
+                raise OSError(
+                    f"SHA-256 mismatch while preserving '{rel_posix}' for team '{team_id}'"
+                )
+            os.replace(tmp_file, dest_file)
+        except Exception:
+            if tmp_file.exists():
+                try:
+                    tmp_file.unlink()
+                except OSError:
+                    pass
+            raise
+        preserved.append({"path": rel_posix, "sha256": copied_sha})
+
+    return preserved
+
+
+def _is_team_history_already_preserved(
+    resolved_repo: Path,
+    job_id: str,
+    team_id: str,
+    job_rec: dict[str, Any] | None,
+) -> bool:
+    """job.json の history_files と実ファイルが揃っているか確認する (TEAM-38)。"""
+    if job_rec is None or not isinstance(job_rec.get("teams"), list):
+        return False
+    entry = next(
+        (e for e in job_rec["teams"] if isinstance(e, dict) and e.get("team_id") == team_id),
+        None,
+    )
+    if entry is None or not isinstance(entry.get("history_files"), list):
+        return False
+    hist_dir = resolved_repo / ".dev" / "integration_jobs" / job_id / "history" / team_id
+    for item in entry["history_files"]:
+        if not isinstance(item, dict) or not item.get("path"):
+            return False
+        if not (hist_dir / str(item["path"])).is_file():
+            return False
+    return True
+
+
+def _record_team_history_files(
+    job_rec: dict[str, Any] | None,
+    history_by_team: dict[str, list[dict[str, str]]],
+) -> None:
+    """job.json の各チーム項目へ history_files を反映する (TEAM-38)。"""
+    if job_rec is None or not history_by_team:
+        return
+    teams_list = job_rec.get("teams")
+    if not isinstance(teams_list, list):
+        teams_list = []
+        job_rec["teams"] = teams_list
+    by_tid = {
+        str(e["team_id"]): e
+        for e in teams_list
+        if isinstance(e, dict) and e.get("team_id")
+    }
+    for tid, entries in history_by_team.items():
+        if tid in by_tid:
+            by_tid[tid]["history_files"] = entries
+        else:
+            new_entry: dict[str, Any] = {"team_id": tid, "history_files": entries}
+            teams_list.append(new_entry)
+            by_tid[tid] = new_entry
+
+
 def _save_team_job_record(repo_dir: Path, payload: dict[str, Any]) -> Path:
     """マルチチームジョブの準備・状態レコードを原子的に保存する。"""
     job_id = str(payload["job_id"])
@@ -2499,6 +2607,30 @@ def cleanup_teams_job(
             if q_int_branch is not None:
                 quarantined_branches["integration"] = q_int_branch
 
+    # TEAM-38: worktree 削除前にイベント記録と査読履歴を本体へ退避（未保全の場合）
+    history_by_team: dict[str, list[dict[str, str]]] = {}
+    for tid, (branch, recorded_wt) in job_targets.items():
+        wt_info = live_wts.get(tid)
+        if wt_info is not None and wt_info.branch and wt_info.branch != branch:
+            continue
+        wt_dir = wt_info.path if wt_info is not None else (recorded_wt or (wt_manager.worktree_base / tid))
+        if _is_team_history_already_preserved(resolved_repo, job_id, tid, job_rec):
+            continue
+        if wt_dir.is_dir():
+            try:
+                history_by_team[tid] = _preserve_team_history(resolved_repo, job_id, tid, wt_dir)
+            except OSError as err:
+                if not force:
+                    return (
+                        None,
+                        1,
+                        (
+                            f"TEAM_CLEANUP_ERROR: Failed to preserve history for team '{tid}': {err}. "
+                            "Refusing to remove worktrees without --force."
+                        ),
+                    )
+                logger.warning("TEAM-38: Failed to preserve history for team '%s' under --force: %s", tid, err)
+
     removed_worktrees: list[str] = []
     removed_branches: list[str] = []
 
@@ -2571,6 +2703,7 @@ def cleanup_teams_job(
     if job_rec is not None:
         job_rec["status"] = "CLEANED_UP"
         job_rec["updated_at"] = time.time()
+        _record_team_history_files(job_rec, history_by_team)
         if quarantined_branches:
             job_rec["quarantine_branches"] = quarantined_branches
         if quarantined_task_snapshots:
@@ -3185,6 +3318,25 @@ def integrate_teams_job(
             bundle_path=bundle_path,
         )
 
+    # TEAM-38: 各チームのイベント記録と査読履歴を本体へ保全
+    history_by_team: dict[str, list[dict[str, str]]] = {}
+    for team in manifest.teams:
+        wt_path = team_wt_paths[team.id]
+        try:
+            history_by_team[team.id] = _preserve_team_history(
+                resolved_repo, job_id, team.id, wt_path
+            )
+        except OSError as err:
+            return (
+                None,
+                1,
+                (
+                    f"TEAMS_INTEGRATE_ERROR: Failed to preserve history for team '{team.id}': {err}. "
+                    "Worktrees preserved.\n"
+                    f"Next: inspect worktree {wt_path} and retry `auto-dev teams integrate --job-id {job_id}`."
+                ),
+            )
+
     config = MultiTeamConfig(
         job_id=job_id,
         teams=[
@@ -3207,6 +3359,7 @@ def integrate_teams_job(
         if job_rec is not None:
             job_rec["status"] = multi_res.status
             job_rec["updated_at"] = time.time()
+            _record_team_history_files(job_rec, history_by_team)
             _save_team_job_record(resolved_repo, job_rec)
         return (
             None,
@@ -3222,6 +3375,7 @@ def integrate_teams_job(
             job_rec["rc_commit"] = None
             job_rec["integration_branch"] = None
             job_rec["updated_at"] = time.time()
+            _record_team_history_files(job_rec, history_by_team)
             _save_team_job_record(resolved_repo, job_rec)
         return (
             _build_integrate_success_payload(
@@ -3256,6 +3410,7 @@ def integrate_teams_job(
         job_rec["integration_branch"] = f"integration/{job_id}"
         job_rec["no_changes_teams"] = list(no_changes_teams)
         job_rec["updated_at"] = time.time()
+        _record_team_history_files(job_rec, history_by_team)
         _save_team_job_record(resolved_repo, job_rec)
 
     return (
