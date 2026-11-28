@@ -1550,6 +1550,7 @@ class RedTestVerifier:
     _RED_FIRST_CLONE_RUNNER_CODE = """
 import json
 import sys
+import traceback
 import unittest
 
 start_dir = sys.argv[1]
@@ -1561,9 +1562,15 @@ try:
     suite = loader.loadTestsFromName(module_name)
 except Exception as e:
     data = {
-        "tests_run": 0,
+        "tests_run": 1,
         "failures": [],
-        "errors": [{"test": "loader", "err": str(e)}],
+        "errors": [
+            {
+                "test": "loader",
+                "err": traceback.format_exc(),
+                "exc_type": type(e).__name__,
+            }
+        ],
         "skipped": 0,
     }
     print("===AUTO_DEV_TEST_RESULT===")
@@ -1777,11 +1784,23 @@ sys.exit(0 if (result.testsRun > 0 and len(result.failures) == 0 and len(result.
 
                 if len(errors) > 0:
                     err_text = " ".join(e.get("err", "") for e in errors)
-                    if (
-                        "ImportError" in err_text
-                        or "ModuleNotFoundError" in err_text
-                        or any("_FailedTest" in str(e) for e in errors)
-                    ):
+                    is_loader_error = all(
+                        isinstance(e, dict) and e.get("test") == "loader"
+                        for e in errors
+                    )
+                    if is_loader_error:
+                        is_import_err = any(
+                            e.get("exc_type") in ("ImportError", "ModuleNotFoundError")
+                            for e in errors
+                            if isinstance(e, dict)
+                        )
+                    else:
+                        is_import_err = (
+                            "ImportError" in err_text
+                            or "ModuleNotFoundError" in err_text
+                            or any("_FailedTest" in str(e) for e in errors)
+                        )
+                    if is_import_err:
                         return RedVerificationResult(
                             is_reproduced=False,
                             exit_code=returncode,
@@ -1792,7 +1811,7 @@ sys.exit(0 if (result.testsRun > 0 and len(result.failures) == 0 and len(result.
                             failures=len(failures),
                             errors=len(errors),
                         )
-                    if "in setUp" in err_text or "in tearDown" in err_text:
+                    if not is_loader_error and ("in setUp" in err_text or "in tearDown" in err_text):
                         return RedVerificationResult(
                             is_reproduced=False,
                             exit_code=returncode,
@@ -1803,12 +1822,35 @@ sys.exit(0 if (result.testsRun > 0 and len(result.failures) == 0 and len(result.
                             failures=len(failures),
                             errors=len(errors),
                         )
+                    exc_types = [
+                        str(e["exc_type"])
+                        for e in errors
+                        if isinstance(e, dict) and e.get("exc_type")
+                    ]
+                    if not exc_types:
+                        for err_entry in errors:
+                            if not isinstance(err_entry, dict):
+                                continue
+                            lines = [
+                                ln.strip()
+                                for ln in str(err_entry.get("err", "")).splitlines()
+                                if ln.strip()
+                            ]
+                            if lines:
+                                head = lines[-1].split(":", 1)[0].strip()
+                                if head:
+                                    exc_types.append(head)
+                    detail = (
+                        f"Test exited with error/exception ({', '.join(dict.fromkeys(exc_types))}) without an assertion failure."
+                        if exc_types
+                        else "Test exited with error/exception without an assertion failure."
+                    )
                     return RedVerificationResult(
                         is_reproduced=False,
                         exit_code=returncode,
                         reason="UNHANDLED_EXCEPTION",
                         output=output,
-                        reason_detail="Test exited with error/exception without an assertion failure.",
+                        reason_detail=detail,
                         tests_run=tests_run,
                         failures=len(failures),
                         errors=len(errors),
