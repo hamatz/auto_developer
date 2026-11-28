@@ -404,6 +404,47 @@ def _check_team_declared_models(
     )
 
 
+def _check_team_maker_delegation(
+    team_ctx: TeamContext | None,
+    *,
+    maker_delegates: list[dict[str, Any]],
+    source_label: str,
+) -> str | None:
+    """TEAM-35: 宣言された maker.delegation と委任先の整合を検証し、違反時はエラー文を返す。"""
+    if team_ctx is None or team_ctx.maker is None:
+        return None
+    delegation = team_ctx.maker.get("delegation")
+    if not delegation or delegation == "any" or not maker_delegates:
+        return None
+    if delegation == "forbidden":
+        actual_desc = ", ".join(
+            f"{d.get('model', '')} ({d.get('family', '')})" for d in maker_delegates
+        )
+        return (
+            f"TEAM_PROFILE_MISMATCH: Team '{team_ctx.team_id}' maker delegation mismatch: "
+            f"{source_label}: declared='forbidden', actual=[{actual_desc}]"
+        )
+    if delegation == "same-family":
+        declared_family = str(team_ctx.maker.get("family", ""))
+        bad = [
+            d
+            for d in maker_delegates
+            if not declared_family
+            or declared_family == "unknown"
+            or str(d.get("family", "")) != declared_family
+        ]
+        if bad:
+            bad_desc = ", ".join(
+                f"{d.get('model', '')} ({d.get('family', '')})" for d in bad
+            )
+            return (
+                f"TEAM_PROFILE_MISMATCH: Team '{team_ctx.team_id}' maker delegation mismatch: "
+                f"{source_label}: declared='same-family' (maker family='{declared_family}'), "
+                f"actual=[{bad_desc}]"
+            )
+    return None
+
+
 def _refresh_team_report_best_effort(
     reporter: MorningReporter,
     report_path: Path,
@@ -2024,6 +2065,21 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 4
 
+        delegation_mismatch_msg = _check_team_maker_delegation(
+            team_ctx,
+            maker_delegates=maker_delegates,
+            source_label="CLI",
+        )
+        if delegation_mismatch_msg is not None:
+            print(delegation_mismatch_msg, file=sys.stderr)
+            metrics.record_event(
+                "commit_step",
+                result="TEAM_PROFILE_MISMATCH",
+                commit=None,
+                **commit_event_base,
+            )
+            return 4
+
         is_independent, violation_msg = verify_model_independence(
             args.maker_model,
             args.checker_model,
@@ -2165,6 +2221,23 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 4
 
+        recorded_delegates_raw = review_record.get("maker_delegates") or []
+        recorded_delegates_list = [d for d in recorded_delegates_raw if isinstance(d, dict)]
+        review_delegation_mismatch = _check_team_maker_delegation(
+            team_ctx,
+            maker_delegates=recorded_delegates_list,
+            source_label="review_record",
+        )
+        if review_delegation_mismatch is not None:
+            print(review_delegation_mismatch, file=sys.stderr)
+            metrics.record_event(
+                "commit_step",
+                result="TEAM_PROFILE_MISMATCH",
+                commit=None,
+                **commit_event_base,
+            )
+            return 4
+
         if (
             str(review_record.get("maker_model", "")) != args.maker_model
             or str(review_record.get("checker_model", "")) != args.checker_model
@@ -2183,11 +2256,9 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 4
 
-        recorded_delegates_raw = review_record.get("maker_delegates") or []
         recorded_delegates_key = sorted(
             (str(d.get("model", "")), str(d.get("family", "")))
-            for d in recorded_delegates_raw
-            if isinstance(d, dict)
+            for d in recorded_delegates_list
         )
         commit_delegates_key = sorted((d["model"], d["family"]) for d in maker_delegates)
         if recorded_delegates_key != commit_delegates_key:

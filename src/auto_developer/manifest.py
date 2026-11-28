@@ -14,6 +14,7 @@ from auto_developer.boundary import match_path
 
 TEAM_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _GLOB_CHARS = frozenset("*?[]")
+_ALLOWED_MAKER_DELEGATIONS = frozenset({"forbidden", "same-family", "any"})
 
 
 class ManifestValidationError(ValueError):
@@ -295,7 +296,17 @@ def _parse_team_model(raw_val: Any, team_id: str, field_name: str) -> dict[str, 
             f"Team '{team_id}' field '{field_name}' is invalid: {err}"
         ) from err
 
-    return {"model": model_str, "family": resolved_family}
+    result: dict[str, str] = {"model": model_str, "family": resolved_family}
+    if field_name == "maker" and "delegation" in raw_val:
+        del_raw = raw_val["delegation"]
+        if not isinstance(del_raw, str) or del_raw not in _ALLOWED_MAKER_DELEGATIONS:
+            raise ManifestValidationError(
+                f"Team '{team_id}' field '{field_name}.delegation' must be one of "
+                f"{sorted(_ALLOWED_MAKER_DELEGATIONS)}, got {del_raw!r}"
+            )
+        result["delegation"] = del_raw
+
+    return result
 
 
 def _validate_team_model_pair(
