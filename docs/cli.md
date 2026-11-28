@@ -100,6 +100,7 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--checker-model CHECKER_MODEL` | Yes | - | Model identifier for Checker |
 | `--maker-family MAKER_FAMILY` | No | - | Explicit model family for Maker |
 | `--checker-family CHECKER_FAMILY` | No | - | Explicit model family for Checker |
+| `--maker-delegate-model MODEL[=FAMILY]` | No | - | Model identifier (with optional =family) to which Maker delegated code/test writing (repeatable) |
 | `--checker-decision CHECKER_DECISION` | No | - | Optional Checker review decision (verified against recorded review) |
 | `--checker-reason CHECKER_REASON` | No | - | Checker review justification |
 | `--checker-json CHECKER_JSON` | No | - | Checker review structured JSON string |
@@ -132,6 +133,7 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--maker-model MAKER_MODEL` | Yes | - | Maker model |
 | `--maker-family MAKER_FAMILY` | No | - | Explicit model family for Maker |
 | `--checker-family CHECKER_FAMILY` | No | - | Explicit model family for Checker |
+| `--maker-delegate-model MODEL[=FAMILY]` | No | - | Model identifier (with optional =family) to which Maker delegated code/test writing (repeatable) |
 | `--reason REASON` | No | `""` | Review reason |
 
 ### `auto-dev metrics`
