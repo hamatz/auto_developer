@@ -25,8 +25,10 @@ from auto_developer.manifest import (
     TeamContext,
     TeamManifest,
     build_team_profile_payload,
+    collect_checker_skill_copies,
     load_teams_manifest,
     resolve_team_context,
+    verify_copied_checker_skills_sha256,
 )
 from auto_developer.metrics import MetricsLog
 from auto_developer.models import JobState
@@ -2657,9 +2659,11 @@ def main(argv: list[str] | None = None) -> int:
 
         team_profile_payload: dict[str, Any] | None = None
         team_doc_copies: list[tuple[str, bytes]] = []
+        team_skill_copies: list[tuple[str, bytes]] = []
         if team_ctx is not None:
             try:
                 team_profile_payload, team_doc_copies = build_team_profile_payload(work_dir, team_ctx)
+                team_skill_copies = collect_checker_skill_copies(work_dir, team_ctx)
             except ManifestValidationError as profile_err:
                 print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
                 return 3
@@ -2696,6 +2700,23 @@ def main(argv: list[str] | None = None) -> int:
                 dst = team_docs_dir / doc_rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(doc_bytes)
+
+            team_skills_dir = out_dir / "team_skills"
+            if team_skills_dir.is_symlink() or team_skills_dir.is_file():
+                team_skills_dir.unlink()
+            elif team_skills_dir.exists():
+                shutil.rmtree(team_skills_dir)
+            if team_skill_copies:
+                team_skills_dir.mkdir(parents=True, exist_ok=True)
+                for skill_rel, skill_bytes in team_skill_copies:
+                    dst = team_skills_dir / skill_rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(skill_bytes)
+                try:
+                    verify_copied_checker_skills_sha256(team_skills_dir, team_profile_payload)
+                except ManifestValidationError as profile_err:
+                    print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
+                    return 3
 
         diff_sha256 = hashlib.sha256(diff_bytes).hexdigest()
         effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
