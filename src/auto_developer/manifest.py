@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from collections import deque
@@ -14,6 +15,7 @@ from auto_developer.boundary import match_path
 
 TEAM_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _GLOB_CHARS = frozenset("*?[]")
+_ALLOWED_MAKER_DELEGATIONS = frozenset({"forbidden", "same-family", "any"})
 
 
 class ManifestValidationError(ValueError):
@@ -181,8 +183,8 @@ class TeamConfig:
     max_parallel_tasks: int = 1
     plan: str = ""
     skills: list[dict[str, str]] = field(default_factory=list)
-    maker: dict[str, str] | None = None
-    checker: dict[str, str] | None = None
+    maker: dict[str, Any] | None = None
+    checker: dict[str, Any] | None = None
     review_docs: list[str] = field(default_factory=list)
     verify_script: str | None = None
 
@@ -194,11 +196,21 @@ class TeamConfig:
         """チームの持ち物（profile）を JSON 出力向けの辞書として返す (TEAM-29)。"""
         return {
             "skills": [dict(s) for s in self.skills],
-            "maker": dict(self.maker) if self.maker is not None else None,
-            "checker": dict(self.checker) if self.checker is not None else None,
+            "maker": _copy_role_config(self.maker),
+            "checker": _copy_role_config(self.checker),
             "review_docs": list(self.review_docs),
             "verify_script": self.verify_script,
         }
+
+
+def _copy_role_config(role: dict[str, Any] | None) -> dict[str, Any] | None:
+    """maker / checker 設定辞書をネストした skills ごと複製する。"""
+    if role is None:
+        return None
+    copied = dict(role)
+    if "skills" in copied and isinstance(copied["skills"], list):
+        copied["skills"] = [dict(s) for s in copied["skills"]]
+    return copied
 
 
 def _validate_repo_rel_file_path(raw_val: Any, team_id: str, field_name: str) -> str:
@@ -238,34 +250,44 @@ def _validate_repo_rel_file_path(raw_val: Any, team_id: str, field_name: str) ->
     return norm
 
 
-def _parse_team_skills(raw_val: Any, team_id: str) -> list[dict[str, str]]:
-    """チームの skills 一覧を検証・正規化する (TEAM-29)。"""
+def _parse_team_skills(
+    raw_val: Any,
+    team_id: str,
+    *,
+    field_name: str = "skills",
+) -> list[dict[str, str]]:
+    """チームの skills 一覧を検証・正規化する (TEAM-29 / TEAM-36)。"""
     if raw_val is None:
         return []
     if not isinstance(raw_val, list):
-        raise ManifestValidationError(f"Team '{team_id}' field 'skills' must be a list")
+        raise ManifestValidationError(f"Team '{team_id}' field '{field_name}' must be a list")
     skills: list[dict[str, str]] = []
     for idx, item in enumerate(raw_val):
         if not isinstance(item, dict):
             raise ManifestValidationError(
-                f"Team '{team_id}' field 'skills[{idx}]' must be a dictionary"
+                f"Team '{team_id}' field '{field_name}[{idx}]' must be a dictionary"
             )
         name_raw = item.get("name")
         version_raw = item.get("version")
         if not isinstance(name_raw, str) or not name_raw.strip():
             raise ManifestValidationError(
-                f"Team '{team_id}' field 'skills[{idx}].name' must be a non-empty string"
+                f"Team '{team_id}' field '{field_name}[{idx}].name' must be a non-empty string"
             )
         if not isinstance(version_raw, str) or not version_raw.strip():
             raise ManifestValidationError(
-                f"Team '{team_id}' field 'skills[{idx}].version' must be a non-empty string"
+                f"Team '{team_id}' field '{field_name}[{idx}].version' must be a non-empty string"
             )
-        skills.append({"name": name_raw.strip(), "version": version_raw.strip()})
+        entry: dict[str, str] = {"name": name_raw.strip(), "version": version_raw.strip()}
+        if "path" in item and item["path"] is not None:
+            entry["path"] = _validate_repo_rel_file_path(
+                item["path"], team_id, f"{field_name}[{idx}].path"
+            )
+        skills.append(entry)
     return skills
 
 
-def _parse_team_model(raw_val: Any, team_id: str, field_name: str) -> dict[str, str] | None:
-    """チームの maker / checker モデル宣言を検証し、系統を解決する (TEAM-29 / DX-7)。"""
+def _parse_team_model(raw_val: Any, team_id: str, field_name: str) -> dict[str, Any] | None:
+    """チームの maker / checker モデル宣言を検証し、系統を解決する (TEAM-29 / DX-7 / TEAM-36)。"""
     if raw_val is None:
         return None
     if not isinstance(raw_val, dict):
@@ -295,12 +317,27 @@ def _parse_team_model(raw_val: Any, team_id: str, field_name: str) -> dict[str, 
             f"Team '{team_id}' field '{field_name}' is invalid: {err}"
         ) from err
 
-    return {"model": model_str, "family": resolved_family}
+    result: dict[str, Any] = {"model": model_str, "family": resolved_family}
+    if field_name == "maker" and "delegation" in raw_val:
+        del_raw = raw_val["delegation"]
+        if not isinstance(del_raw, str) or del_raw not in _ALLOWED_MAKER_DELEGATIONS:
+            raise ManifestValidationError(
+                f"Team '{team_id}' field '{field_name}.delegation' must be one of "
+                f"{sorted(_ALLOWED_MAKER_DELEGATIONS)}, got {del_raw!r}"
+            )
+        result["delegation"] = del_raw
+
+    if "skills" in raw_val and raw_val["skills"] is not None:
+        result["skills"] = _parse_team_skills(
+            raw_val["skills"], team_id, field_name=f"{field_name}.skills"
+        )
+
+    return result
 
 
 def _validate_team_model_pair(
-    maker: dict[str, str] | None,
-    checker: dict[str, str] | None,
+    maker: dict[str, Any] | None,
+    checker: dict[str, Any] | None,
     team_id: str,
 ) -> None:
     """maker と checker の両方が宣言されている場合、別系統かつ判定可能であることを検証する (INV-6)。"""
@@ -631,8 +668,8 @@ class TeamContext:
     owns_patterns: list[str]
     verify_script: str | None = None
     skills: list[dict[str, str]] = field(default_factory=list)
-    maker: dict[str, str] | None = None
-    checker: dict[str, str] | None = None
+    maker: dict[str, Any] | None = None
+    checker: dict[str, Any] | None = None
     review_docs: list[str] = field(default_factory=list)
 
 
@@ -733,8 +770,8 @@ def _build_team_context(repo_dir: Path, team: TeamConfig) -> TeamContext:
         owns_patterns=effective_owns,
         verify_script=_normalize_rel_path(team.verify_script) if team.verify_script else None,
         skills=[dict(s) for s in team.skills],
-        maker=dict(team.maker) if team.maker is not None else None,
-        checker=dict(team.checker) if team.checker is not None else None,
+        maker=_copy_role_config(team.maker),
+        checker=_copy_role_config(team.checker),
         review_docs=[_normalize_rel_path(p) for p in team.review_docs],
     )
 
@@ -761,11 +798,108 @@ def _read_team_repo_file(repo_dir: Path, rel_path: str, field_name: str) -> byte
     return resolved_candidate.read_bytes()
 
 
+def _hash_skill_path(repo_dir: Path, rel_path: str, field_name: str) -> str:
+    """スキル path（ファイルまたはディレクトリ）の中身の SHA-256 を計算する (TEAM-36)。"""
+    resolved_repo = repo_dir.resolve()
+    candidate = resolved_repo / rel_path
+    if candidate.is_symlink():
+        raise ManifestValidationError(
+            f"Declared {field_name} '{rel_path}' must not be a symlink"
+        )
+    if not candidate.exists():
+        raise ManifestValidationError(
+            f"Declared {field_name} '{rel_path}' does not exist in repository"
+        )
+    try:
+        resolved_candidate = candidate.resolve()
+        resolved_candidate.relative_to(resolved_repo)
+    except ValueError as err:
+        raise ManifestValidationError(
+            f"Declared {field_name} '{rel_path}' resolves outside repository"
+        ) from err
+
+    if candidate.is_file():
+        try:
+            data = resolved_candidate.read_bytes()
+        except OSError as err:
+            raise ManifestValidationError(
+                f"Declared {field_name} '{rel_path}' could not be read: {err}"
+            ) from err
+        return hashlib.sha256(data).hexdigest()
+
+    if candidate.is_dir():
+        def _on_walk_error(err: OSError) -> None:
+            raise ManifestValidationError(
+                f"Declared {field_name} '{rel_path}' could not be read: {err}"
+            ) from err
+
+        file_entries: list[tuple[str, str]] = []
+        for dirpath, dirnames, filenames in os.walk(
+            resolved_candidate, topdown=True, onerror=_on_walk_error, followlinks=False
+        ):
+            cur_dir = Path(dirpath)
+            for dname in dirnames:
+                dpath = cur_dir / dname
+                if dpath.is_symlink():
+                    rel_sym = dpath.relative_to(resolved_candidate).as_posix()
+                    raise ManifestValidationError(
+                        f"Declared {field_name} '{rel_path}' must not contain symlink '{rel_sym}'"
+                    )
+            for fname in filenames:
+                fpath = cur_dir / fname
+                rel_entry = fpath.relative_to(resolved_candidate).as_posix()
+                if fpath.is_symlink():
+                    raise ManifestValidationError(
+                        f"Declared {field_name} '{rel_path}' must not contain symlink '{rel_entry}'"
+                    )
+                try:
+                    resolved_file = fpath.resolve()
+                    resolved_file.relative_to(resolved_repo)
+                except ValueError as err:
+                    raise ManifestValidationError(
+                        f"Declared {field_name} '{rel_path}/{rel_entry}' resolves outside repository"
+                    ) from err
+                if not fpath.is_file():
+                    raise ManifestValidationError(
+                        f"Declared {field_name} '{rel_path}/{rel_entry}' must be a regular file"
+                    )
+                try:
+                    file_bytes = resolved_file.read_bytes()
+                except OSError as err:
+                    raise ManifestValidationError(
+                        f"Declared {field_name} '{rel_path}/{rel_entry}' could not be read: {err}"
+                    ) from err
+                file_entries.append((rel_entry, hashlib.sha256(file_bytes).hexdigest()))
+
+        file_entries.sort(key=lambda item: item[0])
+        manifest_bytes = "".join(f"{rel}\0{sha}\n" for rel, sha in file_entries).encode("utf-8")
+        return hashlib.sha256(manifest_bytes).hexdigest()
+
+    raise ManifestValidationError(
+        f"Declared {field_name} '{rel_path}' must be a regular file or directory"
+    )
+
+
+def _enrich_skills_with_sha256(
+    repo_dir: Path,
+    skills: list[dict[str, str]],
+    field_name: str,
+) -> list[dict[str, str]]:
+    """path つきスキルに中身の sha256 を付与した一覧を返す (TEAM-36)。"""
+    enriched: list[dict[str, str]] = []
+    for item in skills:
+        entry = dict(item)
+        if "path" in entry:
+            entry["sha256"] = _hash_skill_path(repo_dir, entry["path"], f"{field_name}.path")
+        enriched.append(entry)
+    return enriched
+
+
 def build_team_profile_payload(
     repo_dir: Path,
     team_ctx: TeamContext,
 ) -> tuple[dict[str, Any], list[tuple[str, bytes]]]:
-    """team_profile.json の内容と review_docs の写し用バイト列を構築する (TEAM-32)。"""
+    """team_profile.json の内容と review_docs の写し用バイト列を構築する (TEAM-32 / TEAM-36)。"""
     review_docs_entries: list[dict[str, str]] = []
     review_doc_copies: list[tuple[str, bytes]] = []
     for doc_rel in team_ctx.review_docs:
@@ -786,11 +920,25 @@ def build_team_profile_payload(
             "sha256": hashlib.sha256(vs_bytes).hexdigest(),
         }
 
+    declared_skills = _enrich_skills_with_sha256(repo_dir, team_ctx.skills, "skills")
+
+    maker_payload = _copy_role_config(team_ctx.maker)
+    if maker_payload is not None and "skills" in maker_payload:
+        maker_payload["skills"] = _enrich_skills_with_sha256(
+            repo_dir, maker_payload["skills"], "maker.skills"
+        )
+
+    checker_payload = _copy_role_config(team_ctx.checker)
+    if checker_payload is not None and "skills" in checker_payload:
+        checker_payload["skills"] = _enrich_skills_with_sha256(
+            repo_dir, checker_payload["skills"], "checker.skills"
+        )
+
     payload: dict[str, Any] = {
         "team_id": team_ctx.team_id,
-        "skills": {"declared": [dict(s) for s in team_ctx.skills]},
-        "maker": dict(team_ctx.maker) if team_ctx.maker is not None else None,
-        "checker": dict(team_ctx.checker) if team_ctx.checker is not None else None,
+        "skills": {"declared": declared_skills},
+        "maker": maker_payload,
+        "checker": checker_payload,
         "review_docs": review_docs_entries,
         "verify_script": verify_script_entry,
     }

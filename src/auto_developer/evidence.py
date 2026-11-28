@@ -321,6 +321,7 @@ class EvidenceStore:
         checker_family_source: str,
         reason: str = "",
         team_profile: dict[str, Any] | None = None,
+        maker_delegates: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         """GATE-5: 査読の3ファイルの写しを Evidence 保存先へ置き、照合用メタデータを記録する。
 
@@ -363,6 +364,8 @@ class EvidenceStore:
         }
         if team_profile is not None:
             base_record["team_profile"] = team_profile
+        if maker_delegates:
+            base_record["maker_delegates"] = maker_delegates
 
         # GATE-12: 記録のたびに 3 ファイルの写しと記録を history/<連番>/ に残し、上書きしない
         history_base = copies_dir / "history"

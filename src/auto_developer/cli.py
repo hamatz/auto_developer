@@ -404,6 +404,47 @@ def _check_team_declared_models(
     )
 
 
+def _check_team_maker_delegation(
+    team_ctx: TeamContext | None,
+    *,
+    maker_delegates: list[dict[str, Any]],
+    source_label: str,
+) -> str | None:
+    """TEAM-35: 宣言された maker.delegation と委任先の整合を検証し、違反時はエラー文を返す。"""
+    if team_ctx is None or team_ctx.maker is None:
+        return None
+    delegation = team_ctx.maker.get("delegation")
+    if not delegation or delegation == "any" or not maker_delegates:
+        return None
+    if delegation == "forbidden":
+        actual_desc = ", ".join(
+            f"{d.get('model', '')} ({d.get('family', '')})" for d in maker_delegates
+        )
+        return (
+            f"TEAM_PROFILE_MISMATCH: Team '{team_ctx.team_id}' maker delegation mismatch: "
+            f"{source_label}: declared='forbidden', actual=[{actual_desc}]"
+        )
+    if delegation == "same-family":
+        declared_family = str(team_ctx.maker.get("family", ""))
+        bad = [
+            d
+            for d in maker_delegates
+            if not declared_family
+            or declared_family == "unknown"
+            or str(d.get("family", "")) != declared_family
+        ]
+        if bad:
+            bad_desc = ", ".join(
+                f"{d.get('model', '')} ({d.get('family', '')})" for d in bad
+            )
+            return (
+                f"TEAM_PROFILE_MISMATCH: Team '{team_ctx.team_id}' maker delegation mismatch: "
+                f"{source_label}: declared='same-family' (maker family='{declared_family}'), "
+                f"actual=[{bad_desc}]"
+            )
+    return None
+
+
 def _refresh_team_report_best_effort(
     reporter: MorningReporter,
     report_path: Path,
@@ -622,6 +663,32 @@ def _validate_explicit_cli_families(
     return None
 
 
+def _parse_maker_delegate_models(
+    raw_specs: list[str] | None,
+) -> tuple[list[dict[str, str]], list[str | None], str | None]:
+    """--maker-delegate-model <model>[=<family>] の一覧を検証・解決する (TEAM-34)。"""
+    if not raw_specs:
+        return [], [], None
+    delegates: list[dict[str, str]] = []
+    explicit_families: list[str | None] = []
+    for raw in raw_specs:
+        if "=" in raw:
+            raw_model, raw_family = raw.split("=", 1)
+            explicit_fam: str | None = raw_family
+        else:
+            raw_model = raw
+            explicit_fam = None
+        model_name = raw_model.strip()
+        if not model_name:
+            return [], [], "delegate model identifier cannot be empty or whitespace"
+        fam, fam_src, err = resolve_model_family_safe(model_name, explicit_fam)
+        if err is not None:
+            return [], [], err
+        delegates.append({"model": model_name, "family": fam, "family_source": fam_src})
+        explicit_families.append(explicit_fam)
+    return delegates, explicit_families, None
+
+
 def build_parser() -> argparse.ArgumentParser:
     """CLI の ArgumentParser を構築して返す。"""
     # トップレベルの --checker-* と、サブコマンドの --check が前方一致でぶつかるため
@@ -801,6 +868,13 @@ def build_parser() -> argparse.ArgumentParser:
     commit_parser.add_argument("--maker-family", type=str, default=None, help="Explicit model family for Maker")
     commit_parser.add_argument("--checker-family", type=str, default=None, help="Explicit model family for Checker")
     commit_parser.add_argument(
+        "--maker-delegate-model",
+        action="append",
+        default=None,
+        metavar="MODEL[=FAMILY]",
+        help="Model identifier (with optional =family) to which Maker delegated code/test writing (repeatable)",
+    )
+    commit_parser.add_argument(
         "--checker-decision",
         type=str,
         default=None,
@@ -838,6 +912,13 @@ def build_parser() -> argparse.ArgumentParser:
     review_parser.add_argument("--maker-model", type=str, required=True, help="Maker model")
     review_parser.add_argument("--maker-family", type=str, default=None, help="Explicit model family for Maker")
     review_parser.add_argument("--checker-family", type=str, default=None, help="Explicit model family for Checker")
+    review_parser.add_argument(
+        "--maker-delegate-model",
+        action="append",
+        default=None,
+        metavar="MODEL[=FAMILY]",
+        help="Model identifier (with optional =family) to which Maker delegated code/test writing (repeatable)",
+    )
     review_parser.add_argument("--reason", type=str, default="", help="Review reason")
 
     # Subcommand: metrics (XXX.4)
@@ -1929,7 +2010,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 4
 
-        # Checker Policy 検査 (機能XXX.1 / AGENTS.md Rule 6 / DX-7 / GATE-6)
+        # Checker Policy 検査 (機能XXX.1 / AGENTS.md Rule 6 / DX-7 / GATE-6 / TEAM-34)
+        maker_delegates, delegate_explicit_families, delegate_err = _parse_maker_delegate_models(
+            args.maker_delegate_model
+        )
+        if delegate_err is not None:
+            print(f"PRE-FLIGHT MODEL POLICY ERROR (--maker-delegate-model): {delegate_err}", file=sys.stderr)
+            return 2
+
         declared_decision = (
             args.checker_decision.strip().upper() if args.checker_decision is not None else None
         )
@@ -1977,6 +2065,21 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 4
 
+        delegation_mismatch_msg = _check_team_maker_delegation(
+            team_ctx,
+            maker_delegates=maker_delegates,
+            source_label="CLI",
+        )
+        if delegation_mismatch_msg is not None:
+            print(delegation_mismatch_msg, file=sys.stderr)
+            metrics.record_event(
+                "commit_step",
+                result="TEAM_PROFILE_MISMATCH",
+                commit=None,
+                **commit_event_base,
+            )
+            return 4
+
         is_independent, violation_msg = verify_model_independence(
             args.maker_model,
             args.checker_model,
@@ -1993,6 +2096,28 @@ def main(argv: list[str] | None = None) -> int:
                 **commit_event_base,
             )
             return 4
+
+        for delegate_info, delegate_explicit_fam in zip(maker_delegates, delegate_explicit_families):
+            del_ok, del_violation = verify_model_independence(
+                delegate_info["model"],
+                args.checker_model,
+                strict=True,
+                maker_family=delegate_explicit_fam,
+                auditor_family=args.checker_family,
+            )
+            if not del_ok:
+                print(
+                    f"CHECKER_POLICY_VIOLATION: Maker delegate '{delegate_info['model']}' "
+                    f"violates model independence: {del_violation}",
+                    file=sys.stderr,
+                )
+                metrics.record_event(
+                    "commit_step",
+                    result="CHECKER_POLICY_VIOLATION",
+                    commit=None,
+                    **commit_event_base,
+                )
+                return 4
 
         # GATE-6: Evidence 消費前に、最新の検証に対応する査読記録・出力ファイル・差分・モデルを照合
         commit_evidence = evidence_store.get_evidence(args.task_id)
@@ -2096,6 +2221,23 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 4
 
+        recorded_delegates_raw = review_record.get("maker_delegates") or []
+        recorded_delegates_list = [d for d in recorded_delegates_raw if isinstance(d, dict)]
+        review_delegation_mismatch = _check_team_maker_delegation(
+            team_ctx,
+            maker_delegates=recorded_delegates_list,
+            source_label="review_record",
+        )
+        if review_delegation_mismatch is not None:
+            print(review_delegation_mismatch, file=sys.stderr)
+            metrics.record_event(
+                "commit_step",
+                result="TEAM_PROFILE_MISMATCH",
+                commit=None,
+                **commit_event_base,
+            )
+            return 4
+
         if (
             str(review_record.get("maker_model", "")) != args.maker_model
             or str(review_record.get("checker_model", "")) != args.checker_model
@@ -2104,6 +2246,24 @@ def main(argv: list[str] | None = None) -> int:
         ):
             print(
                 "CHECKER_POLICY_VIOLATION: Maker/Checker model or family does not match recorded review",
+                file=sys.stderr,
+            )
+            metrics.record_event(
+                "commit_step",
+                result="CHECKER_POLICY_VIOLATION",
+                commit=None,
+                **commit_event_base,
+            )
+            return 4
+
+        recorded_delegates_key = sorted(
+            (str(d.get("model", "")), str(d.get("family", "")))
+            for d in recorded_delegates_list
+        )
+        commit_delegates_key = sorted((d["model"], d["family"]) for d in maker_delegates)
+        if recorded_delegates_key != commit_delegates_key:
+            print(
+                "CHECKER_POLICY_VIOLATION: Maker delegate models do not match recorded review",
                 file=sys.stderr,
             )
             metrics.record_event(
@@ -2254,6 +2414,8 @@ def main(argv: list[str] | None = None) -> int:
                 "decision_source": "checker_output",
             },
         }
+        if maker_delegates:
+            checker_info["maker_delegates"] = maker_delegates
         if args.checker_json:
             try:
                 extra = cast(dict[str, Any], json.loads(args.checker_json))
@@ -2500,6 +2662,10 @@ def main(argv: list[str] | None = None) -> int:
         if checker_fam_err is not None:
             print(f"PRE-FLIGHT MODEL POLICY ERROR (--checker-family): {checker_fam_err}", file=sys.stderr)
             return 2
+        maker_delegates, _, delegate_err = _parse_maker_delegate_models(args.maker_delegate_model)
+        if delegate_err is not None:
+            print(f"PRE-FLIGHT MODEL POLICY ERROR (--maker-delegate-model): {delegate_err}", file=sys.stderr)
+            return 2
 
         evidence_store = EvidenceStore(repo_dir=work_dir)
         target_evidence = evidence_store.get_evidence(args.task_id)
@@ -2590,6 +2756,7 @@ def main(argv: list[str] | None = None) -> int:
                 checker_family_source=checker_fam_source,
                 reason=args.reason or "",
                 team_profile=review_team_profile,
+                maker_delegates=maker_delegates or None,
             )
             print(
                 "CHECKER_POLICY_VIOLATION: Checker output must contain exactly one DECISION line (APPROVE or REJECT)",
@@ -2612,6 +2779,7 @@ def main(argv: list[str] | None = None) -> int:
             checker_family_source=checker_fam_source,
             reason=args.reason or "",
             team_profile=review_team_profile,
+            maker_delegates=maker_delegates or None,
         )
 
         metrics = MetricsLog(
