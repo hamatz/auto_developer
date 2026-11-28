@@ -936,6 +936,8 @@ def build_team_profile_payload(
 
     payload: dict[str, Any] = {
         "team_id": team_ctx.team_id,
+        "plan": team_ctx.plan_rel_path,
+        "owns": list(team_ctx.owns_patterns),
         "skills": {"declared": declared_skills},
         "maker": maker_payload,
         "checker": checker_payload,
