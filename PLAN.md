@@ -67,7 +67,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `verify-step` が、検証の出力を試行ごとに、Evidence の記録と同じ場所の下の `verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、上書きせず、パスを標準エラーに `VERIFY_LOG:` で示す。作業ツリーと `git status --porcelain` は変えない（Red: `.dev/` を無視していないリポジトリで、検証を2回実行しても1回目の出力が残らない、または `git status` が変わる）（DX-17）
+- [x] 1. `verify-step` が、検証の出力を試行ごとに、Evidence の記録と同じ場所の下の `verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、上書きせず、パスを標準エラーに `VERIFY_LOG:` で示す。作業ツリーと `git status --porcelain` は変えない（Red: `.dev/` を無視していないリポジトリで、検証を2回実行しても1回目の出力が残らない、または `git status` が変わる）（DX-17）
 - [ ] 2. `teams integrate` と `teams cleanup` が、チームの worktree のイベントの記録と査読の記録・履歴を、`.dev/integration_jobs/<job_id>/history/<team_id>/` に写し、`job.json` に `history_files` を残す（Red: 片付けた後に、チームのタスクのイベントの記録が残っていない）（TEAM-38）
 - [ ] 3. チームの worktree の `review-input` の `team_profile.json` と、Evidence・査読の記録の `team_profile` に、機械が使う担当範囲（計画ファイルを含む `owns`）と `plan` を加え、スキルに計画ファイルの完了の印の扱いを書く（Red: `team_profile.json` に計画ファイルを含む担当範囲がない）（TEAM-39）
 - [ ] 4. チームの worktree の `review-input` が、Checker のスキルのうち `path` のあるものを `team_skills/` に写し、`sha256` との一致を確かめ、スキルに渡し方を書く（Red: `checker.skills` を `path` つきで宣言しても、`review-input` の出力にスキルの写しがない）（TEAM-40）
