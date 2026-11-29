@@ -502,6 +502,26 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `profile` の既存の項目（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）の形は変えない。
 - [x] **TEAM-42 空のディレクトリのスキルの写し（AUD-1014）**: Checker のスキルの `path` が、ファイルを1つも含まないディレクトリのとき、`review-input` は `team_skills/` の下にそのディレクトリを作り（空のまま）、TEAM-36 の空のディレクトリの SHA-256（空の列の SHA-256）と一致するとして通す。写すファイルがないからといって、`team_profile.json` の `sha256` の確かめで「存在しない」の誤り（`TEAM_PROFILE_ERROR:`）にはしない。
 - [x] **TEAM-43 チームの検証のログも残す（IDEA-060）**: TEAM-38 で、統合と片付けのときに `.dev/integration_jobs/<job_id>/history/<team_id>/` に写す対象に、チームの worktree の検証のログ（DX-17。`.dev/evidence/verify_logs/` の下のすべてのファイル）を加え、`history_files` に入れる。
+- [x] **TEAM-44 `teams run` のチームごとのモデル**: `teams run` は、`teams.json` で `maker`・`checker`（TEAM-29）を宣言したチームのワーカーに、宣言したモデルと系統を渡す（`--maker-model`・`--maker-family`・`--checker-model`・`--checker-family`）。宣言のない役は、`teams run` に渡したモデルと系統を使う。
+  - ワーカーを起動する前（`prepare` の前）に、チームごとに、実際に使う Maker と Checker の組で INV-6 を確かめる。満たさないチームがあれば、チームの ID と理由を示して `PRE-FLIGHT MODEL POLICY ERROR:` で始まるメッセージを出し、終了コード 2 とする。worktree は作らない。
+  - 本番のモード（`--mock` なし）で、`--maker-model`・`--checker-model` が要るのは、その役を宣言していないチームがあるときだけとする（すべてのチームが宣言していれば、`teams run` のモデルの指定は要らない）。
+  - ジョブの記録（`.dev/integration_jobs/<job_id>/job.json`）の各チームに、そのチームで使ったモデルと系統（`maker_model`・`maker_family`・`checker_model`・`checker_family`）を残す。系統は、ワーカーと INV-6 の確認で実際に使ったもの（宣言に `family` がなければ、既存の系統の判定（DX-7）で決めたもの）とし、判定できない値（`unknown`）を残さない。ジョブの全体のモデルの項目は、`teams run` に渡したものを残す。
+- [x] **TEAM-45 `teams run` のチームごとのコマンド**: `teams run` に、何回でも書ける `--team-maker-cmd <チームの ID>=<コマンド>` と `--team-checker-cmd <チームの ID>=<コマンド>` を加える。書いたチームのワーカーには、`--maker-cmd`・`--checker-cmd` の代わりに、そのコマンドを渡す。
+  - コマンドは `teams.json` に書かない（コマンドには、その機械のパスや認証の設定が入り、`teams.json` はコミットされるため）。
+  - `=` のない値、空のコマンド、`teams.json` にないチームの ID は、`TEAMS_RUN_ERROR:` で始まるメッセージを出して終了コード 2 とする。
+  - 本番のモードでは、すべてのチームに、Maker と Checker のコマンド（チームごとのものか、全体のもの）がなければならない。足りなければ、足りないチームと役を示して終了コード 2 とする。
+  - Maker と Checker のコマンドの雛形（`run` と `teams run`）で、`{model}` を、その役のモデルの名前に置き換える（全体のコマンド1つで、チームごとに違うモデルを呼べるようにする）。
+- [x] **TEAM-46 `run` の経路のチームの検証スクリプトと、宣言したモデルの確認**: チームの worktree の中で `run` を実行したとき（`teams run` のワーカーを含む）、次のようにする。
+  - そのチームに `verify_script` があれば、`scripts/verify_local.sh` の代わりに、それを検証スクリプトとして使う（TEAM-31 と同じ。`--verify-script` を明示したときは、それを使う）。`teams run` は、`verify_script` のあるチームのワーカーには、全体の `--verify-script` を渡さない。統合の関門は、リポジトリの検証スクリプト（または `teams run` の `--verify-script`）を使う。
+  - そのチームに `maker`・`checker` の宣言があれば、最初のタスクを始める前に、渡されたモデルが宣言と一致することを確かめる。一致しなければ、HEAD・計画ファイル・Evidence を変えずに、`TEAM_PROFILE_MISMATCH:` で始まるメッセージ（宣言と実際）を出して終了コード 4 とする（TEAM-33 と同じ）。
+  - Evidence と査読の記録に、そのチームの持ち物（`team_profile`。TEAM-33 と同じ内容）を残す。
+  - Red-First の確認（GATE-17）は、`run` の経路では行わない。
+- [x] **TEAM-47 `run` の経路で、チームの査読の文書を Checker に渡す**: チームの worktree の中の `run` が Checker のコマンドを起動するとき、そのチームに `review_docs` があれば、標準入力の差分と SPEC の後に、各文書を `--- TEAM REVIEW DOC: <パス> ---` の見出しに続けて渡す（低い層のコマンドの経路の TEAM-32 の `team_review_docs/` に当たる）。
+  - 査読の記録の SPEC の SHA-256（GATE-6）は、SPEC だけから求める。渡した文書のパスと SHA-256 は、`team_profile` の `review_docs` に残る。
+  - `review_docs` のないチームと、チームの worktree の外では、標準入力の形を変えない。
+- [x] **TEAM-48 ダッシュボードにチームの持ち物を示す**: チームのジョブのダッシュボードで、各チームのレーンに、そのチームの持ち物のうち、Maker と Checker のモデル（宣言がなければ「既定」）と、検証の設定（TEAM-41 の `verification` の検証スクリプトのパス・出どころ・Red-First の設定）を示す。
+  - 再生の資料（STAT-6）の各チームに `profile`（`maker`・`checker`・`verification`）を加える。単一の計画のときは `null` とする。
+  - 持ち物の宣言のないチームでも、検証の設定は示す（どのチームが、どの検証と Red-First の強さで動いたかを見えるようにする）。
 
 ### 4.9 REL — リリースと互換性
 
@@ -772,30 +792,28 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.11.0）で追加する要件
 
 <!-- v0.11.0 の方向とフェーズごとの進み具合は docs/contracts/v0.11-draft.md（6 章）、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 88 は、v0.11 の T（チームの専門化）の残りのうち、`teams run` の経路でチームの持ち物を使うことと、ダッシュボードに持ち物を示すこと。影響分析と設計の判断は docs/contracts/phase88.md を参照。 -->
+     Phase 89 は、v0.11 の T（チームの専門化）の最後として、Spec Compiler がチームの分け方と持ち物を提案すること。影響分析と設計の判断は docs/contracts/phase89.md を参照。 -->
 
-### 5.1 Phase 88 — `teams run` の経路でチームの持ち物を使う
+### 5.1 Phase 89 — Spec Compiler が、チームの分け方と持ち物を提案する
 
-- [ ] **TEAM-44 `teams run` のチームごとのモデル**: `teams run` は、`teams.json` で `maker`・`checker`（TEAM-29）を宣言したチームのワーカーに、宣言したモデルと系統を渡す（`--maker-model`・`--maker-family`・`--checker-model`・`--checker-family`）。宣言のない役は、`teams run` に渡したモデルと系統を使う。
-  - ワーカーを起動する前（`prepare` の前）に、チームごとに、実際に使う Maker と Checker の組で INV-6 を確かめる。満たさないチームがあれば、チームの ID と理由を示して `PRE-FLIGHT MODEL POLICY ERROR:` で始まるメッセージを出し、終了コード 2 とする。worktree は作らない。
-  - 本番のモード（`--mock` なし）で、`--maker-model`・`--checker-model` が要るのは、その役を宣言していないチームがあるときだけとする（すべてのチームが宣言していれば、`teams run` のモデルの指定は要らない）。
-  - ジョブの記録（`.dev/integration_jobs/<job_id>/job.json`）の各チームに、そのチームで使ったモデルと系統（`maker_model`・`maker_family`・`checker_model`・`checker_family`）を残す。系統は、ワーカーと INV-6 の確認で実際に使ったもの（宣言に `family` がなければ、既存の系統の判定（DX-7）で決めたもの）とし、判定できない値（`unknown`）を残さない。ジョブの全体のモデルの項目は、`teams run` に渡したものを残す。
-- [ ] **TEAM-45 `teams run` のチームごとのコマンド**: `teams run` に、何回でも書ける `--team-maker-cmd <チームの ID>=<コマンド>` と `--team-checker-cmd <チームの ID>=<コマンド>` を加える。書いたチームのワーカーには、`--maker-cmd`・`--checker-cmd` の代わりに、そのコマンドを渡す。
-  - コマンドは `teams.json` に書かない（コマンドには、その機械のパスや認証の設定が入り、`teams.json` はコミットされるため）。
-  - `=` のない値、空のコマンド、`teams.json` にないチームの ID は、`TEAMS_RUN_ERROR:` で始まるメッセージを出して終了コード 2 とする。
-  - 本番のモードでは、すべてのチームに、Maker と Checker のコマンド（チームごとのものか、全体のもの）がなければならない。足りなければ、足りないチームと役を示して終了コード 2 とする。
-  - Maker と Checker のコマンドの雛形（`run` と `teams run`）で、`{model}` を、その役のモデルの名前に置き換える（全体のコマンド1つで、チームごとに違うモデルを呼べるようにする）。
-- [ ] **TEAM-46 `run` の経路のチームの検証スクリプトと、宣言したモデルの確認**: チームの worktree の中で `run` を実行したとき（`teams run` のワーカーを含む）、次のようにする。
-  - そのチームに `verify_script` があれば、`scripts/verify_local.sh` の代わりに、それを検証スクリプトとして使う（TEAM-31 と同じ。`--verify-script` を明示したときは、それを使う）。`teams run` は、`verify_script` のあるチームのワーカーには、全体の `--verify-script` を渡さない。統合の関門は、これまでどおりリポジトリの検証スクリプト（または `teams run` の `--verify-script`）を使う。
-  - そのチームに `maker`・`checker` の宣言があれば、最初のタスクを始める前に、渡されたモデルが宣言と一致することを確かめる。一致しなければ、HEAD・計画ファイル・Evidence を変えずに、`TEAM_PROFILE_MISMATCH:` で始まるメッセージ（宣言と実際）を出して終了コード 4 とする（TEAM-33 と同じ）。
-  - Evidence と査読の記録に、そのチームの持ち物（`team_profile`。TEAM-33 と同じ内容）を残す。
-  - Red-First の確認（GATE-17）は、これまでどおり `run` の経路では行わない。
-- [ ] **TEAM-47 `run` の経路で、チームの査読の文書を Checker に渡す**: チームの worktree の中の `run` が Checker のコマンドを起動するとき、そのチームに `review_docs` があれば、標準入力の差分と SPEC の後に、各文書を `--- TEAM REVIEW DOC: <パス> ---` の見出しに続けて渡す（低い層のコマンドの経路の TEAM-32 の `team_review_docs/` に当たる）。
-  - 査読の記録の SPEC の SHA-256（GATE-6）は、これまでどおり SPEC だけから求める。渡した文書のパスと SHA-256 は、`team_profile` の `review_docs` に残る。
-  - `review_docs` のないチームと、チームの worktree の外では、標準入力の形を変えない。
-- [ ] **TEAM-48 ダッシュボードにチームの持ち物を示す**: チームのジョブのダッシュボードで、各チームのレーンに、そのチームの持ち物のうち、Maker と Checker のモデル（宣言がなければ「既定」）と、検証の設定（TEAM-41 の `verification` の検証スクリプトのパス・出どころ・Red-First の設定）を示す。
-  - 再生の資料（STAT-6）の各チームに `profile`（`maker`・`checker`・`verification`）を加える。単一の計画のときは `null` とする。
-  - 持ち物の宣言のないチームでも、検証の設定は示す（どのチームが、どの検証と Red-First の強さで動いたかを見えるようにする）。
+- [ ] **CMP-16 IR のチームの持ち物と理由**: IR の `teams[]` の各要素に、任意の `skills`・`maker`・`checker`・`review_docs`・`verify_script`（`teams.json` のチームの持ち物と同じ形と規則。TEAM-29・TEAM-35・TEAM-36）と、`rationale`（そのチームに分ける理由。空でない文字列）を書けるようにする。
+  - `compile --check` は、持ち物を `teams.json` の読み込み（`load_teams_manifest`）と同じ規則で調べ、規則に合わない場合は、どのチームのどの項目かを示して ERROR（`F-1`）とする（Maker と Checker の系統が同じ・判定できない場合を含む。INV-6）。`rationale` が文字列でない・空の場合も ERROR とする。
+  - 書かなければ、今の IR と同じ扱いとする（既存の IR の検査の結果を変えない）。
+- [ ] **CMP-17 チームの分け方の判断**: IR の最上位に、任意の `team_split`（`{"decision": "single" | "teams", "reason": <空でない文字列>, "source": <元の場所。任意>}`）を加える。決めるのは人間で、IR に書くのは提案である（INV-12）。
+  - **L-10（ERROR）**: `team_split` の形が違う、`decision` が `"teams"` なのに `teams[]` が2件未満、`decision` が `"single"` なのに `teams[]` が2件以上。
+  - **L-10（WARN）**: `teams[]` が2件以上なのに `team_split` がない、または `rationale` のないチームがある（分ける理由を書かずに分けない）。`teams[]` が1件以下で `team_split` がない場合は、警告しない（単一チームが既定）。
+  - **L-11（WARN）**: `teams[]` が2件以上で、すべてのチームの持ち物（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）が同じ。持ち物が同じなら、チームに分けて得られるのは並列の実行と担当範囲の分離だけなので、単一チームで足りないかを人間に確かめさせる（v0.11-draft の 1.1）。
+- [ ] **CMP-18 下書きへのチームの分け方の反映**: `compile --emit` を、次のように変える。
+  - `teams.json` の下書きの各チームに、IR に書いた持ち物（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）を、書いたものだけ、`teams.json` と同じ形で入れる。下書きは `load_teams_manifest` で読めること。`rationale` は `teams.json` に入れない。
+  - `contract.md` の「人間が判断すること」の後に「チームの分け方の提案」の節を置く。`team_split` の判断と理由と元の場所、チームごとの担当範囲・持ち物・理由（`rationale`）を示す。`team_split` も `teams[]` もない場合は「単一チーム（IR にチームの分け方の判断がない）」と書く。
+  - `teams[]` が2件以上の場合は、「人間が判断すること」に「チームの分け方と持ち物を確かめ、`teams.json` を人間が書いてコミットする（保護ファイル）」の1行を加える。
+  - 下書きの持ち物が指すファイル（`review_docs`・`verify_script`・スキルの `path`）が作業ディレクトリにない場合は、「人間が判断すること」にそのパスを並べる（チームの持ち物は、そのファイルを用意してから使う）。
+- [ ] **CMP-19 スキル `/nightly-compile` のチームの分け方**: スキルに、次を書く。
+  - 既定は単一チームとする。チームに分けるのは、設計書の中に、違うスキル・違うモデル・違う査読の基準（デザインシステムなど）・違う検証が要る部分があるときだけとする（v0.11-draft の 2.1）。並列にしたいことだけを理由に分けない。
+  - IR に `team_split` を必ず書く（単一チームのときも `"single"` と理由を書く）。分ける場合は、チームごとの `rationale` と持ち物を書き、その根拠になった設計書の場所を `team_split.source` に書く。
+  - 独立した査読で、分け方の理由が設計書から読み取れるか、単一チームで足りないかも確かめさせる。
+  - `teams.json` は書き換えない。下書き（`.dev/compile/<name>/teams.json`）と契約書の「チームの分け方の提案」を人間に示し、決めるのは人間とする（INV-12）。
+  - スキルに書いた `auto-dev` のコマンドは、`scripts/check_doc_commands.py`（DX-14）を通ること。
 
 ## 6. スコープ外
 

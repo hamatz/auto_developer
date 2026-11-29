@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -10,6 +11,13 @@ from pathlib import Path
 from typing import Any, Literal, TypeGuard
 
 from auto_developer.boundary import _match_path
+from auto_developer.manifest import (
+    ManifestValidationError,
+    _parse_team_model,
+    _parse_team_skills,
+    _validate_repo_rel_file_path,
+    _validate_team_model_pair,
+)
 
 IR_SCHEMA_VERSION = "auto-dev-ir/1"
 CHECK_OUTPUT_SCHEMA_VERSION = "auto-dev-compile-check/1"
@@ -319,6 +327,68 @@ def _validate_steps(steps_list: Any, req_ids: set[str], errors: list[CompileIssu
             _validate_str_list(item.get("files"), f"{loc}.files", errors, non_empty_items=True)
 
 
+def _validate_team_profile(
+    item: dict[str, Any],
+    loc: str,
+    tid: str,
+    errors: list[CompileIssue],
+) -> None:
+    """Validate optional team profile fields (`skills`, `maker`, `checker`, `review_docs`, `verify_script`, `rationale`)."""
+    if "rationale" in item and not _is_non_empty_str(item.get("rationale")):
+        _add_error(errors, f"{loc}.rationale", "must be a non-empty string")
+
+    if "skills" in item and item["skills"] is not None:
+        try:
+            _parse_team_skills(item["skills"], tid)
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.skills", str(err))
+
+    parsed_maker: dict[str, Any] | None = None
+    maker_ok = True
+    if "maker" in item and item["maker"] is not None:
+        try:
+            parsed_maker = _parse_team_model(item["maker"], tid, "maker")
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.maker", str(err))
+            maker_ok = False
+
+    parsed_checker: dict[str, Any] | None = None
+    checker_ok = True
+    if "checker" in item and item["checker"] is not None:
+        try:
+            parsed_checker = _parse_team_model(item["checker"], tid, "checker")
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.checker", str(err))
+            checker_ok = False
+
+    if maker_ok and checker_ok:
+        try:
+            _validate_team_model_pair(parsed_maker, parsed_checker, tid)
+        except ManifestValidationError as err:
+            _add_error(errors, loc, str(err))
+
+    if "review_docs" in item and item["review_docs"] is not None:
+        review_docs_raw = item["review_docs"]
+        if not isinstance(review_docs_raw, list):
+            _add_error(
+                errors,
+                f"{loc}.review_docs",
+                f"Team '{tid}' field 'review_docs' must be a list",
+            )
+        else:
+            for r_idx, doc_item in enumerate(review_docs_raw):
+                try:
+                    _validate_repo_rel_file_path(doc_item, tid, f"review_docs[{r_idx}]")
+                except ManifestValidationError as err:
+                    _add_error(errors, f"{loc}.review_docs[{r_idx}]", str(err))
+
+    if "verify_script" in item and item["verify_script"] is not None:
+        try:
+            _validate_repo_rel_file_path(item["verify_script"], tid, "verify_script")
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.verify_script", str(err))
+
+
 def _validate_teams(teams_list: Any, errors: list[CompileIssue]) -> None:
     if not isinstance(teams_list, list):
         _add_error(errors, "teams", "must be a list")
@@ -343,6 +413,9 @@ def _validate_teams(teams_list: Any, errors: list[CompileIssue]) -> None:
             _add_error(errors, f"{loc}.owns", "is required and must be a list of strings")
         else:
             _validate_str_list(item.get("owns"), f"{loc}.owns", errors, non_empty_items=True)
+
+        tid = team_id.strip() if isinstance(team_id, str) and team_id.strip() else loc
+        _validate_team_profile(item, loc, tid, errors)
 
 
 def _validate_verification(ver: Any, errors: list[CompileIssue]) -> None:
@@ -592,6 +665,16 @@ def validate_ir_sources(
         _check_element_source(
             verification.get("source"),
             "verification.source",
+            resolved_root,
+            cache,
+            errors,
+        )
+
+    team_split = data.get("team_split")
+    if isinstance(team_split, dict) and team_split.get("source") is not None:
+        _check_element_source(
+            team_split["source"],
+            "team_split.source",
             resolved_root,
             cache,
             errors,
@@ -926,6 +1009,137 @@ def _lint_l7_teams(data: dict[str, Any], errors: list[CompileIssue]) -> None:
                 )
 
 
+def _lint_l10_team_split(
+    data: dict[str, Any],
+    errors: list[CompileIssue],
+    warnings: list[CompileIssue],
+) -> None:
+    """L-10: Validate team_split shape, team count consistency, and split rationale."""
+    teams = data.get("teams")
+    team_count = len(teams) if isinstance(teams, list) else 0
+    team_split = data.get("team_split")
+
+    if team_split is not None:
+        if not isinstance(team_split, dict):
+            _add_error(
+                errors,
+                "team_split",
+                "must be an object {decision, reason, source?}",
+                rule="L-10",
+            )
+        else:
+            decision = team_split.get("decision")
+            if decision not in ("single", "teams"):
+                _add_error(
+                    errors,
+                    "team_split.decision",
+                    "must be 'single' or 'teams'",
+                    rule="L-10",
+                )
+            elif decision == "teams" and team_count < 2:
+                _add_error(
+                    errors,
+                    "team_split.decision",
+                    f"decision is 'teams' but teams[] has {team_count} entries (need >= 2)",
+                    rule="L-10",
+                )
+            elif decision == "single" and team_count >= 2:
+                _add_error(
+                    errors,
+                    "team_split.decision",
+                    f"decision is 'single' but teams[] has {team_count} entries (expected < 2)",
+                    rule="L-10",
+                )
+
+            if not _is_non_empty_str(team_split.get("reason")):
+                _add_error(
+                    errors,
+                    "team_split.reason",
+                    "must be a non-empty string",
+                    rule="L-10",
+                )
+
+            if "source" in team_split and team_split["source"] is not None:
+                _validate_element_source(team_split["source"], "team_split.source", errors)
+
+    if team_count >= 2:
+        if team_split is None:
+            _add_warning(
+                warnings,
+                "team_split",
+                "teams[] has 2+ teams without team_split",
+                rule="L-10",
+            )
+        if isinstance(teams, list):
+            for idx, team in enumerate(teams):
+                if isinstance(team, dict) and "rationale" not in team:
+                    _add_warning(
+                        warnings,
+                        f"teams[{idx}].rationale",
+                        "team in multi-team split is missing rationale",
+                        rule="L-10",
+                    )
+
+
+def _normalize_team_profile_for_l11(team: dict[str, Any], idx: int) -> tuple[Any, ...]:
+    """Return a canonical comparable key for a team's 5 profile fields."""
+    raw_id = team.get("id")
+    tid = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else f"teams[{idx}]"
+
+    skills = _parse_team_skills(team.get("skills"), tid)
+    skills_key = tuple(sorted((s["name"], s["version"], s.get("path", "")) for s in skills))
+
+    maker = _parse_team_model(team.get("maker"), tid, "maker")
+    maker_key = json.dumps(maker, sort_keys=True) if maker is not None else ""
+
+    checker = _parse_team_model(team.get("checker"), tid, "checker")
+    checker_key = json.dumps(checker, sort_keys=True) if checker is not None else ""
+
+    review_docs_raw = team.get("review_docs")
+    if review_docs_raw is None:
+        review_docs_key: tuple[str, ...] = ()
+    elif isinstance(review_docs_raw, list):
+        review_docs_key = tuple(
+            sorted(
+                _validate_repo_rel_file_path(doc_item, tid, f"review_docs[{r_idx}]")
+                for r_idx, doc_item in enumerate(review_docs_raw)
+            )
+        )
+    else:
+        raise ManifestValidationError(f"Team '{tid}' field 'review_docs' must be a list")
+
+    verify_raw = team.get("verify_script")
+    verify_key = (
+        _validate_repo_rel_file_path(verify_raw, tid, "verify_script")
+        if verify_raw is not None
+        else ""
+    )
+
+    return (skills_key, maker_key, checker_key, review_docs_key, verify_key)
+
+
+def _lint_l11_same_team_profiles(data: dict[str, Any], warnings: list[CompileIssue]) -> None:
+    """L-11: Warn when teams[] has 2+ teams and all share identical profiles."""
+    teams = data.get("teams")
+    if not isinstance(teams, list) or len(teams) < 2:
+        return
+    if not all(isinstance(t, dict) for t in teams):
+        return
+
+    try:
+        profiles = [_normalize_team_profile_for_l11(t, idx) for idx, t in enumerate(teams)]
+    except ManifestValidationError:
+        return
+
+    if len(set(profiles)) == 1:
+        _add_warning(
+            warnings,
+            "teams",
+            "all teams have identical profiles (skills, maker, checker, review_docs, verify_script); consider single team",
+            rule="L-11",
+        )
+
+
 def lint_ir(
     data: dict[str, Any],
     errors: list[CompileIssue],
@@ -940,6 +1154,8 @@ def lint_ir(
     _lint_l7_teams(data, errors)
     _lint_l8_traceability(data, warnings)
     _lint_l9_unresolved(data, errors)
+    _lint_l10_team_split(data, errors, warnings)
+    _lint_l11_same_team_profiles(data, warnings)
 
 
 def check_ir_file(
@@ -1589,14 +1805,16 @@ def render_teams_json(data: dict[str, Any], project_name: str) -> str:
                 if isinstance(owns_raw, list)
                 else []
             )
-            teams_payload.append(
-                {
-                    "id": tid,
-                    "owns": owns,
-                    "plan": f"plans/{tid}.md",
-                    "depends_on": [],
-                }
-            )
+            entry: dict[str, Any] = {
+                "id": tid,
+                "owns": owns,
+                "plan": f"plans/{tid}.md",
+                "depends_on": [],
+            }
+            for field in ("skills", "maker", "checker", "review_docs", "verify_script"):
+                if field in team and team[field] is not None:
+                    entry[field] = copy.deepcopy(team[field])
+            teams_payload.append(entry)
     payload = {
         "version": 1,
         "project": project_name,
@@ -1762,6 +1980,171 @@ def _render_impact_section_lines(
     return lines
 
 
+def _collect_missing_team_profile_paths(
+    data: dict[str, Any],
+    work_dir: Path | None,
+) -> list[str]:
+    """Return deduplicated repo-relative file paths from team profiles missing in `work_dir`."""
+    if work_dir is None:
+        return []
+    teams_raw = data.get("teams")
+    if not isinstance(teams_raw, list):
+        return []
+
+    referenced: list[str] = []
+    seen: set[str] = set()
+
+    def _add_path(raw: Any) -> None:
+        if isinstance(raw, str) and raw.strip():
+            rel = raw.strip()
+            if rel not in seen:
+                seen.add(rel)
+                referenced.append(rel)
+
+    def _add_skills(raw_skills: Any) -> None:
+        if not isinstance(raw_skills, list):
+            return
+        for item in raw_skills:
+            if isinstance(item, dict):
+                _add_path(item.get("path"))
+
+    for team in teams_raw:
+        if not isinstance(team, dict):
+            continue
+        review_docs = team.get("review_docs")
+        if isinstance(review_docs, list):
+            for doc in review_docs:
+                _add_path(doc)
+        _add_path(team.get("verify_script"))
+        _add_skills(team.get("skills"))
+        for role_key in ("maker", "checker"):
+            role_val = team.get(role_key)
+            if isinstance(role_val, dict):
+                _add_skills(role_val.get("skills"))
+
+    return [rel for rel in referenced if not (work_dir / rel).is_file()]
+
+
+def _format_team_model_summary(model_cfg: dict[str, Any]) -> str:
+    """Format a team maker/checker dict for `contract.md`."""
+    model_name = str(model_cfg.get("model", "")).strip()
+    extras: list[str] = []
+    family = model_cfg.get("family")
+    if isinstance(family, str) and family.strip():
+        extras.append(f"family={family.strip()}")
+    delegation = model_cfg.get("delegation")
+    if isinstance(delegation, str) and delegation.strip():
+        extras.append(f"delegation={delegation.strip()}")
+    if extras:
+        return f"`{model_name}` ({', '.join(extras)})"
+    return f"`{model_name}`"
+
+
+def _render_team_split_proposal_lines(
+    data: dict[str, Any],
+    lang: EmitLang,
+) -> list[str]:
+    """Render `## チームの分け方の提案` / `## Team Split Proposal` section for `contract.md` (CMP-18)."""
+    none_text = "（なし）" if lang == "ja" else "(none)"
+    src_label = "元の場所" if lang == "ja" else "Source"
+    lines: list[str] = [
+        "",
+        "## チームの分け方の提案" if lang == "ja" else "## Team Split Proposal",
+        "",
+    ]
+
+    team_split = data.get("team_split")
+    teams_raw = data.get("teams")
+    teams = [t for t in teams_raw if isinstance(t, dict)] if isinstance(teams_raw, list) else []
+
+    if not isinstance(team_split, dict) and not teams:
+        lines.append(
+            "単一チーム（IR にチームの分け方の判断がない）"
+            if lang == "ja"
+            else "Single team (no team_split decision in IR)."
+        )
+        return lines
+
+    if isinstance(team_split, dict):
+        decision = team_split.get("decision", "")
+        reason = team_split.get("reason", "")
+        lines.append(f"- {'判断' if lang == 'ja' else 'Decision'}: `{decision}`")
+        lines.append(f"- {'理由' if lang == 'ja' else 'Reason'}: {reason}")
+        ts_src = _format_source_ref(team_split.get("source"))
+        if ts_src is not None:
+            lines.append(f"- {src_label}: {ts_src}")
+
+    if teams:
+        if isinstance(team_split, dict):
+            lines.append("")
+        for team in teams:
+            tid = str(team.get("id", ""))
+            owns_raw = team.get("owns")
+            owns_items = (
+                [f"`{p}`" for p in owns_raw if isinstance(p, str) and p.strip()]
+                if isinstance(owns_raw, list)
+                else []
+            )
+            owns_str = ", ".join(owns_items) if owns_items else none_text
+            lines.append(f"- **{tid}**")
+            lines.append(f"  - {'担当範囲' if lang == 'ja' else 'Owns'}: {owns_str}")
+
+            rationale = team.get("rationale")
+            if isinstance(rationale, str) and rationale.strip():
+                lines.append(f"  - {'理由' if lang == 'ja' else 'Rationale'}: {rationale.strip()}")
+
+            has_profile = False
+            skills_raw = team.get("skills")
+            if isinstance(skills_raw, list) and skills_raw:
+                skill_strs: list[str] = []
+                for s in skills_raw:
+                    if not isinstance(s, dict):
+                        continue
+                    s_name = str(s.get("name", "")).strip()
+                    s_ver = str(s.get("version", "")).strip()
+                    s_path = s.get("path")
+                    if isinstance(s_path, str) and s_path.strip():
+                        skill_strs.append(f"`{s_name}@{s_ver}` (`{s_path.strip()}`)")
+                    else:
+                        skill_strs.append(f"`{s_name}@{s_ver}`")
+                if skill_strs:
+                    has_profile = True
+                    lines.append(
+                        f"  - {'スキル' if lang == 'ja' else 'Skills'}: {', '.join(skill_strs)}"
+                    )
+
+            maker_raw = team.get("maker")
+            if isinstance(maker_raw, dict):
+                has_profile = True
+                lines.append(f"  - maker: {_format_team_model_summary(maker_raw)}")
+
+            checker_raw = team.get("checker")
+            if isinstance(checker_raw, dict):
+                has_profile = True
+                lines.append(f"  - checker: {_format_team_model_summary(checker_raw)}")
+
+            review_docs_raw = team.get("review_docs")
+            if isinstance(review_docs_raw, list) and review_docs_raw:
+                docs_items = [f"`{d}`" for d in review_docs_raw if isinstance(d, str) and d.strip()]
+                if docs_items:
+                    has_profile = True
+                    lines.append(
+                        f"  - {'査読文書' if lang == 'ja' else 'Review docs'}: {', '.join(docs_items)}"
+                    )
+
+            verify_raw = team.get("verify_script")
+            if isinstance(verify_raw, str) and verify_raw.strip():
+                has_profile = True
+                lines.append(
+                    f"  - {'検証スクリプト' if lang == 'ja' else 'Verify script'}: `{verify_raw.strip()}`"
+                )
+
+            if not has_profile:
+                lines.append(f"  - {'持ち物' if lang == 'ja' else 'Profile'}: {none_text}")
+
+    return lines
+
+
 def render_contract_md(
     data: dict[str, Any],
     check_payload: dict[str, Any],
@@ -1769,6 +2152,7 @@ def render_contract_md(
     ir_sha256: str,
     lang: EmitLang = "ja",
     impact_payload: dict[str, Any] | None = None,
+    work_dir: Path | None = None,
 ) -> str:
     """Render `contract.md` draft from a validated IR dict and check output (CMP-11, CMP-14)."""
     none_text = "（なし）" if lang == "ja" else "(none)"
@@ -1833,6 +2217,31 @@ def render_contract_md(
         lines.append(
             "- Review the impact analysis candidates and decide whether to modify existing tests."
         )
+
+    teams_raw = data.get("teams")
+    if isinstance(teams_raw, list) and len(teams_raw) >= 2:
+        if lang == "ja":
+            lines.append(
+                "- チームの分け方と持ち物を確かめ、`teams.json` を人間が書いてコミットする（保護ファイル）"
+            )
+        else:
+            lines.append(
+                "- Review the team split and profiles, then write and commit `teams.json` as a human (protected file)."
+            )
+
+    missing_profile_paths = _collect_missing_team_profile_paths(data, work_dir)
+    if missing_profile_paths:
+        missing_str = ", ".join(f"`{p}`" for p in missing_profile_paths)
+        if lang == "ja":
+            lines.append(
+                f"- チームの持ち物が指すファイルが作業ディレクトリにないため、用意してから使う: {missing_str}"
+            )
+        else:
+            lines.append(
+                f"- Prepare missing files referenced by team profiles before use: {missing_str}"
+            )
+
+    lines.extend(_render_team_split_proposal_lines(data, lang))
 
     lines.extend(
         [
@@ -2134,7 +2543,13 @@ def emit_ir_drafts(
         ir_data, ir_path.name, ir_sha256, lang=lang, impact_payload=impact_payload
     ).encode("utf-8")
     contract_bytes = render_contract_md(
-        ir_data, check_payload, ir_path.name, ir_sha256, lang=lang, impact_payload=impact_payload
+        ir_data,
+        check_payload,
+        ir_path.name,
+        ir_sha256,
+        lang=lang,
+        impact_payload=impact_payload,
+        work_dir=resolved_root,
     ).encode("utf-8")
     acceptance_bytes = render_acceptance_tests_md(
         ir_data, ir_path.name, ir_sha256, lang=lang

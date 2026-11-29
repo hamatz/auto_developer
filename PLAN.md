@@ -4,17 +4,18 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 87 は ef2cb25 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 88 は 3fe089a 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 88: v0.11 の T（チームの専門化）の残りのうち、`teams run` の経路でチームの持ち物を使うことと、ダッシュボードに持ち物を示すこと（SPEC.md 5.1: TEAM-44〜48）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase88.md を参照する。
-  - v0.11 の全体の方向と進み具合は docs/contracts/v0.11-draft.md（6 章）。v0.11.0 は、G と T を仕上げ、L・E・S は小さな最初の一歩だけにする（人間が決めた。Phase 88〜91 の見込み）。
+- Phase 89: v0.11 の T（チームの専門化）の最後として、Spec Compiler（`/nightly-compile`）が、チームの分け方と持ち物を提案する（SPEC.md 5.1: CMP-16〜19）。既定は単一チームで、決めるのは人間（INV-12）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase89.md を参照する。
+  - v0.11 の全体の方向と進み具合は docs/contracts/v0.11-draft.md（6 章）。
+- 主な使い方は、エージェント（Antigravity・Claude Code・Codex など）が auto-dev を呼ぶ経路。このフェーズのスキルの変更（CMP-19）は、その経路で効く。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: Spec Compiler によるチームの分け方の提案（Phase 89）、L・E・S の最初の一歩（Phase 90）、`run` の経路の Red-First の確認、Red-First の確認と検証スクリプトでの同じテストの二重の実行の見直し（IDEA-058 の残り）。
+- スコープ外: L・E・S の最初の一歩（Phase 90）、`run`・`teams run` の経路の Maker の役をするコマンド（IDEA-063）。
 
-## 作業手順（Phase 88・LESSONS.md に基づく）
+## 作業手順（Phase 89・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -25,9 +26,9 @@
 - 【機械】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
 - 【手順】 Checker には、指摘は要点だけにして、判定（`DECISION: APPROVE` / `DECISION: REJECT` の行、または出力全体が1つの JSON）を必ず出力の最後に書くよう求める。Checker の出力の上限（`max_tokens`）は 16384 にする（4096 では、考える部分と合わせて出力が途中で切れることがあった）。
 - 【機械】 Checker への入力は、要約・再構成しない。
-  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase88.md`
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p88_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p88_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase89.md`
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p89_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p89_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -57,36 +58,35 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase88.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase89.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- ステップ 1〜5: 既存テストは変更しない。準備のときに、要件どおりの小さな試しの実装（チームごとのモデル・コマンド・`{model}`、`run` の経路のチームの検証スクリプトと宣言したモデルの確認、ダッシュボードの `profile`）をリポジトリの複製に置いて全テストを実行し、期待の変わる既存テストがないことを確かめた。
-- ステップ 2 で CLI の引数を加えたら、同じステップで `docs/cli.md` を作り直す（既存の DX-4 のテストが一致を確かめる。これはテストの変更ではない）。
-- 持ち物の宣言のない `teams.json` や、`teams.json` のないリポジトリで、既存テストの結果が変わった場合は、変更せずに止まって報告する。
+- ステップ 1〜4: 既存テストは変更しない。準備のときに、要件どおりの小さな試しの実装（`teams[]` の持ち物と `rationale` の検査、`team_split` と L-10・L-11、`teams.json` の下書きの持ち物、契約書の「チームの分け方の提案」の節）をリポジトリの複製に置いて全テストを実行し、期待の変わる既存テストがないことを確かめた。
+  - 注意: 既存の `tests/test_cmp1_compile_schema.py` の正しい IR は `teams[]` が1件で、警告が0件であることを確かめている。L-10 の WARN は、`teams[]` が2件以上のときだけ出す（SPEC のとおり）。1件のときに出すと、このテストが失敗する（準備の試しの実装で確かめた）。
+- `team_split` も持ち物もない既存の IR とテストの資料（`tests/fixtures/compile/` の下）で、`compile --check` の ERROR と WARN が変わった場合は、変更せずに止まって報告する。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. `teams run` が、`teams.json` で `maker`・`checker` を宣言したチームのワーカーに宣言したモデルと系統を渡し、チームごとに INV-6 を確かめ、ジョブの記録のチームにモデルを残す（Red: 宣言したチームのワーカーに、全体の `--maker-model` が渡される）（TEAM-44）
-- [x] 2. `teams run` に `--team-maker-cmd`・`--team-checker-cmd`（`<チームの ID>=<コマンド>`）を加え、コマンドの雛形の `{model}` をその役のモデルに置き換える（Red: `teams run --team-maker-cmd` が知らない引数になる）（TEAM-45）
-- [x] 3. チームの worktree の `run` が、チームの `verify_script` を使い、宣言したモデルと違えば終了コード 4 で止まり、Evidence と査読の記録に `team_profile` を残す。`teams run` は `verify_script` のあるチームに全体の `--verify-script` を渡さない（Red: `verify_script` を宣言したチームの worktree の `run` が `scripts/verify_local.sh` を使う）（TEAM-46）
-- [x] 4. チームの worktree の `run` が、チームの `review_docs` を Checker の標準入力に渡す（Red: Checker の標準入力に `--- TEAM REVIEW DOC:` がない）（TEAM-47）
-- [x] 5. ダッシュボードの各チームのレーンに、Maker と Checker のモデルと検証の設定を示す（Red: 再生の資料のチームに `profile` がない）（TEAM-48）
+- [x] 1. `compile --check` が、IR の `teams[]` の持ち物（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）を `teams.json` と同じ規則で調べ、`rationale` を受け付ける（Red: Maker と Checker の系統が同じチームの IR が ERROR にならない）（CMP-16）
+- [x] 2. `compile --check` に、IR の `team_split` と、L-10（分け方の判断の形と理由）・L-11（すべてのチームの持ち物が同じ）を加える（Red: `decision` が `"teams"` で `teams[]` が1件の IR が ERROR にならない）（CMP-17）
+- [x] 3. `compile --emit` が、`teams.json` の下書きに持ち物を入れ、`contract.md` に「チームの分け方の提案」の節と、人間が判断することを加える（Red: `maker` を書いた IR の `teams.json` の下書きに `maker` がない）（CMP-18）
+- [x] 4. スキル `/nightly-compile` に、チームの分け方（既定は単一チーム、`team_split` を必ず書く、分ける理由と持ち物、独立した査読、`teams.json` は人間が書く）を書く（Red: スキルに `team_split` がない）（CMP-19）
 
 ## 止まっていること・判断待ち
-- 2026-11-29: ステップ 1（TEAM-44）が INV-4 で止まり、隔離した（`quarantine/1-1795942931`。新しいテスト `tests/test_phase88_step1_team44.py` はスナップショット `.dev/quarantines/snapshot_task_1_1795942931.tar.gz` にだけある）。1回目は検証の失敗（`teams.json` がないときに全体のモデルの確認を飛ばし、既存の `test_cli_model_defaults` が失敗。Maker の実装の誤り）、2回目は査読の REJECT（系統を宣言しないチームで、ジョブの記録の系統が `unknown` のまま。正しい指摘）。
-  - 人間の判断: SPEC.md の TEAM-44 の誤りを直した（ジョブの記録の場所を `.dev/integration_jobs/<job_id>/job.json` に。系統は実際に使ったものを残し、`unknown` を残さないことを明記）。このフェーズでまだコミットしたステップはないので、SPEC の修正はやり直しの前の準備として扱う。
-  - ステップ 1 は、隔離ブランチの実装とスナップショットのテストを戻してから直してよい。直すこと: 宣言に `family` のない役の系統を、ワーカーと INV-6 の確認と同じく `resolve_model_family` で決めて記録する。`family` を宣言しないチームで、記録された系統を確かめるテストを足す。チームごとの INV-6 の誤りは `PRE-FLIGHT MODEL POLICY ERROR:` で始める（Checker の小さな指摘。既存の `--maker-family`・`--checker-family` の誤りの文と順番は変えない）。
+- なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [x] Phase 88 の準備コミット: SPEC.md（Phase 87 の要件を 4 章へ移す。5.1 に Phase 88 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase88.md。
-- [x] 準備のコミットの前に: Phase 87 の Evidence の記録・査読の記録・検証のログを `.git/nightly_evidence/archive/phase87/` に退かせる（監査の記録 `audit_stage.json` は残す）。
-- [ ] ステップ 5 の完了後:
+- [ ] Phase 89 の準備コミット: SPEC.md（Phase 88 の要件を 4 章へ移す。5.1 に Phase 89 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase89.md。
+- [ ] 準備のコミットの前に: Phase 88 の Evidence の記録・査読の記録・検証のログを `.git/nightly_evidence/archive/phase88/` に退かせる（監査の記録 `records/audit_stage.json` は残す）。`.git/nightly_evidence/` の直下に残っている Phase 87 の `audit_stage.json` の写しは、消すか archive/phase87/ に移す。
+- [ ] ステップ 4 の完了後:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
   - Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
-  - 独立監査の起点は、Phase 88 の準備のコミットにする。
-  - ad-team-trial で、持ち物の違う2チームを `teams run` で動かし、チームごとのモデル・コマンド・検証スクリプトが使われることを確かめる（シナリオ 6）。
+  - 独立監査は `--audit-baseline <Phase 89 の準備のコミット>` で行う。
+  - 試し（任意）: エージェントに `/nightly-compile` を、ad-team-trial の設計（core と cli）を書いた小さな設計書で実行させ、`team_split` と持ち物の提案が出ることを確かめる。
 
 ## 記録
+- 2026-11-29: Phase 89 の準備。Phase 88 の確認の後に、人間と、auto-dev の主な使い方はエージェントが auto-dev を呼ぶ経路で、`run`・`teams run` は補助の経路であることを確かめ直した（Phase 88 はほぼ補助の経路の改善だった）。ad-team-trial のシナリオ 6（`teams run` の経路）は飛ばした。Maker の役をするコマンドがリポジトリにないことを IDEA-063 として BACKLOG に足した。Phase 89 は、主な経路で効く Spec Compiler のスキルと、その下の決定的な検査と下書き。準備のときに、要件どおりの小さな試しの実装を複製に置いて全テストを実行し、既存テストの変更が要らないことを確かめた（L-10 の WARN を `teams[]` が1件のときにも出すと、既存のテストが1件失敗することも確かめ、SPEC を2件以上に絞った）。範囲は docs/contracts/phase89.md。
+- 2026-11-29: Phase 88 の完了後の確認。5 ステップすべて完了。ステップ 1 は1回目が INV-4 で隔離（検証の失敗と REJECT）、SPEC の TEAM-44 の書き誤り（ジョブの記録の場所）を人間が直して（b14d2b6・31d1375）、やり直しで1回で通った。ステップ 2〜5 は1回で APPROVE。Red-First（`enforce`）はすべて `CONFIRMED`。既存テストの変更はなし。Linux（一般ユーザー・bwrap）で全テスト（168 モジュール・1377 件）が通り、Bundle は VERIFIED。独立監査は SUCCESS で指摘0件（起点は e184019 のままで、Phase 86〜88 の範囲だった）。
 - 2026-11-29: ステップ 1 の隔離と SPEC.md の TEAM-44 の修正（「止まっていること・判断待ち」を参照）。SPEC のジョブの記録の場所の誤りは、準備のときの書き誤り（Checker が見つけた）。準備の試しの実装は、全体のモデルの指定を省く CLI の変更を含めていなかった（契約書 phase88.md の 4 章に書いたとおり）。
 - 2026-11-29: Phase 88 の準備。人間が、v0.11.0 の範囲を「G と T を仕上げ、L・E・S は小さな最初の一歩だけ」と決めた（Phase 88〜91 の見込み。集計の輪 IDEA-035 と Checker の評価 IDEA-036 は v0.12）。Phase 88 は T の残りのうち `teams run` の経路と表示。設計の判断: チームごとのモデルは `teams.json` の宣言を使い、コマンドは `teams.json` に書かず `teams run` の引数で渡す（その機械のパスや認証の設定が入るため）。準備のときに、要件どおりの小さな試しの実装を複製に置いて全テストを実行し、既存テストの変更が要らないことを確かめた。範囲は docs/contracts/phase88.md。
 - 2026-11-29: Phase 87 の完了後の確認。3 ステップすべて完了。ステップ 1 は1回目の検証が ruff（新しいテスト）で失敗、ステップ 2 は1回目の査読が REJECT（「後に task_start があるとき」の扱いとテストがない。正しい指摘）、どちらも2回目で通った。ステップ 2 の途中で macOS の容量不足があり、1回目の verify-step が記録を残さずに止まった（やり直しは正常）。Red-First（`enforce`）は3ステップとも `CONFIRMED`。既存テストの変更はなし。Linux（一般ユーザー・bwrap）で全テスト（163 モジュール・1354 件）が通り、Bundle は VERIFIED。独立監査の指摘 AUD-1017 は、監査の範囲が `examples/` を除いているための誤検知で、BACKLOG から消した。監査の起点が古かった（e184019）ので、次から準備のコミットにする。

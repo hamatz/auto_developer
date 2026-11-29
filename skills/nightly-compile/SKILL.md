@@ -38,6 +38,10 @@ When the user runs `/nightly-compile`:
    - For each requirement, populate `fingerprints` with the names of functions, classes, commands, options, or marker strings (e.g., `SANDBOX_UNAVAILABLE`) that the requirement introduces or changes (used as search terms for impact analysis).
    - Record operations forbidden by decisions in `forbids`.
    - Record any unclear or undecided points in `open_questions` instead of guessing.
+   - Always write `team_split` (the default is a **single team**):
+     - Only split into multiple teams (`"decision": "teams"`) when different parts of the design document require different skills, different models, different review criteria (such as a design system), or different verification. Do **not** split solely for parallel execution.
+     - Even for a single team, write `team_split` with `"decision": "single"` and a `reason` explaining why a single team suffices.
+     - When splitting (`"decision": "teams"`), record the design document location supporting the split in `team_split.source` (using `auto-dev compile --anchor`), and for each entry in `teams[]`, write `rationale` and the team's resources (`skills`, `maker`, `checker`, `review_docs`, `verify_script`).
 
 4. **Deterministic Check**:
    Run:
@@ -58,6 +62,7 @@ When the user runs `/nightly-compile`:
      - `L-2`: Conditional branches ("A or B" / 「A または B」) specify handling for each case.
      - `L-3`: No requirement or decision both requires and forbids the same target.
      - `L-4`: No undefined terms are used outside the Glossary.
+     - `team_split`: Whether the split rationale is supported by the design document and whether a single team is insufficient.
    - Save the reviewer's output to `.dev/compile/<name>.review.txt`, ending with `DECISION: APPROVE` or `DECISION: REJECT`.
    - If `DECISION: REJECT`, revise `.dev/compile/<name>.ir.json` and restart from **Step 4 (`auto-dev compile --check`)**.
    - If `DECISION: REJECT` occurs **2 consecutive times (2回連続)**, **stop and hand off to the human** with `.dev/compile/<name>.review.txt`.
@@ -69,6 +74,6 @@ When the user runs `/nightly-compile`:
    ```
    (Use `--lang en` for English headings/boilerplate, `--out-dir .dev/compile/<dir>` to choose a subdirectory under `.dev/compile/`, and `--force` only when intentionally overwriting previously emitted draft files.)
    - Present to the human:
-     - The generated directory (default `.dev/compile/<name>/`, derived by stripping `.json` and trailing `.ir` from `<name>.ir.json`; `teams.json` also uses `<name>` as `project`) and `contract.md` path.
+     - The generated directory (default `.dev/compile/<name>/`, derived by stripping `.json` and trailing `.ir` from `<name>.ir.json`; `teams.json` also uses `<name>` as `project`), `.dev/compile/<name>/teams.json` draft, and `contract.md` path (including the **"チームの分け方の提案"** section).
      - Every item under **"人間が判断すること"** (all `WARN`s, cross-team steps, and manual impact analysis).
-   - **INV-12 / GATE-14**: Never modify `SPEC.md`, `PLAN.md`, `teams.json`, `docs/contracts/`, or `docs/designs/*.ir.json` directly. The human reviews the drafts, copies them into `SPEC.md`, `PLAN.md`, `teams.json`, or `docs/contracts/`, copies the approved IR to `docs/designs/<name>.ir.json` (which is a protected file), and commits them.
+   - **INV-12 / GATE-14**: Never modify `SPEC.md`, `PLAN.md`, `teams.json`, `docs/contracts/`, or `docs/designs/*.ir.json` directly. The human decides on the team split and resources, reviews the drafts, writes/commits `teams.json`, copies the other drafts into `SPEC.md`, `PLAN.md`, or `docs/contracts/`, copies the approved IR to `docs/designs/<name>.ir.json` (which is a protected file), and commits them.
