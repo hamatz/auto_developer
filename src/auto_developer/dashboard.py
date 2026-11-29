@@ -300,22 +300,29 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
                 default_checker = str(ev_meta["checker_model"])
 
     has_following_review: dict[int, bool] = {}
+    opens_retry_maker: dict[int, bool] = {}
     for idx, ev in enumerate(timeline_raw):
-        if str(ev.get("event") or "") == "verify_step" and ev.get("result") == "PASSED":
-            lane_i = _resolve_event_lane(ev, is_teams)
-            followed = False
-            if lane_i:
-                for j in range(idx + 1, len(timeline_raw)):
-                    ev_j = timeline_raw[j]
-                    if _resolve_event_lane(ev_j, is_teams) != lane_i:
-                        continue
-                    name_j = str(ev_j.get("event") or "")
-                    if name_j == "checker_review":
-                        followed = True
-                        break
-                    if name_j in ("task_start", "verify_step", "commit_step", "rollback_step"):
-                        break
-            has_following_review[idx] = followed
+        ev_name_i = str(ev.get("event") or "")
+        if ev_name_i not in ("verify_step", "checker_review"):
+            continue
+        lane_i = _resolve_event_lane(ev, is_teams)
+        if not lane_i:
+            continue
+        next_name = ""
+        for j in range(idx + 1, len(timeline_raw)):
+            ev_j = timeline_raw[j]
+            if _resolve_event_lane(ev_j, is_teams) != lane_i:
+                continue
+            name_j = str(ev_j.get("event") or "")
+            if name_j in ("checker_review", "task_start", "verify_step", "commit_step", "rollback_step"):
+                next_name = name_j
+                break
+        if ev_name_i == "verify_step":
+            has_following_review[idx] = next_name == "checker_review"
+            if ev.get("result") != "PASSED" and next_name in ("verify_step", "commit_step", "rollback_step"):
+                opens_retry_maker[idx] = True
+        elif ev.get("decision") != "APPROVE" and next_name in ("verify_step", "commit_step", "rollback_step"):
+            opens_retry_maker[idx] = True
 
     events_out: list[dict[str, Any]] = []
     gaps_out: list[dict[str, Any]] = []
@@ -390,11 +397,17 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
                 start_ms = open_maker_ms.pop(lane, None)
                 if start_ms is not None and real_t_ms is not None:
                     maker_total_ms += max(0, (real_t_ms - dur_ms) - start_ms)
-                active_maker.pop(lane, None)
                 if has_following_review.get(idx):
+                    active_maker.pop(lane, None)
                     active_checker[lane] = True
                     last_verify_ms[lane] = real_t_ms
+                elif opens_retry_maker.get(idx):
+                    active_checker.pop(lane, None)
+                    last_verify_ms.pop(lane, None)
+                    active_maker[lane] = True
+                    open_maker_ms[lane] = real_t_ms
                 else:
+                    active_maker.pop(lane, None)
                     active_checker.pop(lane, None)
                     last_verify_ms.pop(lane, None)
             elif ev_name == "checker_review":
@@ -402,8 +415,12 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
                 if v_end_ms is not None and real_t_ms is not None:
                     checker_total_ms += max(0, real_t_ms - v_end_ms)
                 active_checker.pop(lane, None)
-                active_maker.pop(lane, None)
-                open_maker_ms.pop(lane, None)
+                if opens_retry_maker.get(idx):
+                    active_maker[lane] = True
+                    open_maker_ms[lane] = real_t_ms
+                else:
+                    active_maker.pop(lane, None)
+                    open_maker_ms.pop(lane, None)
             elif ev_name in ("commit_step", "rollback_step"):
                 start_ms = open_maker_ms.pop(lane, None)
                 if start_ms is not None and real_t_ms is not None:
@@ -1056,7 +1073,16 @@ def render_dashboard_html(
   const segs = [];
   const open = {{}};
   const lastVerifyT = {{}};
-  EV.forEach(e => {{
+  function nextLaneKind(idx, lane) {{
+    for (let j = idx + 1; j < EV.length; j++) {{
+      const ej = EV[j];
+      const lj = ej.team || (['integration_start','merge','reverify','rc_tag','integration_failed'].includes(ej.kind) ? 'integration' : null);
+      if (lj !== lane) continue;
+      if (['review','task_start','verify','commit','rollback'].includes(ej.kind)) return ej.kind;
+    }}
+    return '';
+  }}
+  EV.forEach((e, idx) => {{
     const lane = e.team || (['integration_start','merge','reverify','rc_tag','integration_failed'].includes(e.kind) ? 'integration' : null);
     if (!lane) return;
     const et = evT(e);
@@ -1072,14 +1098,26 @@ def render_dashboard_html(
       }} else {{
         segs.push({{ lane, kind: e.result === 'PASSED' ? 'verify' : 'bad', t0: et, t1: et + 0.15, mark: true }});
       }}
-      lastVerifyT[lane] = e.result === 'PASSED' ? et : null;
-      open[lane] = null;
+      const nextKind = nextLaneKind(idx, lane);
+      if (nextKind === 'review') {{
+        lastVerifyT[lane] = et;
+        open[lane] = null;
+      }} else if (e.result !== 'PASSED' && ['verify','commit','rollback'].includes(nextKind)) {{
+        lastVerifyT[lane] = null;
+        open[lane] = {{ kind: 'maker', t0: et }};
+      }} else {{
+        lastVerifyT[lane] = null;
+        open[lane] = null;
+      }}
     }}
     if (e.kind === 'review') {{
       const t0 = lastVerifyT[lane] != null ? lastVerifyT[lane] : et;
       segs.push({{ lane, kind: e.decision === 'APPROVE' ? 'review' : 'bad', t0, t1: et }});
       lastVerifyT[lane] = null;
-      open[lane] = null;
+      const nextKind = nextLaneKind(idx, lane);
+      open[lane] = (e.decision !== 'APPROVE' && ['verify','commit','rollback'].includes(nextKind))
+        ? {{ kind: 'maker', t0: et }}
+        : null;
     }}
     if (e.kind === 'commit') {{
       if (open[lane] && open[lane].kind === 'maker' && et > open[lane].t0) {{
