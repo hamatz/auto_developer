@@ -1984,29 +1984,34 @@ def _collect_missing_team_profile_paths(
     data: dict[str, Any],
     work_dir: Path | None,
 ) -> list[str]:
-    """Return deduplicated repo-relative file paths from team profiles missing in `work_dir`."""
+    """Return deduplicated repo-relative paths from team profiles missing in `work_dir`."""
     if work_dir is None:
         return []
     teams_raw = data.get("teams")
     if not isinstance(teams_raw, list):
         return []
 
-    referenced: list[str] = []
-    seen: set[str] = set()
+    missing: list[str] = []
+    seen_missing: set[str] = set()
 
-    def _add_path(raw: Any) -> None:
-        if isinstance(raw, str) and raw.strip():
-            rel = raw.strip()
-            if rel not in seen:
-                seen.add(rel)
-                referenced.append(rel)
+    def _check_path(raw: Any, *, allow_dir: bool) -> None:
+        if not isinstance(raw, str) or not raw.strip():
+            return
+        rel = raw.strip()
+        if rel in seen_missing:
+            return
+        target = work_dir / rel
+        exists = target.is_file() or (allow_dir and target.is_dir())
+        if not exists:
+            seen_missing.add(rel)
+            missing.append(rel)
 
-    def _add_skills(raw_skills: Any) -> None:
+    def _check_skills(raw_skills: Any) -> None:
         if not isinstance(raw_skills, list):
             return
         for item in raw_skills:
             if isinstance(item, dict):
-                _add_path(item.get("path"))
+                _check_path(item.get("path"), allow_dir=True)
 
     for team in teams_raw:
         if not isinstance(team, dict):
@@ -2014,15 +2019,15 @@ def _collect_missing_team_profile_paths(
         review_docs = team.get("review_docs")
         if isinstance(review_docs, list):
             for doc in review_docs:
-                _add_path(doc)
-        _add_path(team.get("verify_script"))
-        _add_skills(team.get("skills"))
+                _check_path(doc, allow_dir=False)
+        _check_path(team.get("verify_script"), allow_dir=False)
+        _check_skills(team.get("skills"))
         for role_key in ("maker", "checker"):
             role_val = team.get(role_key)
             if isinstance(role_val, dict):
-                _add_skills(role_val.get("skills"))
+                _check_skills(role_val.get("skills"))
 
-    return [rel for rel in referenced if not (work_dir / rel).is_file()]
+    return missing
 
 
 def _format_team_model_summary(model_cfg: dict[str, Any]) -> str:

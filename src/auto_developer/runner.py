@@ -9,6 +9,21 @@ from typing import Any
 from auto_developer.models import Task
 
 _CHECKER_DECISION_LINE_RE = re.compile(r"^\s*(?:DECISION:\s*)?(APPROVE|REJECT)\s*$", re.IGNORECASE)
+_CHECKER_REPRODUCE_LINE_RE = re.compile(r"^\s*REPRODUCE:\s*(.+?)\s*$")
+
+
+def parse_reproduce_commands(output: str, limit: int = 3) -> list[str]:
+    """GATE-26: Checker 出力から REPRODUCE: <コマンド> 行を先頭から limit 件まで抽出する。"""
+    commands: list[str] = []
+    for line in output.splitlines():
+        m = _CHECKER_REPRODUCE_LINE_RE.match(line)
+        if m:
+            cmd = m.group(1).strip()
+            if cmd:
+                commands.append(cmd)
+                if len(commands) >= limit:
+                    break
+    return commands
 
 
 def parse_checker_decision(output: str) -> str | None:

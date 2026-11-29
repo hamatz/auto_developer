@@ -214,6 +214,10 @@ auto-dev teams prepare
 auto-dev teams status
 ```
 
+## スキル集と組み合わせる
+
+外部のスキル集と組み合わせるときは、入口ごと使わず、個々のスキルを選んで `teams.json` のチーム共通（`skills`）や役ごと（`maker.skills`・`checker.skills`）に渡します。入口・働き方の規則・コミットや PR を扱うプレイブックは Auto Developer の規則とぶつかるため渡しません。詳しくは [docs/skill_collections.md](docs/skill_collections.md) を参照してください。
+
 ## コマンドの一覧
 
 すべてのコマンドと引数は [docs/cli.md](docs/cli.md) にあります（CLI の定義から生成しています）。`auto-dev <コマンド> --help` でも確かめられます。

@@ -788,32 +788,50 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **CMP-15 影響分析の細部**: `compile --impact`（CMP-4）を、次のように直す。
   - `docs/` の下のファイルは、名前が `test_*.py` でも、テストではなく文書として扱う。
   - `--json` の各要件に、I-2 の `mock_tests` を、候補がなくても空の一覧として必ず出す。
-
-## 5. 次のリリース（v0.11.0）で追加する要件
-
-<!-- v0.11.0 の方向とフェーズごとの進み具合は docs/contracts/v0.11-draft.md（6 章）、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 89 は、v0.11 の T（チームの専門化）の最後として、Spec Compiler がチームの分け方と持ち物を提案すること。影響分析と設計の判断は docs/contracts/phase89.md を参照。 -->
-
-### 5.1 Phase 89 — Spec Compiler が、チームの分け方と持ち物を提案する
-
-- [ ] **CMP-16 IR のチームの持ち物と理由**: IR の `teams[]` の各要素に、任意の `skills`・`maker`・`checker`・`review_docs`・`verify_script`（`teams.json` のチームの持ち物と同じ形と規則。TEAM-29・TEAM-35・TEAM-36）と、`rationale`（そのチームに分ける理由。空でない文字列）を書けるようにする。
+- [x] **CMP-16 IR のチームの持ち物と理由**: IR の `teams[]` の各要素に、任意の `skills`・`maker`・`checker`・`review_docs`・`verify_script`（`teams.json` のチームの持ち物と同じ形と規則。TEAM-29・TEAM-35・TEAM-36）と、`rationale`（そのチームに分ける理由。空でない文字列）を書けるようにする。
   - `compile --check` は、持ち物を `teams.json` の読み込み（`load_teams_manifest`）と同じ規則で調べ、規則に合わない場合は、どのチームのどの項目かを示して ERROR（`F-1`）とする（Maker と Checker の系統が同じ・判定できない場合を含む。INV-6）。`rationale` が文字列でない・空の場合も ERROR とする。
-  - 書かなければ、今の IR と同じ扱いとする（既存の IR の検査の結果を変えない）。
-- [ ] **CMP-17 チームの分け方の判断**: IR の最上位に、任意の `team_split`（`{"decision": "single" | "teams", "reason": <空でない文字列>, "source": <元の場所。任意>}`）を加える。決めるのは人間で、IR に書くのは提案である（INV-12）。
+  - 書かなければ、持ち物のないチームとして扱う。
+- [x] **CMP-17 チームの分け方の判断**: IR の最上位に、任意の `team_split`（`{"decision": "single" | "teams", "reason": <空でない文字列>, "source": <元の場所。任意>}`）を加える。決めるのは人間で、IR に書くのは提案である（INV-12）。
   - **L-10（ERROR）**: `team_split` の形が違う、`decision` が `"teams"` なのに `teams[]` が2件未満、`decision` が `"single"` なのに `teams[]` が2件以上。
   - **L-10（WARN）**: `teams[]` が2件以上なのに `team_split` がない、または `rationale` のないチームがある（分ける理由を書かずに分けない）。`teams[]` が1件以下で `team_split` がない場合は、警告しない（単一チームが既定）。
   - **L-11（WARN）**: `teams[]` が2件以上で、すべてのチームの持ち物（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）が同じ。持ち物が同じなら、チームに分けて得られるのは並列の実行と担当範囲の分離だけなので、単一チームで足りないかを人間に確かめさせる（v0.11-draft の 1.1）。
-- [ ] **CMP-18 下書きへのチームの分け方の反映**: `compile --emit` を、次のように変える。
+- [x] **CMP-18 下書きへのチームの分け方の反映**: `compile --emit` を、次のように変える。
   - `teams.json` の下書きの各チームに、IR に書いた持ち物（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）を、書いたものだけ、`teams.json` と同じ形で入れる。下書きは `load_teams_manifest` で読めること。`rationale` は `teams.json` に入れない。
   - `contract.md` の「人間が判断すること」の後に「チームの分け方の提案」の節を置く。`team_split` の判断と理由と元の場所、チームごとの担当範囲・持ち物・理由（`rationale`）を示す。`team_split` も `teams[]` もない場合は「単一チーム（IR にチームの分け方の判断がない）」と書く。
   - `teams[]` が2件以上の場合は、「人間が判断すること」に「チームの分け方と持ち物を確かめ、`teams.json` を人間が書いてコミットする（保護ファイル）」の1行を加える。
-  - 下書きの持ち物が指すファイル（`review_docs`・`verify_script`・スキルの `path`）が作業ディレクトリにない場合は、「人間が判断すること」にそのパスを並べる（チームの持ち物は、そのファイルを用意してから使う）。
-- [ ] **CMP-19 スキル `/nightly-compile` のチームの分け方**: スキルに、次を書く。
+  - 下書きの持ち物が指すパス（`review_docs`・`verify_script`・スキルの `path`。有無の判定は CMP-20）が作業ディレクトリにない場合は、「人間が判断すること」にそのパスを並べる（チームの持ち物は、そのファイルを用意してから使う）。
+- [x] **CMP-19 スキル `/nightly-compile` のチームの分け方**: スキルに、次を書く。
   - 既定は単一チームとする。チームに分けるのは、設計書の中に、違うスキル・違うモデル・違う査読の基準（デザインシステムなど）・違う検証が要る部分があるときだけとする（v0.11-draft の 2.1）。並列にしたいことだけを理由に分けない。
   - IR に `team_split` を必ず書く（単一チームのときも `"single"` と理由を書く）。分ける場合は、チームごとの `rationale` と持ち物を書き、その根拠になった設計書の場所を `team_split.source` に書く。
   - 独立した査読で、分け方の理由が設計書から読み取れるか、単一チームで足りないかも確かめさせる。
   - `teams.json` は書き換えない。下書き（`.dev/compile/<name>/teams.json`）と契約書の「チームの分け方の提案」を人間に示し、決めるのは人間とする（INV-12）。
   - スキルに書いた `auto-dev` のコマンドは、`scripts/check_doc_commands.py`（DX-14）を通ること。
+
+## 5. 次のリリース（v0.11.0）で追加する要件
+
+<!-- v0.11.0 の方向とフェーズごとの進み具合は docs/contracts/v0.11-draft.md（6 章）、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
+     Phase 90 は、v0.11 の L・E・S の最初の一歩と、Phase 89 の後の独立監査の指摘（AUD-1018）。影響分析と設計の判断は docs/contracts/phase90.md を参照。 -->
+
+### 5.1 Phase 90 — 経験を規則に・Checker の質・スキル集の、最初の一歩
+
+<!-- v0.11-draft の L（IDEA-050）・E（IDEA-049）・S（IDEA-048）の最初の一歩と、Phase 89 の後の独立監査の指摘（AUD-1018）。 -->
+
+- [ ] **CMP-20 持ち物が指すパスの有無の判定（AUD-1018）**: `compile --emit` が「人間が判断すること」に並べる、持ち物が指すパスのうち作業ディレクトリにないもの（CMP-18）を、次のように判定する。
+  - `review_docs`・`verify_script`: 通常のファイルがなければ、ないとする（ディレクトリは、ないとして扱う）。
+  - スキルの `path`（チームの `skills` と、`maker`・`checker` の `skills`）: ファイルかディレクトリがあれば、あるとする（TEAM-36 は、スキルの `path` にディレクトリを許す）。
+- [ ] **GATE-25 【機械】の行と、守らせている要件の対応**: PLAN.md の作業手順の、`【機械` で始まる印のある行は、印の中に、その行を守らせている要件の ID を1つ以上書く（`【機械: GATE-13】`。注記は ID の後に全角の括弧で書く。例: `【機械: GATE-13（同じ入力で Checker を2回実行しないことだけは手順）】`）。
+  - 静的なテスト（GATE-21 と同じく `tests/` の下）で、PLAN.md の印のある行がすべて ID を持ち、各 ID が SPEC.md にあることを確かめる。ID は、3 章の不変条件（`- **INV-<番号>`）か、4 章の実装済みの要件（`- [x] **<ID>`）でなければならない（まだない要件や、書き誤りを見つける）。
+  - 印の自己申告をなくし、【機械】と書いた行の守り手がリポジトリにあることを、テストで確かめる（v0.11-draft の 2.3、IDEA-050）。【手順】から【機械】に移すときは、その要件を先に 4 章に置く。
+- [ ] **GATE-26 REJECT の再現のコマンドの記録（記録だけ）**: `record-review` は、判定が `REJECT` の Checker の出力に、`REPRODUCE: <コマンド>` で始まる行があれば、そのコマンド（先頭から3つまで）を、Red-First の確認の「今のコードでの成功の確認」（GATE-18・GATE-22）と同じ一時クローン（チェックポイントに、今の作業ツリーの変更を加えたもの）の中で、同じ環境で、1つずつ実行して、結果を査読の記録に残す（v0.11-draft の 2.4、IDEA-049）。
+  - 結果: 終了コードが 0 以外なら `PROVEN`（欠陥を示した）、0 なら `UNPROVEN`、120 秒で打ち切ったら `TIMEOUT`、実行の前後で元のリポジトリが変わったら `REPO_MODIFIED`、一時クローンを作れなかったら `UNAVAILABLE`。
+  - 査読の記録と、その履歴（GATE-12）に `reproduction`（各要素は `command`・`result`・`exit_code`・出力の末尾の 4000 文字）を残す。イベント `checker_review` に、結果の一覧（`reproduction_results`）を加える。`record-review` は、コマンドごとに `REPRODUCTION: <結果> <コマンド>` の1行を表示する。
+  - 判定と終了コードは変えない（REJECT は REJECT のまま。まずは記録だけ）。判定が `APPROVE` か、判定が1つに決まらない出力では、`REPRODUCE:` の行を実行せず、記録もしない。`REPRODUCE:` の行がない REJECT の記録の形は変えない。
+  - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、REJECT のときは、欠陥がある間は失敗するコマンド（失敗するテストの実行など）を `REPRODUCE: <コマンド>` の行で3つまで書くこと、そのコマンドはネットワークを使わず、リポジトリの外のファイルを変えないことを書く。
+- [ ] **DX-21 スキル集と組み合わせるときの指針（IDEA-048）**: `docs/skill_collections.md` を置き、README.md・README.en.md から1つの節で案内する。書くこと:
+  - スキル集は、入口ごと使わず、個々のスキルを選んで、役（Maker・Checker）ごとに渡す（`teams.json` のチームの `skills`、`maker.skills`・`checker.skills`。TEAM-29・TEAM-36）。リポジトリの中に置いたスキルには `path` を書き、中身の SHA-256 を Evidence に残す。
+  - 入口、働き方の規則、コミットや PR を扱うプレイブックは渡さない。Auto Developer の規則（検証と査読を通ってからコミットする、止まって人間に聞く、壊れた検証を自分で直さない、など）とぶつかるため。ぶつかる例を、特定のスキル集の名前を出さずに書く。
+  - Auto Developer は、特定のスキル集の互換の一覧を持たない（v0.11-draft の 3 章）。
+  - 文書に書いた `auto-dev` のコマンドは、`scripts/check_doc_commands.py`（DX-14）を通ること。
 
 ## 6. スコープ外
 
