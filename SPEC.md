@@ -779,7 +779,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [ ] **TEAM-44 `teams run` のチームごとのモデル**: `teams run` は、`teams.json` で `maker`・`checker`（TEAM-29）を宣言したチームのワーカーに、宣言したモデルと系統を渡す（`--maker-model`・`--maker-family`・`--checker-model`・`--checker-family`）。宣言のない役は、`teams run` に渡したモデルと系統を使う。
   - ワーカーを起動する前（`prepare` の前）に、チームごとに、実際に使う Maker と Checker の組で INV-6 を確かめる。満たさないチームがあれば、チームの ID と理由を示して `PRE-FLIGHT MODEL POLICY ERROR:` で始まるメッセージを出し、終了コード 2 とする。worktree は作らない。
   - 本番のモード（`--mock` なし）で、`--maker-model`・`--checker-model` が要るのは、その役を宣言していないチームがあるときだけとする（すべてのチームが宣言していれば、`teams run` のモデルの指定は要らない）。
-  - ジョブの記録（`.dev/teams/jobs/<job_id>.json`）の各チームに、そのチームで使ったモデルと系統（`maker_model`・`maker_family`・`checker_model`・`checker_family`）を残す。ジョブの全体のモデルの項目は、`teams run` に渡したものを残す。
+  - ジョブの記録（`.dev/integration_jobs/<job_id>/job.json`）の各チームに、そのチームで使ったモデルと系統（`maker_model`・`maker_family`・`checker_model`・`checker_family`）を残す。系統は、ワーカーと INV-6 の確認で実際に使ったもの（宣言に `family` がなければ、既存の系統の判定（DX-7）で決めたもの）とし、判定できない値（`unknown`）を残さない。ジョブの全体のモデルの項目は、`teams run` に渡したものを残す。
 - [ ] **TEAM-45 `teams run` のチームごとのコマンド**: `teams run` に、何回でも書ける `--team-maker-cmd <チームの ID>=<コマンド>` と `--team-checker-cmd <チームの ID>=<コマンド>` を加える。書いたチームのワーカーには、`--maker-cmd`・`--checker-cmd` の代わりに、そのコマンドを渡す。
   - コマンドは `teams.json` に書かない（コマンドには、その機械のパスや認証の設定が入り、`teams.json` はコミットされるため）。
   - `=` のない値、空のコマンド、`teams.json` にないチームの ID は、`TEAMS_RUN_ERROR:` で始まるメッセージを出して終了コード 2 とする。
