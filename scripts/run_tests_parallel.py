@@ -19,6 +19,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 _RAN_RE = re.compile(r"^Ran (\d+) tests? in [\d.]+s$", re.MULTILINE)
 _SUMMARY_STATUS_RE = re.compile(r"^(?:OK|FAILED)(?: \(([^)]+)\))?$", re.MULTILINE)
+_NO_TESTS_RAN_RE = re.compile(r"^NO TESTS RAN$", re.MULTILINE)
+_NO_TESTS_EXIT_CODE = 5
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,12 @@ class ModuleResult:
 
     @property
     def passed(self) -> bool:
-        return self.returncode == 0 and self.failures == 0 and self.errors == 0
+        if self.failures != 0 or self.errors != 0:
+            return False
+        if self.returncode == 0:
+            return True
+        # Python 3.12+ unittest exits with 5 (NO TESTS RAN) for 0-test modules.
+        return self.returncode == _NO_TESTS_EXIT_CODE and self.tests_run == 0
 
 
 def discover_test_modules(start_dir: Path, pattern: str = "test_*.py") -> list[TestModule]:
@@ -125,7 +132,12 @@ def parse_unittest_output(output: str, returncode: int) -> tuple[int, int, int, 
             elif key == "unexpected successes":
                 failures += count
 
-    if returncode != 0 and failures == 0 and errors == 0:
+    is_no_tests_ran = (
+        returncode == _NO_TESTS_EXIT_CODE
+        and tests_run == 0
+        and bool(_NO_TESTS_RAN_RE.search(output))
+    )
+    if returncode != 0 and not is_no_tests_ran and failures == 0 and errors == 0:
         errors = 1
 
     return tests_run, failures, errors, skipped
