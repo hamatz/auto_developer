@@ -669,6 +669,16 @@ def validate_ir_sources(
             errors,
         )
 
+    team_split = data.get("team_split")
+    if isinstance(team_split, dict) and team_split.get("source") is not None:
+        _check_element_source(
+            team_split["source"],
+            "team_split.source",
+            resolved_root,
+            cache,
+            errors,
+        )
+
 
 def _lint_l1_acceptance(data: dict[str, Any], errors: list[CompileIssue]) -> None:
     """L-1: Every requirement must have >=1 acceptance, and each referenced AC must have >=1 observable."""
@@ -998,6 +1008,137 @@ def _lint_l7_teams(data: dict[str, Any], errors: list[CompileIssue]) -> None:
                 )
 
 
+def _lint_l10_team_split(
+    data: dict[str, Any],
+    errors: list[CompileIssue],
+    warnings: list[CompileIssue],
+) -> None:
+    """L-10: Validate team_split shape, team count consistency, and split rationale."""
+    teams = data.get("teams")
+    team_count = len(teams) if isinstance(teams, list) else 0
+    team_split = data.get("team_split")
+
+    if team_split is not None:
+        if not isinstance(team_split, dict):
+            _add_error(
+                errors,
+                "team_split",
+                "must be an object {decision, reason, source?}",
+                rule="L-10",
+            )
+        else:
+            decision = team_split.get("decision")
+            if decision not in ("single", "teams"):
+                _add_error(
+                    errors,
+                    "team_split.decision",
+                    "must be 'single' or 'teams'",
+                    rule="L-10",
+                )
+            elif decision == "teams" and team_count < 2:
+                _add_error(
+                    errors,
+                    "team_split.decision",
+                    f"decision is 'teams' but teams[] has {team_count} entries (need >= 2)",
+                    rule="L-10",
+                )
+            elif decision == "single" and team_count >= 2:
+                _add_error(
+                    errors,
+                    "team_split.decision",
+                    f"decision is 'single' but teams[] has {team_count} entries (expected < 2)",
+                    rule="L-10",
+                )
+
+            if not _is_non_empty_str(team_split.get("reason")):
+                _add_error(
+                    errors,
+                    "team_split.reason",
+                    "must be a non-empty string",
+                    rule="L-10",
+                )
+
+            if "source" in team_split and team_split["source"] is not None:
+                _validate_element_source(team_split["source"], "team_split.source", errors)
+
+    if team_count >= 2:
+        if team_split is None:
+            _add_warning(
+                warnings,
+                "team_split",
+                "teams[] has 2+ teams without team_split",
+                rule="L-10",
+            )
+        if isinstance(teams, list):
+            for idx, team in enumerate(teams):
+                if isinstance(team, dict) and "rationale" not in team:
+                    _add_warning(
+                        warnings,
+                        f"teams[{idx}].rationale",
+                        "team in multi-team split is missing rationale",
+                        rule="L-10",
+                    )
+
+
+def _normalize_team_profile_for_l11(team: dict[str, Any], idx: int) -> tuple[Any, ...]:
+    """Return a canonical comparable key for a team's 5 profile fields."""
+    raw_id = team.get("id")
+    tid = raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else f"teams[{idx}]"
+
+    skills = _parse_team_skills(team.get("skills"), tid)
+    skills_key = tuple(sorted((s["name"], s["version"], s.get("path", "")) for s in skills))
+
+    maker = _parse_team_model(team.get("maker"), tid, "maker")
+    maker_key = json.dumps(maker, sort_keys=True) if maker is not None else ""
+
+    checker = _parse_team_model(team.get("checker"), tid, "checker")
+    checker_key = json.dumps(checker, sort_keys=True) if checker is not None else ""
+
+    review_docs_raw = team.get("review_docs")
+    if review_docs_raw is None:
+        review_docs_key: tuple[str, ...] = ()
+    elif isinstance(review_docs_raw, list):
+        review_docs_key = tuple(
+            sorted(
+                _validate_repo_rel_file_path(doc_item, tid, f"review_docs[{r_idx}]")
+                for r_idx, doc_item in enumerate(review_docs_raw)
+            )
+        )
+    else:
+        raise ManifestValidationError(f"Team '{tid}' field 'review_docs' must be a list")
+
+    verify_raw = team.get("verify_script")
+    verify_key = (
+        _validate_repo_rel_file_path(verify_raw, tid, "verify_script")
+        if verify_raw is not None
+        else ""
+    )
+
+    return (skills_key, maker_key, checker_key, review_docs_key, verify_key)
+
+
+def _lint_l11_same_team_profiles(data: dict[str, Any], warnings: list[CompileIssue]) -> None:
+    """L-11: Warn when teams[] has 2+ teams and all share identical profiles."""
+    teams = data.get("teams")
+    if not isinstance(teams, list) or len(teams) < 2:
+        return
+    if not all(isinstance(t, dict) for t in teams):
+        return
+
+    try:
+        profiles = [_normalize_team_profile_for_l11(t, idx) for idx, t in enumerate(teams)]
+    except ManifestValidationError:
+        return
+
+    if len(set(profiles)) == 1:
+        _add_warning(
+            warnings,
+            "teams",
+            "all teams have identical profiles (skills, maker, checker, review_docs, verify_script); consider single team",
+            rule="L-11",
+        )
+
+
 def lint_ir(
     data: dict[str, Any],
     errors: list[CompileIssue],
@@ -1012,6 +1153,8 @@ def lint_ir(
     _lint_l7_teams(data, errors)
     _lint_l8_traceability(data, warnings)
     _lint_l9_unresolved(data, errors)
+    _lint_l10_team_split(data, errors, warnings)
+    _lint_l11_same_team_profiles(data, warnings)
 
 
 def check_ir_file(
