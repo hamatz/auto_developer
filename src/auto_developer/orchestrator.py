@@ -83,6 +83,7 @@ class NightlyOrchestrator:
         self._explicit_timeout_sec = timeout_sec
         self._explicit_timeout_source = timeout_source
         self._team_profile: dict[str, Any] | None = None
+        self._team_review_docs: list[tuple[str, str]] = []
         self.maker_model = maker_model
         self.checker_model = checker_model
         self.maker_family = maker_family
@@ -169,6 +170,7 @@ class NightlyOrchestrator:
             print(f"TEAMS_CONFIG_ERROR: {err}", file=sys.stderr)
             return 2
         self._team_profile = None
+        self._team_review_docs = []
         if team_ctx is not None:
             self.team_id = team_ctx.team_id or None
             self.plan_path = team_ctx.plan_path
@@ -195,7 +197,11 @@ class NightlyOrchestrator:
                 print(mismatch_msg, file=sys.stderr)
                 return 4
             try:
-                self._team_profile, _ = build_team_profile_payload(self.repo_dir, team_ctx)
+                self._team_profile, doc_copies = build_team_profile_payload(self.repo_dir, team_ctx)
+                self._team_review_docs = [
+                    (doc_rel, doc_bytes.decode("utf-8", errors="replace"))
+                    for doc_rel, doc_bytes in doc_copies
+                ]
             except ManifestValidationError as profile_err:
                 print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
                 return 2
@@ -829,7 +835,15 @@ class NightlyOrchestrator:
             reviewed_spec_sha = self.git_guard.get_spec_sha(self.spec_path)
             if isinstance(self.runner_adapter, CommandRunnerAdapter):
                 self.runner_adapter.last_checker_output = ""
-            approved, checker_reason = self.runner_adapter.run_checker(task, diff=diff_text, spec_content=spec_text)
+            if isinstance(self.runner_adapter, CommandRunnerAdapter) and self._team_review_docs:
+                approved, checker_reason = self.runner_adapter.run_checker(
+                    task,
+                    diff=diff_text,
+                    spec_content=spec_text,
+                    review_docs=self._team_review_docs,
+                )
+            else:
+                approved, checker_reason = self.runner_adapter.run_checker(task, diff=diff_text, spec_content=spec_text)
             raw_checker_output = (
                 self.runner_adapter.last_checker_output
                 if isinstance(self.runner_adapter, CommandRunnerAdapter)

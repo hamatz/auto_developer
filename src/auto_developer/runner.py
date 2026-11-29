@@ -164,7 +164,13 @@ class CommandRunnerAdapter(RunnerAdapter):
             except Exception as e:  # noqa: BLE001
                 return 1, f"Failed to execute Maker: {e}"
 
-    def run_checker(self, task: Task, diff: str, spec_content: str) -> tuple[bool, str]:
+    def run_checker(
+        self,
+        task: Task,
+        diff: str,
+        spec_content: str,
+        review_docs: list[tuple[str, str]] | None = None,
+    ) -> tuple[bool, str]:
         if not self.checker_cmd_template:
             return False, "ERROR: No checker_cmd_template configured (Fail-Closed)"
         checker_model_str = str(self.checker_model or "")
@@ -174,11 +180,15 @@ class CommandRunnerAdapter(RunnerAdapter):
             .replace("{task_id}", str(task.task_id))
             .replace("{task_title}", task.title)
         )
+        stdin_text = f"--- DIFF ---\n{diff}\n--- SPEC ---\n{spec_content}"
+        if review_docs:
+            for doc_path, doc_content in review_docs:
+                stdin_text += f"\n--- TEAM REVIEW DOC: {doc_path} ---\n{doc_content}"
         try:
             proc = subprocess.run(
                 ["bash", "-c", cmd_str],
                 cwd=self.cwd,
-                input=f"--- DIFF ---\n{diff}\n--- SPEC ---\n{spec_content}",
+                input=stdin_text,
                 capture_output=True,
                 text=True,
                 check=False,
