@@ -21,6 +21,9 @@ DASHBOARD_CONFIG_REL = Path(".dev") / "dashboard.json"
 _GAP_THRESHOLD_SEC = 600.0
 _COMPRESSED_GAP_SEC = 3.0
 _MIN_EVENT_GAP_SEC = 1.0
+_GAP_THRESHOLD_MS = 600_000
+_COMPRESSED_GAP_MS = 3_000
+_MIN_EVENT_GAP_MS = 1_000
 _TEAM_SCOPED_EVENTS = frozenset({
     "task_start",
     "verify_step",
@@ -65,6 +68,25 @@ def _parse_ts_seconds(ev: dict[str, Any]) -> float | None:
     if isinstance(raw_iso, str) and raw_iso.strip():
         try:
             return datetime.fromisoformat(raw_iso.strip()).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
+def _parse_ts_ms(ev: dict[str, Any]) -> int | None:
+    for key, scale in (("ts_ms", 1.0), ("ts", 1000.0)):
+        raw = ev.get(key)
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            try:
+                val = float(raw) * scale
+            except OverflowError:
+                continue
+            if math.isfinite(val):
+                return round(val)
+    raw_iso = ev.get("timestamp")
+    if isinstance(raw_iso, str) and raw_iso.strip():
+        try:
+            return round(datetime.fromisoformat(raw_iso.strip()).timestamp() * 1000.0)
         except ValueError:
             return None
     return None
@@ -250,29 +272,31 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
 
     events_out: list[dict[str, Any]] = []
     gaps_out: list[dict[str, Any]] = []
-    replay_t = 0.0
-    prev_real_t: float | None = None
+    replay_t_ms = 0
+    prev_real_t_ms: int | None = None
 
     for ev in timeline_raw:
-        real_t = _parse_ts_seconds(ev)
+        real_t_ms = _parse_ts_ms(ev)
         if events_out:
-            if prev_real_t is not None and real_t is not None:
-                delta = max(0.0, real_t - prev_real_t)
-                if delta > _GAP_THRESHOLD_SEC:
-                    gap_start = replay_t
-                    replay_t += _COMPRESSED_GAP_SEC
+            if prev_real_t_ms is not None and real_t_ms is not None:
+                delta_ms = max(0, real_t_ms - prev_real_t_ms)
+                if delta_ms > _GAP_THRESHOLD_MS:
+                    gap_start_ms = replay_t_ms
+                    replay_t_ms += _COMPRESSED_GAP_MS
                     gaps_out.append({
-                        "t0": round(gap_start, 3),
-                        "t1": round(replay_t, 3),
-                        "real_gap": round(delta, 1),
-                        "label": _format_gap_label(delta),
+                        "t0": round(gap_start_ms / 1000.0, 3),
+                        "t1": round(replay_t_ms / 1000.0, 3),
+                        "t0_ms": gap_start_ms,
+                        "t1_ms": replay_t_ms,
+                        "real_gap": round(delta_ms / 1000.0, 1),
+                        "label": _format_gap_label(delta_ms / 1000.0),
                     })
                 else:
-                    replay_t += max(_MIN_EVENT_GAP_SEC, delta)
+                    replay_t_ms += max(_MIN_EVENT_GAP_MS, delta_ms)
             else:
-                replay_t += _MIN_EVENT_GAP_SEC
-        if real_t is not None:
-            prev_real_t = real_t
+                replay_t_ms += _MIN_EVENT_GAP_MS
+        if real_t_ms is not None:
+            prev_real_t_ms = real_t_ms
 
         ev_name = str(ev.get("event") or "")
         kind = _EVENT_KIND_MAP.get(ev_name, ev_name)
@@ -291,7 +315,8 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
             )
 
         events_out.append({
-            "t": round(replay_t, 3),
+            "t": round(replay_t_ms / 1000.0, 3),
+            "t_ms": replay_t_ms,
             "kind": kind,
             "team": str(team_val) if team_val else None,
             "task": task_val,
@@ -310,7 +335,8 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
             "src": _event_source(ev_name),
         })
 
-    duration = round(replay_t, 3) if events_out else 0.0
+    duration_ms = replay_t_ms if events_out else 0
+    duration = round(duration_ms / 1000.0, 3) if events_out else 0.0
     timeline_quarantines = {
         str(ev["quarantine_branch"]).strip()
         for ev in timeline_raw
@@ -347,6 +373,7 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
         "teams": teams_out,
         "requirements": requirements_out,
         "duration": duration,
+        "duration_ms": duration_ms,
         "gaps": gaps_out,
         "events": events_out,
         "attention": attention_out,
@@ -618,7 +645,11 @@ def render_dashboard_html(
 <script>
 (() => {{
   const S = JSON.parse(document.getElementById('snapshot').textContent);
-  const EV = (S.events || []).slice().sort((a, b) => a.t - b.t);
+  const evT = e => (typeof e.t_ms === 'number' && Number.isFinite(e.t_ms)) ? e.t_ms / 1000 : (Number(e.t) || 0);
+  const gapT0 = g => (typeof g.t0_ms === 'number' && Number.isFinite(g.t0_ms)) ? g.t0_ms / 1000 : (Number(g.t0) || 0);
+  const gapT1 = g => (typeof g.t1_ms === 'number' && Number.isFinite(g.t1_ms)) ? g.t1_ms / 1000 : (Number(g.t1) || 0);
+  const DUR = (typeof S.duration_ms === 'number' && Number.isFinite(S.duration_ms)) ? S.duration_ms / 1000 : (Number(S.duration) || 0);
+  const EV = (S.events || []).slice().sort((a, b) => evT(a) - evT(b));
   const REQS = S.requirements || [];
   const reqMap = {{}};
   REQS.forEach(r => {{ if (r && r.id) reqMap[r.id] = r; }});
@@ -648,7 +679,7 @@ def render_dashboard_html(
     const st = {{ started: {{}}, verifyCounts: {{}}, teams: {{}}, gate: 'idle', gateReason: '', rc: null, merged: [], commits: [], log: [], reviews: 0, retries: 0, quarantined: 0, tasksDone: 0, edges: {{}}, last: null }};
     (S.teams || []).forEach(tm => st.teams[tm.id] = {{ phase: 'idle', task: null, attempt: 1, bots: [], done: {{}}, failed: {{}}, note: '' }});
     for (const e of EV) {{
-      if (e.t > T) break;
+      if (evT(e) > T) break;
       st.last = e;
       const tm = e.team ? st.teams[e.team] : null;
       const retire = () => {{ if (tm) tm.bots.forEach(b => {{ if (b.s === 'work') b.s = 'retired'; }}); }};
@@ -851,7 +882,7 @@ def render_dashboard_html(
     document.getElementById('loc').textContent = (loc >= 0 ? '+' : '') + loc;
 
     // log
-    document.getElementById('log').innerHTML = st.log.slice().reverse().map(e => `<div><span class="t">${{fmt(e.t)}}</span>${{esc(describe(e))}}<span class="src">${{esc(e.src)}}</span></div>`).join('');
+    document.getElementById('log').innerHTML = st.log.slice().reverse().map(e => `<div><span class="t">${{fmt(evT(e))}}</span>${{esc(describe(e))}}<span class="src">${{esc(e.src)}}</span></div>`).join('');
     document.getElementById('ticker').textContent = st.last
       ? describe(st.last)
       : (EV.length ? 'Press play to replay the night, or drag the timeline.' : 'No timeline events yet — showing current backlog and attention items.');
@@ -880,7 +911,7 @@ def render_dashboard_html(
   const gsvg = document.getElementById('gantt-svg');
   const GW = 1000 - 28, GH = G.top + lanes.length * G.lane + 16;
   gsvg.setAttribute('viewBox', `0 0 ${{GW}} ${{GH}}`); gsvg.style.height = GH + 'px';
-  const gx = t => G.left + (S.duration > 0 ? (t / S.duration) : 0) * (GW - G.left - G.right);
+  const gx = t => G.left + (DUR > 0 ? (t / DUR) : 0) * (GW - G.left - G.right);
 
   const segs = [];
   const open = {{}};
@@ -888,28 +919,29 @@ def render_dashboard_html(
   EV.forEach(e => {{
     const lane = e.team || (['integration_start','merge','reverify','rc_tag','integration_failed'].includes(e.kind) ? 'integration' : null);
     if (!lane) return;
-    if (e.kind === 'task_start') open[lane] = {{ kind: 'maker', t0: e.t }};
+    const et = evT(e);
+    if (e.kind === 'task_start') open[lane] = {{ kind: 'maker', t0: et }};
     if (e.kind === 'verify') {{
-      if (open[lane] && open[lane].kind === 'maker') segs.push({{ lane, kind: 'maker', t0: open[lane].t0, t1: e.t }});
-      segs.push({{ lane, kind: e.result === 'PASSED' ? 'verify' : 'bad', t0: e.t, t1: e.t + 0.15, mark: true }});
-      lastVerifyT[lane] = e.t;
+      if (open[lane] && open[lane].kind === 'maker') segs.push({{ lane, kind: 'maker', t0: open[lane].t0, t1: et }});
+      segs.push({{ lane, kind: e.result === 'PASSED' ? 'verify' : 'bad', t0: et, t1: et + 0.15, mark: true }});
+      lastVerifyT[lane] = et;
       open[lane] = null;
     }}
     if (e.kind === 'review') {{
-      const t0 = lastVerifyT[lane] != null ? lastVerifyT[lane] : e.t;
-      segs.push({{ lane, kind: e.decision === 'APPROVE' ? 'review' : 'bad', t0, t1: e.t }});
+      const t0 = lastVerifyT[lane] != null ? lastVerifyT[lane] : et;
+      segs.push({{ lane, kind: e.decision === 'APPROVE' ? 'review' : 'bad', t0, t1: et }});
       open[lane] = null;
     }}
-    if (e.kind === 'commit') segs.push({{ lane, kind: 'commit', t0: e.t, t1: e.t, dot: true }});
-    if (e.kind === 'rollback') segs.push({{ lane, kind: 'bad', t0: e.t, t1: e.t, dot: true }});
-    if (e.kind === 'integration_start') open.integration = {{ t0: e.t }};
+    if (e.kind === 'commit') segs.push({{ lane, kind: 'commit', t0: et, t1: et, dot: true }});
+    if (e.kind === 'rollback') segs.push({{ lane, kind: 'bad', t0: et, t1: et, dot: true }});
+    if (e.kind === 'integration_start') open.integration = {{ t0: et }};
     if (e.kind === 'rc_tag') {{
-      if (open.integration) segs.push({{ lane, kind: 'integration', t0: open.integration.t0, t1: e.t }});
-      segs.push({{ lane, kind: 'commit', t0: e.t, t1: e.t, dot: true }});
+      if (open.integration) segs.push({{ lane, kind: 'integration', t0: open.integration.t0, t1: et }});
+      segs.push({{ lane, kind: 'commit', t0: et, t1: et, dot: true }});
     }}
     if (e.kind === 'integration_failed') {{
-      if (open.integration) segs.push({{ lane, kind: 'bad', t0: open.integration.t0, t1: e.t }});
-      segs.push({{ lane, kind: 'bad', t0: e.t, t1: e.t, dot: true }});
+      if (open.integration) segs.push({{ lane, kind: 'bad', t0: open.integration.t0, t1: et }});
+      segs.push({{ lane, kind: 'bad', t0: et, t1: et, dot: true }});
     }}
   }});
   const COL = {{ maker: 'var(--maker)', verify: '#7C3AED', review: 'var(--review)', bad: 'var(--bad)', commit: 'var(--ok)', integration: 'var(--ink)' }};
@@ -917,7 +949,7 @@ def render_dashboard_html(
     let h = '';
     let lastGapLabelRight = -Infinity;
     (S.gaps || []).forEach(g => {{
-      const x0 = gx(g.t0), x1 = gx(g.t1);
+      const x0 = gx(gapT0(g)), x1 = gx(gapT1(g));
       const label = String(g.label || '');
       const cx = (x0 + x1) / 2;
       const halfW = (label.length * 6.5) / 2 + 6;
@@ -944,17 +976,17 @@ def render_dashboard_html(
         const x0 = gx(sg.t0), x1 = gx(Math.min(sg.t1, T));
         h += `<rect x="${{x0}}" y="${{y + 4}}" width="${{Math.max(sg.mark ? 3 : 1, x1 - x0)}}" height="12" rx="3" fill="${{COL[sg.kind]}}"${{sg.mark ? '' : ' opacity="0.9"'}}/>`;
       }});
-      const step = Math.max(1, Math.ceil(S.duration / 8));
-      for (let s = 0; s <= S.duration; s += step) h += `<text class="g-axis" x="${{gx(s)}}" y="${{GH - 2}}" text-anchor="middle">${{fmt(s)}}</text>`;
+      const step = Math.max(1, Math.ceil(DUR / 8));
+      for (let s = 0; s <= DUR; s += step) h += `<text class="g-axis" x="${{gx(s)}}" y="${{GH - 2}}" text-anchor="middle">${{fmt(s)}}</text>`;
       h += `<line x1="${{gx(T)}}" x2="${{gx(T)}}" y1="0" y2="${{GH - 12}}" stroke="var(--ink)" stroke-width="1.5"/>`;
     }}
     gsvg.innerHTML = h;
   }}
   document.getElementById('gantt').onclick = ev => {{
-    if (S.duration <= 0) return;
+    if (DUR <= 0) return;
     const r = gsvg.getBoundingClientRect();
     const x = (ev.clientX - r.left) / r.width * GW;
-    seek(((x - G.left) / (GW - G.left - G.right)) * S.duration, false);
+    seek(((x - G.left) / (GW - G.left - G.right)) * DUR, false);
   }};
 
   // ---------- packets ----------
@@ -981,24 +1013,24 @@ def render_dashboard_html(
   const scrub = document.getElementById('scrub'), clock = document.getElementById('clock'), playBtn = document.getElementById('btn-play');
   let T = 0, speed = 1, playing = false, lastFrame = 0;
   function seek(t, animate) {{
-    const prev = T; T = Math.max(0, Math.min(S.duration, t));
-    if (animate) EV.forEach(e => {{ if (e.t > prev && e.t <= T) fire(e); }});
+    const prev = T; T = Math.max(0, Math.min(DUR, t));
+    if (animate) EV.forEach(e => {{ const et = evT(e); if (et > prev && et <= T) fire(e); }});
     render(stateAt(T));
     renderGantt(T);
     if (!animate) seen.clear();
-    scrub.value = S.duration > 0 ? Math.round((T / S.duration) * 1000) : 0;
-    clock.textContent = fmt(T) + ' / ' + fmt(S.duration);
+    scrub.value = DUR > 0 ? Math.round((T / DUR) * 1000) : 0;
+    clock.textContent = fmt(T) + ' / ' + fmt(DUR);
   }}
   function loop(now) {{
     if (!playing) return;
     const dt = (now - lastFrame) / 1000; lastFrame = now;
     seek(T + dt * speed, true);
-    if (T >= S.duration) {{ playing = false; playBtn.textContent = '▶ Play'; return; }}
+    if (T >= DUR) {{ playing = false; playBtn.textContent = '▶ Play'; return; }}
     requestAnimationFrame(loop);
   }}
   playBtn.onclick = () => {{
-    if (S.duration <= 0) return;
-    if (T >= S.duration) seek(0, false);
+    if (DUR <= 0) return;
+    if (T >= DUR) seek(0, false);
     playing = !playing;
     playBtn.textContent = playing ? '⏸ Pause' : '▶ Play';
     lastFrame = performance.now();
@@ -1006,11 +1038,11 @@ def render_dashboard_html(
   }};
   document.getElementById('btn-restart').onclick = () => {{ playing = false; playBtn.textContent = '▶ Play'; document.getElementById('packets').innerHTML = ''; seek(0, false); }};
   document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {{ speed = +b.dataset.speed; document.querySelectorAll('[data-speed]').forEach(x => x.classList.toggle('on', x === b)); }});
-  scrub.oninput = () => seek((scrub.value / 1000) * S.duration, false);
+  scrub.oninput = () => seek((scrub.value / 1000) * DUR, false);
   const LIVE = {live_js};
   const params = new URLSearchParams(location.search);
   if (params.has('t')) seek(+params.get('t'), false);
-  else if (LIVE) seek(S.duration, false);
+  else if (LIVE) seek(DUR, false);
   else seek(0, false);
   if (params.has('autoplay')) playBtn.click();
 }})();

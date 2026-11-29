@@ -331,7 +331,7 @@ console.log(JSON.stringify({ lefts, attHtml: elements.get('attention').innerHTML
         self.assertEqual(p601["duration"], 3.0)
         self.assertEqual(
             p601["gaps"],
-            [{"t0": 0.0, "t1": 3.0, "real_gap": 601.0, "label": "+10m gap"}],
+            [{"t0": 0.0, "t1": 3.0, "t0_ms": 0, "t1_ms": 3000, "real_gap": 601.0, "label": "+10m gap"}],
         )
 
         # Hour-scale gap label and missing ts (ISO timestamp fallback + completely missing ts)
@@ -609,7 +609,7 @@ console.log(JSON.stringify({ at0, atEnd, afterClickClock }));
         self.assertEqual(p_combo["duration"], 6.0)
         self.assertEqual(
             p_combo["gaps"],
-            [{"t0": 2.0, "t1": 5.0, "real_gap": 601.0, "label": "+10m gap"}],
+            [{"t0": 2.0, "t1": 5.0, "t0_ms": 2000, "t1_ms": 5000, "real_gap": 601.0, "label": "+10m gap"}],
         )
 
     def test_stat9_multi_team_same_second_preserves_file_order_and_spaces_replay(self) -> None:
