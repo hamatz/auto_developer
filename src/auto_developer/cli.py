@@ -192,6 +192,8 @@ DEFAULT_GITIGNORE_ENTRIES: tuple[str, ...] = (
     ".dev/",
     "logs/",
     "NIGHTLY_REPORT.md",
+    ".venv/",
+    "*.egg-info/",
     "__pycache__/",
     "*.py[cod]",
     ".pytest_cache/",
