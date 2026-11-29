@@ -13,7 +13,12 @@ from auto_developer.bundler import EvidenceBundler
 from auto_developer.dispatcher import TaskDispatcher
 from auto_developer.evidence import EvidenceStore
 from auto_developer.guard import GitGuard
-from auto_developer.manifest import ManifestValidationError, resolve_team_context
+from auto_developer.manifest import (
+    ManifestValidationError,
+    build_team_profile_payload,
+    check_team_declared_models,
+    resolve_team_context,
+)
 from auto_developer.models import JobState, Task
 from auto_developer.reporter import MorningReporter
 from auto_developer.runner import MockRunnerAdapter, RunnerAdapter
@@ -74,6 +79,10 @@ class NightlyOrchestrator:
         self._explicit_plan_path = plan_path
         self._explicit_team_id = team_id
         self._explicit_owns_patterns = owns_patterns
+        self._explicit_verify_script = verify_script
+        self._explicit_timeout_sec = timeout_sec
+        self._explicit_timeout_source = timeout_source
+        self._team_profile: dict[str, Any] | None = None
         self.maker_model = maker_model
         self.checker_model = checker_model
         self.maker_family = maker_family
@@ -159,10 +168,37 @@ class NightlyOrchestrator:
         except ManifestValidationError as err:
             print(f"TEAMS_CONFIG_ERROR: {err}", file=sys.stderr)
             return 2
+        self._team_profile = None
         if team_ctx is not None:
             self.team_id = team_ctx.team_id or None
             self.plan_path = team_ctx.plan_path
             self.owns_patterns = team_ctx.owns_patterns or None
+            if self._explicit_verify_script is None and team_ctx.verify_script:
+                self.verify_script = self.repo_dir / team_ctx.verify_script
+                if self._explicit_timeout_sec is None:
+                    try:
+                        resolved_timeout, resolved_source = resolve_verify_timeout(
+                            None, self.verify_script
+                        )
+                    except ValueError as timeout_err:
+                        print(f"CONFIG ERROR: {timeout_err}", file=sys.stderr)
+                        return 2
+                    self.timeout_sec = resolved_timeout
+                    self.timeout_source = self._explicit_timeout_source or resolved_source
+            mismatch_msg = check_team_declared_models(
+                team_ctx,
+                maker_model=self.maker_model or "",
+                checker_model=self.checker_model or "",
+                source_label="run",
+            )
+            if mismatch_msg is not None:
+                print(mismatch_msg, file=sys.stderr)
+                return 4
+            try:
+                self._team_profile, _ = build_team_profile_payload(self.repo_dir, team_ctx)
+            except ManifestValidationError as profile_err:
+                print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
+                return 2
 
         from auto_developer.audit import resolve_model_family, verify_model_independence
 
@@ -298,6 +334,7 @@ class NightlyOrchestrator:
                 checker_family=c_fam_rec,
                 checker_family_source=c_src_rec,
                 reason=reason,
+                team_profile=self._team_profile,
             )
 
     def _save_rejected_gate7_review(
@@ -358,6 +395,8 @@ class NightlyOrchestrator:
                 "reason": reason,
                 "recorded_at": time.time(),
             }
+            if self._team_profile is not None:
+                record["team_profile"] = self._team_profile
             (attempt_dir / "review.json").write_text(
                 json.dumps(record, ensure_ascii=False, indent=2),
                 encoding="utf-8",
@@ -1103,6 +1142,7 @@ class NightlyOrchestrator:
                 checker_info=checker_info,
                 verification_info=verification_meta,
                 attempts=task_attempts,
+                team_profile=self._team_profile,
             )
 
             self._record_event(

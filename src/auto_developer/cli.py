@@ -25,6 +25,7 @@ from auto_developer.manifest import (
     TeamContext,
     TeamManifest,
     build_team_profile_payload,
+    check_team_declared_models,
     collect_checker_skill_targets,
     load_teams_manifest,
     resolve_team_context,
@@ -454,26 +455,11 @@ def _check_team_declared_models(
     source_label: str,
 ) -> str | None:
     """TEAM-33: 宣言された maker / checker モデルと実際のモデルを比較し、不一致ならエラー文を返す。"""
-    if team_ctx is None:
-        return None
-    mismatches: list[str] = []
-    if team_ctx.maker is not None:
-        declared_maker = str(team_ctx.maker.get("model", ""))
-        if maker_model != declared_maker:
-            mismatches.append(
-                f"maker ({source_label}: declared='{declared_maker}', actual='{maker_model}')"
-            )
-    if team_ctx.checker is not None:
-        declared_checker = str(team_ctx.checker.get("model", ""))
-        if checker_model != declared_checker:
-            mismatches.append(
-                f"checker ({source_label}: declared='{declared_checker}', actual='{checker_model}')"
-            )
-    if not mismatches:
-        return None
-    return (
-        f"TEAM_PROFILE_MISMATCH: Team '{team_ctx.team_id}' model mismatch: "
-        + "; ".join(mismatches)
+    return check_team_declared_models(
+        team_ctx,
+        maker_model=maker_model,
+        checker_model=checker_model,
+        source_label=source_label,
     )
 
 
@@ -3274,6 +3260,15 @@ def main(argv: list[str] | None = None) -> int:
     effective_run_plan_path = team_ctx.plan_path if team_ctx else plan_path
     resolved_team_id = (team_ctx.team_id or None) if team_ctx else None
     resolved_owns = (team_ctx.owns_patterns or None) if team_ctx else None
+    effective_run_verify_script = (
+        args.verify_script
+        if args.verify_script is not None
+        else (
+            (work_dir / team_ctx.verify_script)
+            if (team_ctx is not None and team_ctx.verify_script)
+            else verify_script
+        )
+    )
 
     is_mock = bool(getattr(args, "mock", False))
     maker_cmd = getattr(args, "maker_cmd", "")
@@ -3300,7 +3295,9 @@ def main(argv: list[str] | None = None) -> int:
     dry_run = bool(getattr(args, "dry_run", False))
     resume = bool(getattr(args, "resume", False))
     try:
-        timeout, timeout_source = resolve_verify_timeout(getattr(args, "timeout", None), verify_script)
+        timeout, timeout_source = resolve_verify_timeout(
+            getattr(args, "timeout", None), effective_run_verify_script
+        )
     except ValueError as timeout_err:
         print(f"CONFIG ERROR: {timeout_err}", file=sys.stderr)
         return 2
@@ -3363,7 +3360,7 @@ def main(argv: list[str] | None = None) -> int:
         repo_dir=work_dir,
         plan_path=effective_run_plan_path,
         spec_path=spec_path,
-        verify_script=verify_script,
+        verify_script=effective_run_verify_script,
         report_path=report_path,
         state_path=state_file,
         runner_adapter=runner,

@@ -3896,12 +3896,14 @@ def run_teams_job(
             integration_verify_script=verify_script,
         )
 
+        team_verify_script_map = {team.id: team.verify_script for team in manifest.teams}
+
         def build_worker_cmd(team_id: str, wt_path: Path) -> list[str]:
             tm = team_models[team_id]
             cmd = [sys.executable, "-m", "auto_developer.cli", "--work-dir", str(wt_path)]
             if spec_path is not None:
                 cmd.extend(["--spec", str(spec_path.resolve())])
-            if verify_script is not None:
+            if verify_script is not None and not team_verify_script_map.get(team_id):
                 cmd.extend(["--verify-script", str(verify_script.resolve())])
             cmd.append("run")
             if is_mock:
