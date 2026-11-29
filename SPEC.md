@@ -483,7 +483,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **TEAM-36 役ごとのスキルと、その中身の記録**: `teams.json` のチームの `maker`・`checker` に、任意の `skills` を書けるようにする。要素の形はチームの `skills`（TEAM-29）に、任意の `path` を加えたもの（`{"name", "version", "path"}`）。チームの `skills` は残し、両方の役のスキルとして扱う。
   - `path` は、リポジトリの最上位からの相対パス（ファイルかディレクトリ）。glob・絶対パス・`..` を含むものは誤りとする（TEAM-29 の `review_docs` と同じ規則）。チームの `skills` の要素にも `path` を書ける。
   - チームの worktree の中で `review-input`・`commit-step`・`record-review` が `team_profile` を作るとき、`path` のあるスキルには、その中身の SHA-256（`sha256`）を加える。ファイルはその中身の SHA-256、ディレクトリは、中のすべてのファイル（シンボリックリンクは誤り）を相対パスの順に並べ、各行を `<ディレクトリからの相対パス>\0<ファイルの SHA-256>\n` とした列の SHA-256 とする。`path` がないか、読めない場合は、`team_profile` を作れない誤り（TEAM-33 の `TEAM_PROFILE_ERROR:`）とする。
-  - `team_profile` の `skills` は、`declared` に今と同じくチームのスキルを示し、役ごとのスキルは `maker`・`checker` の中の `skills` に示す。役ごとのスキルを宣言しないチームの形は今と同じ。
+  - `team_profile` の `skills` は、`declared` にチームのスキル（TEAM-33）を示し、役ごとのスキルは `maker`・`checker` の中の `skills` に示す。役ごとのスキルを宣言しないチームの形は、TEAM-33 のときと同じとする。
   - `teams status --json`・`teams prepare --json` の `profile` にも、役ごとのスキルを示す（`sha256` は示さない。worktree の外で計算しないため）。
   - スキル（`/nightly-run`）に、Maker と Checker に、それぞれの役のスキルとチームのスキルを渡すことを書く。
 - [x] **TEAM-37 役ごとのスキルの保護**: どれかのチームのスキル（チームの `skills` と、役ごとの `skills`）の `path` に書いたファイル（ディレクトリなら、その下のすべてのファイル）を、保護ファイル（INV-1）として扱う。TEAM-30 と同じく、チェックポイントの時点の `teams.json` から読み、`verify-step` と `commit-step` の保護ファイルの検査で、追加・変更・削除を拒否する。
@@ -597,6 +597,12 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 出力は、モジュールごとに1行（モジュール名、結果、テストの数、所要時間）と、失敗したモジュールの出力の全文、最後に合計（モジュールの数、テストの数、失敗・エラー・スキップの数、所要時間）。
   - 終了コードは、すべてのモジュールが通り、テストが1件以上実行されたときだけ 0 とし、それ以外は 1 とする。モジュールを読み込めない場合も失敗として数える。
   - CI などで、スレッドの数を数える `RLIMIT_NPROC` の上限に当たる場合は、`AUTO_DEV_TEST_JOBS` で並列の数を下げる。
+- [x] **DX-19 テストが0件のモジュール（AUD-1016）**: `scripts/run_tests_parallel.py`（DX-18）は、テストが1件もないモジュール（補助だけの `test_*.py` など）を、失敗ではなく、テスト0件で通ったモジュールとして数える。Python 3.12 以降の `python -m unittest <モジュール>` は、そのようなモジュールで終了コード 5（`NO TESTS RAN`）を返すが、`unittest discover` では失敗にならないので、それに合わせる（Python 3.10 と 3.12 で同じ結果にする）。
+  - 終了コード 5 でも、読み込みの誤り・失敗・エラーがある場合は失敗とする。
+  - 全体の終了コードは、すべてのモジュールが通り、全体でテストが1件以上実行されたときだけ 0 とする。
+- [x] **DX-20 init の `.gitignore` の雛形の `*.egg-info/` と `.venv/`（IDEA-062）**: `auto-dev init` が作る・足す `.gitignore` の項目（`cli.py` の `DEFAULT_GITIGNORE_ENTRIES`。CORE-11）に、`*.egg-info/` と `.venv/` を含める。`pip install -e .` や `python -m venv .venv` が作る、追跡されていないファイルが、`verify-step` の `git add -A`（作業ツリーの SHA）を通って Maker のステップのコミットに混ざらないようにする。
+  - サンプル（`examples/two-teams/.gitignore`）にも同じ2つを入れる（雛形の項目がサンプルにすべてあることを、DX-12 のテストが確かめている）。
+  - すでにある `.gitignore` には、ない項目だけを足す。
 
 ### 4.11 STAT — 状態の表示
 
@@ -673,6 +679,9 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 縮めてよいのは、Maker・検証・Checker のどの区間にも当たらない間だけとする。区間の中を縮める場合は、その区間の実際の長さを文字で示す（例: `verify 15m`）。区間の長さの比は、縮めた後も、Maker・検証・Checker の間で保つ（縮める割合を区間の種類で変えない）。
   - 縮めた帯は、Maker・検証・Checker のどの色とも違う色（灰色）で描く。
   - ガントチャートの近くに、全体の時間の内訳（Maker・検証・Checker それぞれの実際の合計の時間と割合）を示す。
+- [x] **STAT-15 やり直しの Maker の時間（AUD-1015）**: ダッシュボードのスナップショットとガントチャートで、検証の失敗（`verify_step` が `PASSED` 以外で、その後に査読がない）と、査読の不承認（`checker_review` が `APPROVE` 以外）の後から、次の検証の始まり（STAT-14 の「終わりの時刻 − 所要時間」）までを、Maker の区間（直しの時間）として扱う。低い層のコマンドの経路では、やり直しのときに新しい `task_start` が書かれないため。
+  - この区間は、STAT-14 の「どの区間にも当たらない間」ではないので縮めない。時間の内訳の Maker の時間（`maker_sec`）に入れる。ガントチャートは Maker の色で描く。
+  - 同じレーンの次のイベントが `task_start` の場合（`run` の経路など）は、直しの区間を開かず、その間は縮めてよい間として扱い、Maker の区間は `task_start` から始める。
 
 ### 4.12 CMP — Spec Compiler
 
@@ -763,19 +772,30 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.11.0）で追加する要件
 
 <!-- v0.11.0 の方向とフェーズごとの進み具合は docs/contracts/v0.11-draft.md（6 章）、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 87 は、Phase 86 の後の独立監査の指摘（AUD-1015・AUD-1016）と、init の .gitignore の雛形（IDEA-062）の小さな修正。影響分析と設計の判断は docs/contracts/phase87.md を参照。 -->
+     Phase 88 は、v0.11 の T（チームの専門化）の残りのうち、`teams run` の経路でチームの持ち物を使うことと、ダッシュボードに持ち物を示すこと。影響分析と設計の判断は docs/contracts/phase88.md を参照。 -->
 
-### 5.1 Phase 87 — 独立監査の指摘と、init の雛形の小さな修正
+### 5.1 Phase 88 — `teams run` の経路でチームの持ち物を使う
 
-- [ ] **DX-19 テストが0件のモジュールを失敗にしない（AUD-1016）**: `scripts/run_tests_parallel.py`（DX-18）は、テストが1件もないモジュール（補助だけの `test_*.py` など）を、失敗ではなく、テスト0件で通ったモジュールとして数える。Python 3.12 以降の `python -m unittest <モジュール>` は、そのようなモジュールで終了コード 5（`NO TESTS RAN`）を返すが、`unittest discover` では失敗にならないので、それに合わせる（Python 3.10 と 3.12 で同じ結果にする）。
-  - 終了コード 5 でも、読み込みの誤り・失敗・エラーがある場合は、今と同じく失敗とする。
-  - 全体の終了コードは、今と同じく、すべてのモジュールが通り、全体でテストが1件以上実行されたときだけ 0 とする。
-- [ ] **STAT-15 やり直しの Maker の時間を区間に入れる（AUD-1015）**: ダッシュボードのスナップショットとガントチャートで、検証の失敗（`verify_step` が `PASSED` 以外で、その後に査読がない）と、査読の不承認（`checker_review` が `APPROVE` 以外）の後から、次の検証の始まり（STAT-14 の「終わりの時刻 − 所要時間」）までを、Maker の区間（直しの時間）として扱う。低い層のコマンドの経路では、やり直しのときに新しい `task_start` が書かれないため。
-  - この区間は、STAT-14 の「どの区間にも当たらない間」ではないので縮めない。時間の内訳の Maker の時間（`maker_sec`）に入れる。ガントチャートは Maker の色で描く。
-  - その後に `task_start` がある場合（`run` の経路など）は、今と同じく `task_start` から Maker の区間を始める。
-- [ ] **DX-20 init の `.gitignore` の雛形に `*.egg-info/` と `.venv/` を足す（IDEA-062）**: `auto-dev init` が作る・足す `.gitignore` の項目（`cli.py` の `DEFAULT_GITIGNORE_ENTRIES`。CORE-11）に、`*.egg-info/` と `.venv/` を加える。`pip install -e .` や `python -m venv .venv` が作る、追跡されていないファイルが、`verify-step` の `git add -A`（作業ツリーの SHA）を通って Maker のステップのコミットに混ざらないようにする。
-  - サンプル（`examples/two-teams/.gitignore`）にも同じ2つを加える（雛形の項目がサンプルにすべてあることを、既存のテストが確かめている）。
-  - すでにある `.gitignore` には、今と同じく、ない項目だけを足す。
+- [ ] **TEAM-44 `teams run` のチームごとのモデル**: `teams run` は、`teams.json` で `maker`・`checker`（TEAM-29）を宣言したチームのワーカーに、宣言したモデルと系統を渡す（`--maker-model`・`--maker-family`・`--checker-model`・`--checker-family`）。宣言のない役は、`teams run` に渡したモデルと系統を使う。
+  - ワーカーを起動する前（`prepare` の前）に、チームごとに、実際に使う Maker と Checker の組で INV-6 を確かめる。満たさないチームがあれば、チームの ID と理由を示して `PRE-FLIGHT MODEL POLICY ERROR:` で始まるメッセージを出し、終了コード 2 とする。worktree は作らない。
+  - 本番のモード（`--mock` なし）で、`--maker-model`・`--checker-model` が要るのは、その役を宣言していないチームがあるときだけとする（すべてのチームが宣言していれば、`teams run` のモデルの指定は要らない）。
+  - ジョブの記録（`.dev/teams/jobs/<job_id>.json`）の各チームに、そのチームで使ったモデルと系統（`maker_model`・`maker_family`・`checker_model`・`checker_family`）を残す。ジョブの全体のモデルの項目は、`teams run` に渡したものを残す。
+- [ ] **TEAM-45 `teams run` のチームごとのコマンド**: `teams run` に、何回でも書ける `--team-maker-cmd <チームの ID>=<コマンド>` と `--team-checker-cmd <チームの ID>=<コマンド>` を加える。書いたチームのワーカーには、`--maker-cmd`・`--checker-cmd` の代わりに、そのコマンドを渡す。
+  - コマンドは `teams.json` に書かない（コマンドには、その機械のパスや認証の設定が入り、`teams.json` はコミットされるため）。
+  - `=` のない値、空のコマンド、`teams.json` にないチームの ID は、`TEAMS_RUN_ERROR:` で始まるメッセージを出して終了コード 2 とする。
+  - 本番のモードでは、すべてのチームに、Maker と Checker のコマンド（チームごとのものか、全体のもの）がなければならない。足りなければ、足りないチームと役を示して終了コード 2 とする。
+  - Maker と Checker のコマンドの雛形（`run` と `teams run`）で、`{model}` を、その役のモデルの名前に置き換える（全体のコマンド1つで、チームごとに違うモデルを呼べるようにする）。
+- [ ] **TEAM-46 `run` の経路のチームの検証スクリプトと、宣言したモデルの確認**: チームの worktree の中で `run` を実行したとき（`teams run` のワーカーを含む）、次のようにする。
+  - そのチームに `verify_script` があれば、`scripts/verify_local.sh` の代わりに、それを検証スクリプトとして使う（TEAM-31 と同じ。`--verify-script` を明示したときは、それを使う）。`teams run` は、`verify_script` のあるチームのワーカーには、全体の `--verify-script` を渡さない。統合の関門は、これまでどおりリポジトリの検証スクリプト（または `teams run` の `--verify-script`）を使う。
+  - そのチームに `maker`・`checker` の宣言があれば、最初のタスクを始める前に、渡されたモデルが宣言と一致することを確かめる。一致しなければ、HEAD・計画ファイル・Evidence を変えずに、`TEAM_PROFILE_MISMATCH:` で始まるメッセージ（宣言と実際）を出して終了コード 4 とする（TEAM-33 と同じ）。
+  - Evidence と査読の記録に、そのチームの持ち物（`team_profile`。TEAM-33 と同じ内容）を残す。
+  - Red-First の確認（GATE-17）は、これまでどおり `run` の経路では行わない。
+- [ ] **TEAM-47 `run` の経路で、チームの査読の文書を Checker に渡す**: チームの worktree の中の `run` が Checker のコマンドを起動するとき、そのチームに `review_docs` があれば、標準入力の差分と SPEC の後に、各文書を `--- TEAM REVIEW DOC: <パス> ---` の見出しに続けて渡す（低い層のコマンドの経路の TEAM-32 の `team_review_docs/` に当たる）。
+  - 査読の記録の SPEC の SHA-256（GATE-6）は、これまでどおり SPEC だけから求める。渡した文書のパスと SHA-256 は、`team_profile` の `review_docs` に残る。
+  - `review_docs` のないチームと、チームの worktree の外では、標準入力の形を変えない。
+- [ ] **TEAM-48 ダッシュボードにチームの持ち物を示す**: チームのジョブのダッシュボードで、各チームのレーンに、そのチームの持ち物のうち、Maker と Checker のモデル（宣言がなければ「既定」）と、検証の設定（TEAM-41 の `verification` の検証スクリプトのパス・出どころ・Red-First の設定）を示す。
+  - 再生の資料（STAT-6）の各チームに `profile`（`maker`・`checker`・`verification`）を加える。単一の計画のときは `null` とする。
+  - 持ち物の宣言のないチームでも、検証の設定は示す（どのチームが、どの検証と Red-First の強さで動いたかを見えるようにする）。
 
 ## 6. スコープ外
 
