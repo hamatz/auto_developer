@@ -78,9 +78,9 @@
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 85 の準備コミット: SPEC.md（Phase 84 の要件を 4 章へ移す。5.1 に Phase 85 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase85.md。
+- [x] Phase 85 の準備コミット: SPEC.md（Phase 84 の要件を 4 章へ移す。5.1 に Phase 85 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase85.md。
 - [x] 準備のコミットの前に: Phase 84 の Evidence の記録と査読の記録を `.git/nightly_evidence/archive/phase84/` に退かせる（監査の記録 `audit_stage.json` は残す）。
-- [ ] ステップ 6 の完了後:
+- [x] ステップ 6 の完了後:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
   - Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
