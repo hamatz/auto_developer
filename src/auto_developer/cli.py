@@ -25,6 +25,7 @@ from auto_developer.manifest import (
     TeamContext,
     TeamManifest,
     build_team_profile_payload,
+    check_team_declared_models,
     collect_checker_skill_targets,
     load_teams_manifest,
     resolve_team_context,
@@ -41,6 +42,7 @@ from auto_developer.multi_team import (
     get_multi_team_report_summary,
     get_teams_status,
     integrate_teams_job,
+    parse_team_cmd_overrides,
     prepare_teams_job,
     recover_teams_job,
     resolve_active_team_job_id,
@@ -453,26 +455,11 @@ def _check_team_declared_models(
     source_label: str,
 ) -> str | None:
     """TEAM-33: 宣言された maker / checker モデルと実際のモデルを比較し、不一致ならエラー文を返す。"""
-    if team_ctx is None:
-        return None
-    mismatches: list[str] = []
-    if team_ctx.maker is not None:
-        declared_maker = str(team_ctx.maker.get("model", ""))
-        if maker_model != declared_maker:
-            mismatches.append(
-                f"maker ({source_label}: declared='{declared_maker}', actual='{maker_model}')"
-            )
-    if team_ctx.checker is not None:
-        declared_checker = str(team_ctx.checker.get("model", ""))
-        if checker_model != declared_checker:
-            mismatches.append(
-                f"checker ({source_label}: declared='{declared_checker}', actual='{checker_model}')"
-            )
-    if not mismatches:
-        return None
-    return (
-        f"TEAM_PROFILE_MISMATCH: Team '{team_ctx.team_id}' model mismatch: "
-        + "; ".join(mismatches)
+    return check_team_declared_models(
+        team_ctx,
+        maker_model=maker_model,
+        checker_model=checker_model,
+        source_label=source_label,
     )
 
 
@@ -720,6 +707,28 @@ def _resolve_cli_run_models(
         )
         return None, None, None, err
     return maker_model, checker_model, auditor_model, None
+
+
+def _teams_run_needs_global_models(
+    work_dir: Path,
+    *,
+    maker_cmd: str,
+    checker_cmd: str,
+    has_team_maker_cmds: bool = False,
+    has_team_checker_cmds: bool = False,
+) -> tuple[bool, bool]:
+    """teams.json の宣言を確認し、teams run で全体の maker/checker モデルが要るかを返す (TEAM-44)。"""
+    has_maker = bool(maker_cmd) or has_team_maker_cmds
+    has_checker = bool(checker_cmd) or has_team_checker_cmds
+    try:
+        manifest = load_teams_manifest(work_dir)
+    except (FileNotFoundError, ManifestValidationError, OSError):
+        return has_maker, has_checker
+    if not manifest.teams:
+        return has_maker, has_checker
+    needs_maker = has_maker and any(team.maker is None for team in manifest.teams)
+    needs_checker = has_checker and any(team.checker is None for team in manifest.teams)
+    return needs_maker, needs_checker
 
 
 def _validate_explicit_cli_families(
@@ -1211,6 +1220,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Command template to execute Checker in each team worker",
     )
     teams_run_parser.add_argument(
+        "--team-maker-cmd",
+        action="append",
+        default=[],
+        metavar="TEAM=CMD",
+        help="Per-team Maker command template (<team_id>=<cmd>; repeatable)",
+    )
+    teams_run_parser.add_argument(
+        "--team-checker-cmd",
+        action="append",
+        default=[],
+        metavar="TEAM=CMD",
+        help="Per-team Checker command template (<team_id>=<cmd>; repeatable)",
+    )
+    teams_run_parser.add_argument(
         "--maker-model",
         type=str,
         default=argparse.SUPPRESS,
@@ -1569,14 +1592,43 @@ def main(argv: list[str] | None = None) -> int:
             teams_dashboard = bool(getattr(args, "dashboard", False))
             teams_maker_cmd = getattr(args, "maker_cmd", "")
             teams_checker_cmd = getattr(args, "checker_cmd", "")
+            teams_team_maker_cmds = list(getattr(args, "team_maker_cmd", []) or [])
+            teams_team_checker_cmds = list(getattr(args, "team_checker_cmd", []) or [])
             teams_maker_family = getattr(args, "maker_family", None)
             teams_checker_family = getattr(args, "checker_family", None)
-            if not teams_is_mock and (not teams_maker_cmd or not teams_checker_cmd):
+            if teams_team_maker_cmds or teams_team_checker_cmds:
+                try:
+                    _manifest = load_teams_manifest(work_dir)
+                except (FileNotFoundError, ManifestValidationError, OSError) as manifest_err:
+                    print(f"TEAMS_CONFIG_ERROR: {manifest_err}", file=sys.stderr)
+                    return 2
+                _valid_ids = {t.id for t in _manifest.teams}
+                _, _tm_err = parse_team_cmd_overrides(
+                    teams_team_maker_cmds,
+                    flag_name="--team-maker-cmd",
+                    valid_team_ids=_valid_ids,
+                )
+                if _tm_err is not None:
+                    print(_tm_err, file=sys.stderr)
+                    return 2
+                _, _tc_err = parse_team_cmd_overrides(
+                    teams_team_checker_cmds,
+                    flag_name="--team-checker-cmd",
+                    valid_team_ids=_valid_ids,
+                )
+                if _tc_err is not None:
+                    print(_tc_err, file=sys.stderr)
+                    return 2
+            has_any_maker_cmd = bool(teams_maker_cmd or teams_team_maker_cmds)
+            has_any_checker_cmd = bool(teams_checker_cmd or teams_team_checker_cmds)
+            if not teams_is_mock and (not has_any_maker_cmd or not has_any_checker_cmd):
                 run_payload, run_code, run_err = run_teams_job(
                     work_dir,
                     job_id=args.job_id,
                     maker_cmd=teams_maker_cmd,
                     checker_cmd=teams_checker_cmd,
+                    team_maker_cmds=teams_team_maker_cmds,
+                    team_checker_cmds=teams_team_checker_cmds,
                     maker_model=None,
                     checker_model=None,
                     maker_family=teams_maker_family,
@@ -1589,10 +1641,25 @@ def main(argv: list[str] | None = None) -> int:
                     dashboard=teams_dashboard,
                 )
             else:
+                if teams_is_mock:
+                    eff_maker_cmd = teams_maker_cmd
+                    eff_checker_cmd = teams_checker_cmd
+                else:
+                    needs_maker_model, needs_checker_model = _teams_run_needs_global_models(
+                        work_dir,
+                        maker_cmd=teams_maker_cmd,
+                        checker_cmd=teams_checker_cmd,
+                        has_team_maker_cmds=bool(teams_team_maker_cmds),
+                        has_team_checker_cmds=bool(teams_team_checker_cmds),
+                    )
+                    eff_maker_cmd = (teams_maker_cmd or "<team-cmd>") if needs_maker_model else ""
+                    eff_checker_cmd = (
+                        (teams_checker_cmd or "<team-cmd>") if needs_checker_model else ""
+                    )
                 teams_maker_model, teams_checker_model, _, teams_model_err = _resolve_cli_run_models(
                     is_mock=teams_is_mock,
-                    maker_cmd=teams_maker_cmd,
-                    checker_cmd=teams_checker_cmd,
+                    maker_cmd=eff_maker_cmd,
+                    checker_cmd=eff_checker_cmd,
                     raw_maker_model=getattr(args, "maker_model", None),
                     raw_checker_model=getattr(args, "checker_model", None),
                 )
@@ -1611,6 +1678,8 @@ def main(argv: list[str] | None = None) -> int:
                     job_id=args.job_id,
                     maker_cmd=teams_maker_cmd,
                     checker_cmd=teams_checker_cmd,
+                    team_maker_cmds=teams_team_maker_cmds,
+                    team_checker_cmds=teams_team_checker_cmds,
                     maker_model=teams_maker_model,
                     checker_model=teams_checker_model,
                     maker_family=teams_maker_family,
@@ -3191,6 +3260,15 @@ def main(argv: list[str] | None = None) -> int:
     effective_run_plan_path = team_ctx.plan_path if team_ctx else plan_path
     resolved_team_id = (team_ctx.team_id or None) if team_ctx else None
     resolved_owns = (team_ctx.owns_patterns or None) if team_ctx else None
+    effective_run_verify_script = (
+        args.verify_script
+        if args.verify_script is not None
+        else (
+            (work_dir / team_ctx.verify_script)
+            if (team_ctx is not None and team_ctx.verify_script)
+            else verify_script
+        )
+    )
 
     is_mock = bool(getattr(args, "mock", False))
     maker_cmd = getattr(args, "maker_cmd", "")
@@ -3217,7 +3295,9 @@ def main(argv: list[str] | None = None) -> int:
     dry_run = bool(getattr(args, "dry_run", False))
     resume = bool(getattr(args, "resume", False))
     try:
-        timeout, timeout_source = resolve_verify_timeout(getattr(args, "timeout", None), verify_script)
+        timeout, timeout_source = resolve_verify_timeout(
+            getattr(args, "timeout", None), effective_run_verify_script
+        )
     except ValueError as timeout_err:
         print(f"CONFIG ERROR: {timeout_err}", file=sys.stderr)
         return 2
@@ -3230,22 +3310,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    if is_mock:
-        runner: RunnerAdapter = MockRunnerAdapter()
-    else:
-        if not maker_cmd or not checker_cmd:
-            print(
-                "CONFIG ERROR: In production mode, both Maker and Checker commands must be configured (--maker-cmd and --checker-cmd).\n"
-                "Use --mock if you want to execute with simulated mock agents for testing.",
-                file=sys.stderr,
-            )
-            return 2
-        runner = CommandRunnerAdapter(
-            maker_cmd_template=maker_cmd,
-            checker_cmd_template=checker_cmd,
-            timeout_sec=timeout,
-            cwd=work_dir,
+    if not is_mock and (not maker_cmd or not checker_cmd):
+        print(
+            "CONFIG ERROR: In production mode, both Maker and Checker commands must be configured (--maker-cmd and --checker-cmd).\n"
+            "Use --mock if you want to execute with simulated mock agents for testing.",
+            file=sys.stderr,
         )
+        return 2
 
     maker_model, checker_model, auditor_model, model_err = _resolve_cli_run_models(
         is_mock=is_mock,
@@ -3260,6 +3331,18 @@ def main(argv: list[str] | None = None) -> int:
     if model_err is not None:
         print(model_err, file=sys.stderr)
         return 2
+
+    if is_mock:
+        runner: RunnerAdapter = MockRunnerAdapter()
+    else:
+        runner = CommandRunnerAdapter(
+            maker_cmd_template=maker_cmd,
+            checker_cmd_template=checker_cmd,
+            timeout_sec=timeout,
+            cwd=work_dir,
+            maker_model=maker_model,
+            checker_model=checker_model,
+        )
 
     maker_family = getattr(args, "maker_family", None)
     checker_family = getattr(args, "checker_family", None)
@@ -3277,7 +3360,7 @@ def main(argv: list[str] | None = None) -> int:
         repo_dir=work_dir,
         plan_path=effective_run_plan_path,
         spec_path=spec_path,
-        verify_script=verify_script,
+        verify_script=effective_run_verify_script,
         report_path=report_path,
         state_path=state_file,
         runner_adapter=runner,

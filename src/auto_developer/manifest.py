@@ -1035,6 +1035,37 @@ def build_team_profile_payload(
     return payload, review_doc_copies
 
 
+def check_team_declared_models(
+    team_ctx: TeamContext | None,
+    *,
+    maker_model: str,
+    checker_model: str,
+    source_label: str,
+) -> str | None:
+    """TEAM-33 / TEAM-46: 宣言された maker / checker モデルと実際のモデルを比較し、不一致ならエラー文を返す。"""
+    if team_ctx is None:
+        return None
+    mismatches: list[str] = []
+    if team_ctx.maker is not None:
+        declared_maker = str(team_ctx.maker.get("model", ""))
+        if maker_model != declared_maker:
+            mismatches.append(
+                f"maker ({source_label}: declared='{declared_maker}', actual='{maker_model}')"
+            )
+    if team_ctx.checker is not None:
+        declared_checker = str(team_ctx.checker.get("model", ""))
+        if checker_model != declared_checker:
+            mismatches.append(
+                f"checker ({source_label}: declared='{declared_checker}', actual='{checker_model}')"
+            )
+    if not mismatches:
+        return None
+    return (
+        f"TEAM_PROFILE_MISMATCH: Team '{team_ctx.team_id}' model mismatch: "
+        + "; ".join(mismatches)
+    )
+
+
 def _validate_explicit_against_team(
     repo_dir: Path,
     team: TeamConfig,
