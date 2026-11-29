@@ -7,6 +7,61 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.11.0] - 2026-11-30
+
+### Highlights
+
+v0.11.0 continues the idea that rules an agent only "reads" are soft, and rules a tool enforces are hard. Two themes from `docs/contracts/v0.11-draft.md` are completed:
+
+- **Hard gates (G)**: `verify-step` now checks Red-First itself. In a step whose title declares `Red-First` / `Red:`, the tests changed in that step must fail at the checkpoint and pass on the current code, both checked in a temporary clone. The fail-fast rule (INV-4) and the test-writing rules of this repository are enforced by tools rather than by instructions.
+- **Team specialization (T)**: each team in `teams.json` can declare its own profile (skills, Maker and Checker models, delegation policy, role-specific skills, review documents for the Checker, a team verification script). The profile is used, checked and recorded. `/nightly-compile` proposes how to split the work into teams, with a single team as the default.
+
+It also takes first small steps in three other themes: rules about rules (each `【機械】` line of this repository's PLAN must name the requirement that enforces it), Checker quality (REJECTs can carry reproduction commands that are run and recorded), and combining with external skill collections (a short guideline).
+
+The main way to use Auto Developer is still an agent (Antigravity, Claude Code, Codex, ...) calling the `auto-dev` commands. All of the above works on that path.
+
+### Breaking changes
+
+- **Red-First check in `verify-step`** (GATE-16, GATE-17, GATE-18, GATE-20). A `# auto-dev: red-first=<off|warn|enforce>` line in the first 20 lines of the verification script decides how strict it is. Without the line the mode is `warn`: steps whose title contains `Red-First` or `Red:` get a `RED_FIRST_WARNING:` when the check is not `CONFIRMED`. With `enforce`, `verify-step` stops with `RED_FIRST_NOT_CONFIRMED:` (exit code 1) and issues no Evidence. Use `off` to keep the old behaviour.
+- **More protected files** (TEAM-30, TEAM-37). Review documents, team verification scripts and skill `path`s declared by any team in `teams.json` are protected like `SPEC.md`.
+- **Delegated models count for model independence** (TEAM-34, TEAM-35). Models the Maker delegated work to are declared with `--maker-delegate-model` on `record-review` and `commit-step` and must be of a different family from the Checker. A team can declare `maker.delegation` (`forbidden`, `same-family`, `any`).
+- **Declared team models are checked** (TEAM-33, TEAM-46). In a team worktree, `commit-step` and `run` stop with `TEAM_PROFILE_MISMATCH:` (exit code 4) when the models do not match the team's declaration.
+- **`teams run` uses the declared team models and scripts** (TEAM-44, TEAM-46). For a team that declares `maker` / `checker`, `teams run` passes the declared models instead of `--maker-model` / `--checker-model`. A team with a `verify_script` uses it in its worktree; the global `--verify-script` is used for the integration gate.
+- **Default audit scope** (AUDIT-6). Without `--audit-paths`, the independent audit no longer receives changes under `tests/`, `docs/`, `examples/` and `*.md` files (`SPEC.md` is still passed separately). Large diffs are split by file (AUDIT-7, `--audit-max-diff-bytes`).
+
+### Added
+
+- **Red-First check details**: only the target test files are run (GATE-22); import-time exceptions count as errors (GATE-23); `REPO_MODIFIED` shows which paths changed (GATE-24); results are written to the `red_first` event, the Evidence and `review-input`'s `red_first.json`.
+- **Team profiles** (`teams.json`, TEAM-29 to TEAM-43): declaration and validation, use in `verify-step` / `review-input` / `commit-step`, `team_profile` in Evidence and review records with SHA-256 of declared files and skills, copies of review documents and Checker skills for the Checker, the paths the boundary check really uses, and `profile.verification` (script, source, Red-First mode, timeout) in `teams status --json` / `teams prepare --json`. Integration keeps each team's events, review history and verification logs under `.dev/integration_jobs/<job>/history/<team>/`.
+- **`teams run` per team** (TEAM-44, TEAM-45, TEAM-47): `--team-maker-cmd <team>=<cmd>` and `--team-checker-cmd <team>=<cmd>`; `{model}` in command templates is replaced by the role's model; per-team models and families are kept in the job record; the team's review documents are passed to the Checker on stdin.
+- **Dashboard**: each team lane shows its models and verification settings (TEAM-48); replay times are integer milliseconds (STAT-13); the Gantt chart compresses only idle time and shows a time breakdown (STAT-14); Maker fix-up time after a failed verification or a REJECT counts as Maker time (STAT-15).
+- **Spec Compiler team proposal** (CMP-16 to CMP-19): IR `teams[]` can carry profiles and a `rationale`; `team_split` records the decision (`single` or `teams`) and its reason; new lints L-10 and L-11; `--emit` writes the profile into the `teams.json` draft and a "proposed team split" section into `contract.md`.
+- **Verification logs** (DX-17): every `verify-step` attempt keeps the verification output under the Evidence directory (`verify_logs/task_<id>/attempt_<n>.txt`) without changing the working tree.
+- **Parallel test runner** (DX-18, DX-19): `scripts/run_tests_parallel.py` runs the same modules as `unittest discover`, one process per module (`--jobs`, `AUTO_DEV_TEST_JOBS`). This repository's verification script uses it.
+- **Verification script template** (DX-16): `auto-dev init` writes the `verify-timeout` and `red-first` setting lines and a "project rules" stage with commented examples.
+- **Reproduction commands for REJECTs** (GATE-26): when a REJECT output contains `REPRODUCE: <command>` lines (up to three), `record-review` runs them in a temporary clone and records `PROVEN` / `UNPROVEN` / `TIMEOUT` / `REPO_MODIFIED` / `UNAVAILABLE`. The decision is not changed. The Checker prompt and `/nightly-run` ask for these lines.
+- **Out-of-scope changes in the audit prompt** (AUDIT-11): the independent audit is told the names of changed files outside its scope, so it does not report them as missing.
+- **Guideline for skill collections** (DX-21): `docs/skill_collections.md`.
+- **`.gitignore` template** (DX-20): `*.egg-info/` and `.venv/`.
+
+### Fixed
+
+- Failed or pending audits keep their scope and chunk records (AUDIT-9); chunked audits do not drop files (AUDIT-8) and treat paths literally (AUDIT-10).
+- File names from git are read without quoting in product code (GATE-19, RCV-9); restore guidance creates missing directories (RCV-8).
+- The candidate-test sandbox handles git inside the sandbox, worktrees, and untracked files in new directories (SBX-9, SBX-10, SBX-11).
+- Spec Compiler: `docs/` files named `test_*.py` are documents (CMP-15); an existing skill directory is not reported as missing (CMP-20).
+- The parallel test runner treats a module with no tests as passed on Python 3.12 (DX-19).
+
+### Known issues
+
+- `run` / `teams run` (Auto Developer starting the Maker and Checker commands itself) has no bundled Maker command. Use an agent CLI or your own script that edits the files (IDEA-063). The agent-driven path does not need one.
+- Reproduction commands are recorded only; a REJECT without them is not treated differently yet. Checker quality is not measured yet (planned for v0.12).
+- The Red-First check is not run on the `run` / `teams run` path.
+- Some time-dependent tests can fail on heavily loaded machines.
+- If an out-of-scope path or an other-chunk path contains the literal text '{git_diff}' or '{spec_content}', that text is replaced by the whole diff or spec. 
+
+---
+
 ## [0.10.0] - 2026-11-27
 
 ### Highlights

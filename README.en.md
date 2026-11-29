@@ -168,9 +168,11 @@ auto-dev compile --emit .dev/compile/my-feature.ir.json
 
 If you commit the approved IR as `docs/designs/<name>.ir.json`, the dashboard shows progress per requirement and warns when the design document changes later (`DESIGN_DRIFT`).
 
-## Running multiple teams in parallel (experimental)
+## Running multiple teams in parallel
 
-For now, all teams use the same Maker, Checker and verification, so splitting into teams gives you separated scopes and parallel execution, nothing more. Team-specific skills, models and review criteria are being considered for the next version. We recommend starting with a single team.
+We recommend starting with a single team. Splitting into teams pays off when different parts need different skills, models, review criteria or verification. If all you want is separated scopes and parallel execution, a single team is enough.
+
+Each team's profile (skills, Maker and Checker models, delegation policy, role-specific skills, review documents given to the Checker, and a team verification script) can be declared in the team entry of `teams.json`. `teams.json` is a protected file, so a human decides the profile. The declared profile is used during verification, review input and commit; Auto Developer checks that the team ran as declared, and records the profile in the Evidence and review records. `auto-dev teams status --json` and the dashboard show each team's profile and verification settings (including the Red-First mode). When you start from a design document, `/nightly-compile` proposes how to split the work into teams and what each team needs (a single team by default; a human decides).
 
 Describe each team's scope (`owns`) and plan file (`plans/<team>.md`) in `teams.json`. `auto-dev teams init` creates a template (two teams, `core` and `ui`, by default).
 

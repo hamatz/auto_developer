@@ -4,19 +4,19 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 89 は caea19a 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 90 は 34e7391 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 90: v0.11 の L・E・S の最初の一歩と、Phase 89 の後の独立監査の指摘（SPEC.md 5.1: CMP-20、GATE-25、GATE-26、DX-21）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase90.md を参照する。
-  - v0.11 の全体の方向と進み具合は docs/contracts/v0.11-draft.md（6 章）。Phase 90 の後は、リリースの準備（Phase 91）。
-- ステップ 2（GATE-25）で、作業手順の【機械】の行に、次の ID を書く（行の順に）: Maker と Checker の別系統 → INV-6、Red-First の確認 → GATE-16・GATE-17、検証の制限時間 → DX-13、Checker の完了の通知 → GATE-5、Checker への入力 → GATE-13、`--checkpoint` → DX-9、査読記録の順序 → GATE-13（今の注記はそのまま残す）、2回続けて失敗したら止まる → GATE-15、`docs/cli.md` を作り直す → DX-4、テストの書き方の3つの規則 → GATE-21（今の注記はそのまま残す）、`sys.platform` → REL-4、SPEC.md を途中で変えない → INV-1。行の本文は変えない。
-- 主な使い方は、エージェントが auto-dev を呼ぶ経路。このフェーズの変更（`record-review`・スキル・文書・PLAN の検査）は、すべてその経路で効く。
+- Phase 91: v0.11.0 のリリース（SPEC.md 5.1: AUDIT-11、REL-7）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase91.md を参照する。
+  - README（日本語・英語）・`CHANGELOG.md` の `## [0.11.0]`・`docs/releases/v0.11.0.md` は、人間が準備のコミットで書いた（REL-6 と同じ）。Maker は変えない（README の中のコマンドは DX-1 のテストで実行し、DX-14 の検査を通る）。
+  - v0.11 の叩き台（docs/contracts/v0.11-draft.md）は、このフェーズで閉じる（7 章）。
+- 主な使い方は、エージェントが auto-dev を呼ぶ経路。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: 再現のコマンドの結果で判定を変えること、Checker の質の計測（IDEA-036）、直した経験を規則に変える集計の輪（IDEA-035）、`run`・`teams run` の経路の決まった Maker・Checker のコマンド（IDEA-063）。
+- スコープ外: v0.12 の内容（v0.11-draft の 7 章）。
 
-## 作業手順（Phase 90・LESSONS.md に基づく）
+## 作業手順（Phase 91・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -27,9 +27,9 @@
 - 【機械: GATE-5】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
 - 【手順】 Checker には、指摘は要点だけにして、判定（`DECISION: APPROVE` / `DECISION: REJECT` の行、または出力全体が1つの JSON）を必ず出力の最後に書くよう求める。Checker の出力の上限（`max_tokens`）は 16384 にする（4096 では、考える部分と合わせて出力が途中で切れることがあった）。
 - 【機械: GATE-13】 Checker への入力は、要約・再構成しない。
-  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase90.md`
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p90_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p90_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase91.md`
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p91_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p91_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -59,32 +59,35 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase90.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase91.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- ステップ 1〜4: 既存テストは変更しない。準備のときに、要件どおりの小さな試しの実装（パスの有無の判定、PLAN.md の【機械】の行の ID と静的なテスト、`REPRODUCE:` の行の記録、README の節と文書）をリポジトリの複製に置いて全テストを実行し、期待の変わる既存テストがないことを確かめた。
-- ステップ 2 では、テストのほかに PLAN.md の作業手順の【機械】の行（「現在の目標」の対応のとおり）も変える。これはテストの変更ではない。
-- `REPRODUCE:` の行のない Checker の出力で、`record-review` の出力・査読の記録・イベントの形が変わった場合は、変更せずに止まって報告する。
+- ステップ 1（AUDIT-11）: 次の3つのテストは、範囲の外のファイルの名前が監査の依頼のどこにもないことを確かめている。AUDIT-11 で名前だけは渡すようになるので、確かめ方を「そのファイルの差分（`diff --git a/<パス>`）が依頼にない」に変える。趣旨（範囲の外の差分を監査に渡さない）は変えない。準備のときに、試しの実装で、この3つだけが失敗し、この直し方で通ることを確かめた。
+  - `tests/test_audit6_scope.py` の `test_default_audit_includes_src_and_computes_filtered_diff_sha256`（`test_app.py` と `README.md` の2つの `assertNotIn`）
+  - `tests/test_audit6_scope.py` の `test_explicit_audit_paths_includes_specified_pathspecs`（`src/app.py` の `assertNotIn`）
+  - `tests/test_audit10_literal_pathspec.py` の `test_audit_paths_scope_still_interprets_glob_pathspec`（`other.txt` の確かめ）
+- ステップ 2（REL-7）: `tests/test_version_consistency.py` の期待を 0.11.0 にする（テストの名前の `0_10_0` も `0_11_0` にしてよい）。`tests/test_bundler.py` の REL-1 のテストは `cli.VERSION` を読むので、変えなくても通る。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. `compile --emit` の、持ち物が指すパスの有無の判定で、スキルの `path` はディレクトリでもあるとし、`review_docs`・`verify_script` は通常のファイルだけをあるとする（Red: 作業ディレクトリにあるスキルのディレクトリが、契約書の「人間が判断すること」に、ないものとして出る）（CMP-20）
-- [x] 2. PLAN.md の作業手順の【機械】の行に、守らせている要件の ID を書き、その ID が SPEC.md の不変条件か実装済みの要件にあることを確かめる静的なテストを加える（Red: PLAN.md の【機械】の行に ID がない）（GATE-25）
-- [x] 3. `record-review` が、REJECT の Checker の出力の `REPRODUCE:` の行のコマンドを一時クローンで実行して、結果を査読の記録とイベントに残す。スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` に、REJECT のときの `REPRODUCE:` の書き方を加える（Red: `REPRODUCE:` の行のある REJECT の査読の記録に `reproduction` がない）（GATE-26）
-- [x] 4. `docs/skill_collections.md` を置き、README.md・README.en.md から案内する（Red: `docs/skill_collections.md` がない）（DX-21）
+- [x] 1. 独立監査の依頼に、範囲の外で変わったファイルのパスの一覧を `--- OUT-OF-SCOPE CHANGES ---` の見出しで渡し、記録に数を残す（Red: `tests/` の下だけを変えた範囲の外の変更の名前が、監査の依頼にない）（AUDIT-11）
+- [x] 2. 版の表記を 0.11.0 にそろえる（`pyproject.toml`、`plugin.json`、`__version__`、`cli.py` の `VERSION`）。`CHANGELOG.md` の `## [0.11.0]` と `docs/releases/v0.11.0.md` があることを確かめる（Red: `test_version_consistency.py` の新しい期待）（REL-7）
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 90 の準備コミット: SPEC.md（Phase 89 の要件を 4 章へ移す。5.1 に Phase 90 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase90.md。
-- [ ] 準備のコミットの前に: Phase 89 の Evidence の記録・査読の記録・検証のログを `.git/nightly_evidence/archive/phase89/` に退かせる（監査の記録 `records/audit_stage.json` は残す）。
-- [ ] ステップ 4 の完了後:
+- [x] Phase 91 の準備コミット: SPEC.md（Phase 90 の要件を 4 章へ移す。5.1 に Phase 91 の要件）、PLAN.md、BACKLOG.md、README.md・README.en.md、CHANGELOG.md、docs/releases/v0.11.0.md、docs/contracts/v0.11-draft.md、docs/contracts/phase91.md。
+- [x] 準備のコミットの前に: Phase 90 の Evidence の記録・査読の記録・検証のログを `.git/nightly_evidence/archive/phase90/` に退かせる（監査の記録 `records/audit_stage.json` は残す）。
+- [ ] ステップ 2 の完了後:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
-  - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。REJECT があれば、`reproduction` の結果も確かめる。
+  - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
   - Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
-  - 独立監査は `--audit-baseline <Phase 90 の準備のコミット>` で行う。
+  - 独立監査は `--audit-baseline <Phase 91 の準備のコミット>` で行う。AUDIT-11 の後なので、依頼に範囲の外の変更の名前が入ることも確かめる。
+  - リリース: `CHANGELOG.md` とリリースノートの日付を確かめ（必要なら直す）、`v0.11.0` のタグを打ち、GitHub のリリースを作る（リリースノートは `docs/releases/v0.11.0.md`）。
 
 ## 記録
+- 2026-11-30: Phase 91（v0.11.0 のリリース）の準備。Phase 90 の後の独立監査は `SUCCESS` で、指摘は AUD-1019（文書・README・静的なテスト・PROMPTS の追記が差分にない、P2）。監査の範囲（`tests/`・`docs/`・`*.md` を除く）による誤検知で、AUD-1017 と同じ。BACKLOG から消し、同じ誤検知を防ぐ AUDIT-11 をこのフェーズに入れた。準備で、README（日本語・英語）のマルチチームの節を今の機能に合わせて書き直し（「実験的」を外し、単一チームを勧めることは残した）、`CHANGELOG.md` の `## [0.11.0]` と `docs/releases/v0.11.0.md` を書いた。v0.11-draft を閉じた（7 章に v0.12 へ回すもの）。準備のときに、試しの実装で全テストを実行し、AUDIT-11 で既存の3つの監査のテストの確かめ方を変える必要があることを確かめた（「既存テスト変更の理由」）。範囲は docs/contracts/phase91.md。
+- 2026-11-30: Phase 90 の完了後の確認。4 ステップすべて1回で完了。Red-First（`enforce`）はすべて `CONFIRMED`。既存テストの変更はなし。Linux（一般ユーザー・bwrap）で全テスト（176 モジュール・1414 件）が通り、Bundle は VERIFIED。独立監査は SUCCESS、起点は準備のコミット（ea44fab）。REJECT がなかったので、GATE-26 の記録は実際の流れではまだ出ていない。
 - 2026-11-29: Phase 90 の準備。Phase 89 の後の独立監査は `SUCCESS` で、指摘は AUD-1018（スキルの `path` がディレクトリのとき、あるのに契約書の下書きに「ない」と出る、P2。実際の重さは P3 程度。SPEC の CMP-18 の「ファイル」という書き方もあいまいだった）。Phase 90 は、これと v0.11 の L（IDEA-050）・E（IDEA-049）・S（IDEA-048）の最初の一歩。IDEA-063 は、シナリオ 5 で Antigravity のエージェントがその場で API の Maker・Checker のスクリプトを書いて使っていたことを踏まえて書き直した（主な経路では足りている。残るのは `teams run` の経路で使い回せる決まったコマンド）。準備のときに、要件どおりの小さな試しの実装を複製に置いて全テストを実行し、既存テストの変更が要らないことを確かめた。範囲は docs/contracts/phase90.md。
 - 2026-11-29: Phase 89 の完了後の確認。4 ステップすべて1回で完了（検証・査読・コミットが各1回）。Red-First（`enforce`）はすべて `CONFIRMED`。既存テストの変更はなし。Linux（一般ユーザー・bwrap）で全テスト（172 モジュール・1401 件）が通り、Bundle は VERIFIED。独立監査は SUCCESS、起点は準備のコミット（6ef3374）。
 - 2026-11-29: Phase 89 の準備。Phase 88 の確認の後に、人間と、auto-dev の主な使い方はエージェントが auto-dev を呼ぶ経路で、`run`・`teams run` は補助の経路であることを確かめ直した（Phase 88 はほぼ補助の経路の改善だった）。ad-team-trial のシナリオ 6（`teams run` の経路）は飛ばした。Maker の役をするコマンドがリポジトリにないことを IDEA-063 として BACKLOG に足した。Phase 89 は、主な経路で効く Spec Compiler のスキルと、その下の決定的な検査と下書き。準備のときに、要件どおりの小さな試しの実装を複製に置いて全テストを実行し、既存テストの変更が要らないことを確かめた（L-10 の WARN を `teams[]` が1件のときにも出すと、既存のテストが1件失敗することも確かめ、SPEC を2件以上に絞った）。範囲は docs/contracts/phase89.md。

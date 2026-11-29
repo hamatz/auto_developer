@@ -215,6 +215,15 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - GATE-22（対象のファイルそのものだけを読み込む）は変えない。
 - [x] **GATE-24 `REPO_MODIFIED` の示し方（IDEA-044）**: Red-First の確認が `REPO_MODIFIED`（GATE-20）になったときの `reason_detail` に、実行の前後で状態が変わったパスだけを、重ねずに、パスの順に、変わり方（`added`・`modified`・`deleted`）とあわせて示す。前後の状態の行をそのままつないだ形にはしない。
   - 判定（`REPO_MODIFIED` になる条件）は変えない。
+- [x] **GATE-25 【機械】の行と、守らせている要件の対応**: PLAN.md の作業手順の、`【機械` で始まる印のある行は、印の中に、その行を守らせている要件の ID を1つ以上書く（`【機械: GATE-13】`。注記は ID の後に全角の括弧で書く。例: `【機械: GATE-13（同じ入力で Checker を2回実行しないことだけは手順）】`）。
+  - 静的なテスト（GATE-21 と同じく `tests/` の下）で、PLAN.md の印のある行がすべて ID を持ち、各 ID が SPEC.md にあることを確かめる。ID は、3 章の不変条件（`- **INV-<番号>`）か、4 章の実装済みの要件（`- [x] **<ID>`）でなければならない（まだない要件や、書き誤りを見つける）。
+  - 印の自己申告をなくし、【機械】と書いた行の守り手がリポジトリにあることを、テストで確かめる（v0.11-draft の 2.3、IDEA-050）。【手順】から【機械】に移すときは、その要件を先に 4 章に置く。
+- [x] **GATE-26 REJECT の再現のコマンドの記録（記録だけ）**: `record-review` は、判定が `REJECT` の Checker の出力に、`REPRODUCE: <コマンド>` で始まる行があれば、そのコマンド（先頭から3つまで）を、Red-First の確認の「今のコードでの成功の確認」（GATE-18・GATE-22）と同じ一時クローン（チェックポイントに、今の作業ツリーの変更を加えたもの）の中で、同じ環境で、1つずつ実行して、結果を査読の記録に残す（v0.11-draft の 2.4、IDEA-049）。
+  - 結果: 終了コードが 0 以外なら `PROVEN`（欠陥を示した）、0 なら `UNPROVEN`、120 秒で打ち切ったら `TIMEOUT`、実行の前後で元のリポジトリが変わったら `REPO_MODIFIED`、一時クローンを作れなかったら `UNAVAILABLE`。
+  - 査読の記録と、その履歴（GATE-12）に `reproduction`（各要素は `command`・`result`・`exit_code`・出力の末尾の 4000 文字）を残す。イベント `checker_review` に、結果の一覧（`reproduction_results`）を加える。`record-review` は、コマンドごとに `REPRODUCTION: <結果> <コマンド>` の1行を表示する。
+  - 判定と終了コードは変えない（REJECT は REJECT のまま。まずは記録だけ）。判定が `APPROVE` か、判定が1つに決まらない出力では、`REPRODUCE:` の行を実行せず、記録もしない。`REPRODUCE:` の行がない REJECT の記録には、`reproduction` を加えない。
+  - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、REJECT のときは、欠陥がある間は失敗するコマンド（失敗するテストの実行など）を `REPRODUCE: <コマンド>` の行で3つまで書くこと、そのコマンドはネットワークを使わず、リポジトリの外のファイルを変えないことを書く。
+
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -623,6 +632,12 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **DX-20 init の `.gitignore` の雛形の `*.egg-info/` と `.venv/`（IDEA-062）**: `auto-dev init` が作る・足す `.gitignore` の項目（`cli.py` の `DEFAULT_GITIGNORE_ENTRIES`。CORE-11）に、`*.egg-info/` と `.venv/` を含める。`pip install -e .` や `python -m venv .venv` が作る、追跡されていないファイルが、`verify-step` の `git add -A`（作業ツリーの SHA）を通って Maker のステップのコミットに混ざらないようにする。
   - サンプル（`examples/two-teams/.gitignore`）にも同じ2つを入れる（雛形の項目がサンプルにすべてあることを、DX-12 のテストが確かめている）。
   - すでにある `.gitignore` には、ない項目だけを足す。
+- [x] **DX-21 スキル集と組み合わせるときの指針（IDEA-048）**: `docs/skill_collections.md` を置き、README.md・README.en.md から1つの節で案内する。書くこと:
+  - スキル集は、入口ごと使わず、個々のスキルを選んで、役（Maker・Checker）ごとに渡す（`teams.json` のチームの `skills`、`maker.skills`・`checker.skills`。TEAM-29・TEAM-36）。リポジトリの中に置いたスキルには `path` を書き、中身の SHA-256 を Evidence に残す。
+  - 入口、働き方の規則、コミットや PR を扱うプレイブックは渡さない。Auto Developer の規則（検証と査読を通ってからコミットする、止まって人間に聞く、壊れた検証を自分で直さない、など）とぶつかるため。ぶつかる例を、特定のスキル集の名前を出さずに書く。
+  - Auto Developer は、特定のスキル集の互換の一覧を持たない（v0.11-draft の 3 章）。
+  - 文書に書いた `auto-dev` のコマンドは、`scripts/check_doc_commands.py`（DX-14）を通ること。
+
 
 ### 4.11 STAT — 状態の表示
 
@@ -806,32 +821,26 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 独立した査読で、分け方の理由が設計書から読み取れるか、単一チームで足りないかも確かめさせる。
   - `teams.json` は書き換えない。下書き（`.dev/compile/<name>/teams.json`）と契約書の「チームの分け方の提案」を人間に示し、決めるのは人間とする（INV-12）。
   - スキルに書いた `auto-dev` のコマンドは、`scripts/check_doc_commands.py`（DX-14）を通ること。
+- [x] **CMP-20 持ち物が指すパスの有無の判定（AUD-1018）**: `compile --emit` が「人間が判断すること」に並べる、持ち物が指すパスのうち作業ディレクトリにないもの（CMP-18）を、次のように判定する。
+  - `review_docs`・`verify_script`: 通常のファイルがなければ、ないとする（ディレクトリは、ないとして扱う）。
+  - スキルの `path`（チームの `skills` と、`maker`・`checker` の `skills`）: ファイルかディレクトリがあれば、あるとする（TEAM-36 は、スキルの `path` にディレクトリを許す）。
+
 
 ## 5. 次のリリース（v0.11.0）で追加する要件
 
 <!-- v0.11.0 の方向とフェーズごとの進み具合は docs/contracts/v0.11-draft.md（6 章）、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 90 は、v0.11 の L・E・S の最初の一歩と、Phase 89 の後の独立監査の指摘（AUD-1018）。影響分析と設計の判断は docs/contracts/phase90.md を参照。 -->
+     Phase 91 は、v0.11.0 のリリース（版の表記と、独立監査の小さな修正）。影響分析と設計の判断は docs/contracts/phase91.md を参照。 -->
 
-### 5.1 Phase 90 — 経験を規則に・Checker の質・スキル集の、最初の一歩
+### 5.1 Phase 91 — v0.11.0 のリリース
 
-<!-- v0.11-draft の L（IDEA-050）・E（IDEA-049）・S（IDEA-048）の最初の一歩と、Phase 89 の後の独立監査の指摘（AUD-1018）。 -->
+<!-- README・CHANGELOG・リリースノートは、人間が準備のコミットで書く（REL-6 と同じ）。 -->
 
-- [ ] **CMP-20 持ち物が指すパスの有無の判定（AUD-1018）**: `compile --emit` が「人間が判断すること」に並べる、持ち物が指すパスのうち作業ディレクトリにないもの（CMP-18）を、次のように判定する。
-  - `review_docs`・`verify_script`: 通常のファイルがなければ、ないとする（ディレクトリは、ないとして扱う）。
-  - スキルの `path`（チームの `skills` と、`maker`・`checker` の `skills`）: ファイルかディレクトリがあれば、あるとする（TEAM-36 は、スキルの `path` にディレクトリを許す）。
-- [ ] **GATE-25 【機械】の行と、守らせている要件の対応**: PLAN.md の作業手順の、`【機械` で始まる印のある行は、印の中に、その行を守らせている要件の ID を1つ以上書く（`【機械: GATE-13】`。注記は ID の後に全角の括弧で書く。例: `【機械: GATE-13（同じ入力で Checker を2回実行しないことだけは手順）】`）。
-  - 静的なテスト（GATE-21 と同じく `tests/` の下）で、PLAN.md の印のある行がすべて ID を持ち、各 ID が SPEC.md にあることを確かめる。ID は、3 章の不変条件（`- **INV-<番号>`）か、4 章の実装済みの要件（`- [x] **<ID>`）でなければならない（まだない要件や、書き誤りを見つける）。
-  - 印の自己申告をなくし、【機械】と書いた行の守り手がリポジトリにあることを、テストで確かめる（v0.11-draft の 2.3、IDEA-050）。【手順】から【機械】に移すときは、その要件を先に 4 章に置く。
-- [ ] **GATE-26 REJECT の再現のコマンドの記録（記録だけ）**: `record-review` は、判定が `REJECT` の Checker の出力に、`REPRODUCE: <コマンド>` で始まる行があれば、そのコマンド（先頭から3つまで）を、Red-First の確認の「今のコードでの成功の確認」（GATE-18・GATE-22）と同じ一時クローン（チェックポイントに、今の作業ツリーの変更を加えたもの）の中で、同じ環境で、1つずつ実行して、結果を査読の記録に残す（v0.11-draft の 2.4、IDEA-049）。
-  - 結果: 終了コードが 0 以外なら `PROVEN`（欠陥を示した）、0 なら `UNPROVEN`、120 秒で打ち切ったら `TIMEOUT`、実行の前後で元のリポジトリが変わったら `REPO_MODIFIED`、一時クローンを作れなかったら `UNAVAILABLE`。
-  - 査読の記録と、その履歴（GATE-12）に `reproduction`（各要素は `command`・`result`・`exit_code`・出力の末尾の 4000 文字）を残す。イベント `checker_review` に、結果の一覧（`reproduction_results`）を加える。`record-review` は、コマンドごとに `REPRODUCTION: <結果> <コマンド>` の1行を表示する。
-  - 判定と終了コードは変えない（REJECT は REJECT のまま。まずは記録だけ）。判定が `APPROVE` か、判定が1つに決まらない出力では、`REPRODUCE:` の行を実行せず、記録もしない。`REPRODUCE:` の行がない REJECT の記録の形は変えない。
-  - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、REJECT のときは、欠陥がある間は失敗するコマンド（失敗するテストの実行など）を `REPRODUCE: <コマンド>` の行で3つまで書くこと、そのコマンドはネットワークを使わず、リポジトリの外のファイルを変えないことを書く。
-- [ ] **DX-21 スキル集と組み合わせるときの指針（IDEA-048）**: `docs/skill_collections.md` を置き、README.md・README.en.md から1つの節で案内する。書くこと:
-  - スキル集は、入口ごと使わず、個々のスキルを選んで、役（Maker・Checker）ごとに渡す（`teams.json` のチームの `skills`、`maker.skills`・`checker.skills`。TEAM-29・TEAM-36）。リポジトリの中に置いたスキルには `path` を書き、中身の SHA-256 を Evidence に残す。
-  - 入口、働き方の規則、コミットや PR を扱うプレイブックは渡さない。Auto Developer の規則（検証と査読を通ってからコミットする、止まって人間に聞く、壊れた検証を自分で直さない、など）とぶつかるため。ぶつかる例を、特定のスキル集の名前を出さずに書く。
-  - Auto Developer は、特定のスキル集の互換の一覧を持たない（v0.11-draft の 3 章）。
-  - 文書に書いた `auto-dev` のコマンドは、`scripts/check_doc_commands.py`（DX-14）を通ること。
+- [ ] **AUDIT-11 監査の範囲の外で変わったファイルの名前を渡す**: 独立監査（AUDIT-1）の依頼に、起点から対象までに変わったファイルのうち、監査の範囲（AUDIT-6 の pathspec）の外にあるもののパスの一覧を、`--- OUT-OF-SCOPE CHANGES ---` の見出しの下に、`--- GIT DIFF ---` の前に置いて渡す。中身（差分）は渡さない。「これらのファイルは変わっているが、監査の入力に含めていない。変更が『ない』と報告しない」ことを、見出しの下の1行で示す。
+  - 範囲の外の変更がなければ、この見出しを置かない（依頼の形は変えない）。
+  - 監査の入力を分けたとき（AUDIT-7）は、どの組の依頼にも同じ一覧を置く。
+  - 監査の記録（`audit_stage.json`）に、範囲の外で変わったファイルの数（`out_of_scope_files_count`）を残す。
+  - 監査が「範囲の外のファイルの変更がない」と誤って報告した例（AUD-1017・AUD-1019）を防ぐ。
+- [ ] **REL-7 版の表記 0.11.0**: `pyproject.toml`、`plugin.json`、`auto_developer.__version__`、CLI の表示（`cli.py` の `VERSION`）を 0.11.0 にそろえる。`tests/test_version_consistency.py` の期待を 0.11.0 にし、`CHANGELOG.md` の `## [0.11.0]` の節と `docs/releases/v0.11.0.md`（どちらも人間が準備のコミットで書く）があることを確かめる。
 
 ## 6. スコープ外
 
