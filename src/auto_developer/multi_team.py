@@ -1350,7 +1350,7 @@ def _preserve_team_history(
     team_id: str,
     wt_path: Path,
 ) -> list[dict[str, str]]:
-    """TEAM-38: worktree 内のイベント記録と査読履歴を本体の integration_jobs/<job_id>/history/<team_id>/ へ写す。"""
+    """TEAM-38 / TEAM-43: worktree 内のイベント記録・査読履歴・検証ログを本体の integration_jobs/<job_id>/history/<team_id>/ へ写す。"""
     if not wt_path.is_dir():
         return []
 
@@ -1359,12 +1359,15 @@ def _preserve_team_history(
     if events_src.is_file():
         sources.append((".dev/metrics/events.jsonl", events_src))
 
-    reviews_root = wt_path / ".dev" / "evidence" / "reviews"
-    if reviews_root.is_dir():
-        for candidate in sorted(reviews_root.rglob("*")):
-            if candidate.is_file():
-                rel_posix = candidate.relative_to(wt_path).as_posix()
-                sources.append((rel_posix, candidate))
+    for sub_dir in (
+        wt_path / ".dev" / "evidence" / "reviews",
+        wt_path / ".dev" / "evidence" / "verify_logs",
+    ):
+        if sub_dir.is_dir():
+            for candidate in sorted(sub_dir.rglob("*")):
+                if candidate.is_file():
+                    rel_posix = candidate.relative_to(wt_path).as_posix()
+                    sources.append((rel_posix, candidate))
 
     sources.sort(key=lambda item: item[0])
     dest_root = resolved_repo / ".dev" / "integration_jobs" / job_id / "history" / team_id
