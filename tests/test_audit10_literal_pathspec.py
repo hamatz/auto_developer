@@ -147,7 +147,7 @@ class TestAudit10LiteralPathspec(unittest.TestCase):
 
         prompts = [p.read_text(encoding="utf-8") for p in sorted(prompts_dir.glob("prompt_*.txt"))]
         self.assertEqual(len(prompts), 2)
-        self.assertTrue(all("other.txt" not in p for p in prompts))
+        self.assertTrue(all("diff --git a/src/other.txt" not in p for p in prompts))
 
 
 if __name__ == "__main__":

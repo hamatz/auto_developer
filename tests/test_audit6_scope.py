@@ -112,8 +112,8 @@ class TestAudit6Scope(unittest.TestCase):
         self.assertEqual(findings, [])
         prompt_text = captured_prompt.read_text(encoding="utf-8")
         self.assertIn("src/app.py", prompt_text)
-        self.assertNotIn("test_app.py", prompt_text)
-        self.assertNotIn("README.md", prompt_text)
+        self.assertNotIn("diff --git a/tests/test_app.py", prompt_text)
+        self.assertNotIn("diff --git a/README.md", prompt_text)
 
         expected_diff = subprocess.run(
             ["git", "diff", self.baseline_sha, target_sha, "--", *DEFAULT_AUDIT_PATHSPECS],
@@ -159,7 +159,7 @@ class TestAudit6Scope(unittest.TestCase):
         self.assertEqual(findings, [])
         prompt_text = captured_prompt.read_text(encoding="utf-8")
         self.assertIn("tests/test_app.py", prompt_text)
-        self.assertNotIn("src/app.py", prompt_text)
+        self.assertNotIn("diff --git a/src/app.py", prompt_text)
         meta = runner.last_run_metadata or {}
         self.assertEqual(meta.get("audit_paths"), ["tests/"])
         self.assertEqual(meta.get("diff_files_count"), 1)

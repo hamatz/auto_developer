@@ -557,12 +557,17 @@ class IndependentAuditRunner:
         total_chunks: int | None = None,
         other_chunk_files: list[str] | None = None,
         exceeds_max_diff_bytes: bool = False,
+        out_of_scope_files: list[str] | None = None,
     ) -> str:
-        prompt = (
-            self.DEFAULT_PROMPT_TEMPLATE
-            .replace("{spec_content}", spec_content)
-            .replace("{git_diff}", git_diff)
-        )
+        template = self.DEFAULT_PROMPT_TEMPLATE
+        if out_of_scope_files:
+            files_block = "\n".join(f"- {p}" for p in out_of_scope_files)
+            oos_header = (
+                "--- OUT-OF-SCOPE CHANGES ---\n"
+                "These files changed between baseline and target, but are excluded from the audit input (diffs omitted). Do NOT report that these changes are missing.\n"
+                f"{files_block}\n\n"
+            )
+            template = template.replace("--- GIT DIFF ---", f"{oos_header}--- GIT DIFF ---", 1)
         if chunk_index is not None and total_chunks is not None:
             others = other_chunk_files or []
             others_block = "\n".join(f"- {p}" for p in others) if others else "- (none)"
@@ -576,8 +581,12 @@ class IndependentAuditRunner:
                 f"This is chunk {chunk_index} of {total_chunks}.{exceed_note}\n"
                 f"Files in other chunks (paths only):\n{others_block}\n\n"
             )
-            prompt = prompt.replace("--- GIT DIFF ---", f"{chunk_header}--- GIT DIFF ---", 1)
-        return prompt
+            template = template.replace("--- GIT DIFF ---", f"{chunk_header}--- GIT DIFF ---", 1)
+        return (
+            template
+            .replace("{spec_content}", spec_content)
+            .replace("{git_diff}", git_diff)
+        )
 
     def parse_response(self, output: str) -> list[AuditFinding]:
         import json
@@ -903,8 +912,17 @@ class IndependentAuditRunner:
 
         return self.audit_runner.parse_findings(data)
 
-    def audit(self, spec_content: str, git_diff: str) -> list[AuditFinding]:
-        prompt = self.build_audit_prompt(spec_content, git_diff)
+    def audit(
+        self,
+        spec_content: str,
+        git_diff: str,
+        out_of_scope_files: list[str] | None = None,
+    ) -> list[AuditFinding]:
+        prompt = self.build_audit_prompt(
+            spec_content,
+            git_diff,
+            out_of_scope_files=out_of_scope_files,
+        )
         findings, run_meta = self._run_audit_prompt(prompt)
         self.last_run_metadata = run_meta
         return findings
@@ -1176,7 +1194,19 @@ class IndependentAuditRunner:
         diff_files_count = len(diff_files)
         diff_bytes = len(git_diff.encode("utf-8"))
 
-        # 失敗時にも範囲と差分の規模を残せるよう先に基本情報を記録する (AUDIT-9)
+        all_name_res = subprocess.run(
+            ["git", "diff", "--no-renames", "-z", "--name-only", target_baseline, target_sha],
+            cwd=repo_dir,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        all_diff_files = [p for p in all_name_res.stdout.split("\0") if p]
+        in_scope_set = set(diff_files)
+        out_of_scope_files = sorted(p for p in all_diff_files if p not in in_scope_set)
+        out_of_scope_files_count = len(out_of_scope_files)
+
+        # 失敗時にも範囲と差分の規模を残せるよう先に基本情報を記録する (AUDIT-9, AUDIT-11)
         self.last_run_metadata = {
             "mode": "LIVE",
             "provider": None,
@@ -1189,6 +1219,7 @@ class IndependentAuditRunner:
             "target_tree_sha": target_tree_sha,
             "audit_paths": effective_pathspecs,
             "diff_files_count": diff_files_count,
+            "out_of_scope_files_count": out_of_scope_files_count,
             "diff_bytes": diff_bytes,
             "empty_diff": (not git_diff.strip() and diff_files_count == 0),
             "chunks": [],
@@ -1249,6 +1280,7 @@ class IndependentAuditRunner:
                 "audit_paths": effective_pathspecs,
                 "audit_max_diff_bytes": effective_max_bytes,
                 "diff_files_count": 0,
+                "out_of_scope_files_count": out_of_scope_files_count,
                 "diff_bytes": 0,
                 "empty_diff": True,
                 "chunks": [],
@@ -1260,7 +1292,11 @@ class IndependentAuditRunner:
 
         if diff_bytes <= effective_max_bytes:
             try:
-                findings = self.audit(spec_content=spec_content, git_diff=git_diff)
+                findings = self.audit(
+                    spec_content=spec_content,
+                    git_diff=git_diff,
+                    out_of_scope_files=out_of_scope_files,
+                )
             except (subprocess.SubprocessError, OSError, ValueError, RuntimeError) as err:
                 failed_chunk_rec = {
                     "chunk_index": 1,
@@ -1287,6 +1323,7 @@ class IndependentAuditRunner:
                     "audit_paths": effective_pathspecs,
                     "audit_max_diff_bytes": effective_max_bytes,
                     "diff_files_count": diff_files_count,
+                    "out_of_scope_files_count": out_of_scope_files_count,
                     "diff_bytes": diff_bytes,
                     "empty_diff": False,
                     "chunks": [failed_chunk_rec],
@@ -1323,6 +1360,7 @@ class IndependentAuditRunner:
                     "audit_paths": effective_pathspecs,
                     "audit_max_diff_bytes": effective_max_bytes,
                     "diff_files_count": diff_files_count,
+                    "out_of_scope_files_count": out_of_scope_files_count,
                     "diff_bytes": diff_bytes,
                     "empty_diff": False,
                     "chunks": [chunk_rec],
@@ -1377,6 +1415,7 @@ class IndependentAuditRunner:
                 "audit_paths": effective_pathspecs,
                 "audit_max_diff_bytes": effective_max_bytes,
                 "diff_files_count": diff_files_count,
+                "out_of_scope_files_count": out_of_scope_files_count,
                 "diff_bytes": diff_bytes,
                 "empty_diff": False,
                 "chunks": mismatch_chunks,
@@ -1407,6 +1446,7 @@ class IndependentAuditRunner:
                 total_chunks=total_chunks,
                 other_chunk_files=other_files,
                 exceeds_max_diff_bytes=chunk["exceeds_max_diff_bytes"],
+                out_of_scope_files=out_of_scope_files,
             )
             try:
                 chunk_findings, chunk_meta = self._run_audit_prompt(prompt)
@@ -1444,6 +1484,7 @@ class IndependentAuditRunner:
                     "audit_paths": effective_pathspecs,
                     "audit_max_diff_bytes": effective_max_bytes,
                     "diff_files_count": diff_files_count,
+                    "out_of_scope_files_count": out_of_scope_files_count,
                     "diff_bytes": diff_bytes,
                     "empty_diff": False,
                     "chunks": chunk_records,
@@ -1488,6 +1529,7 @@ class IndependentAuditRunner:
             "audit_paths": effective_pathspecs,
             "audit_max_diff_bytes": effective_max_bytes,
             "diff_files_count": diff_files_count,
+            "out_of_scope_files_count": out_of_scope_files_count,
             "diff_bytes": diff_bytes,
             "empty_diff": False,
             "findings_count": len(all_findings),

@@ -1325,6 +1325,7 @@ class NightlyOrchestrator:
             audit_metadata = getattr(auditor, "last_run_metadata", {}) or {}
             rec_audit_paths = audit_metadata.get("audit_paths", effective_audit_paths or [])
             rec_diff_files_count = int(audit_metadata.get("diff_files_count", 0) or 0)
+            rec_out_of_scope_files_count = int(audit_metadata.get("out_of_scope_files_count", 0) or 0)
             rec_diff_bytes = int(audit_metadata.get("diff_bytes", 0) or 0)
             rec_empty_diff = bool(audit_metadata.get("empty_diff", False))
             rec_chunks = audit_metadata.get("chunks")
@@ -1344,6 +1345,7 @@ class NightlyOrchestrator:
                     "audit_paths": rec_audit_paths,
                     "audit_max_diff_bytes": audit_metadata.get("audit_max_diff_bytes", effective_max_bytes),
                     "diff_files_count": rec_diff_files_count,
+                    "out_of_scope_files_count": rec_out_of_scope_files_count,
                     "diff_bytes": rec_diff_bytes,
                     "empty_diff": rec_empty_diff,
                     "audit_metadata": audit_metadata,
@@ -1379,6 +1381,7 @@ class NightlyOrchestrator:
                 "audit_paths": rec_audit_paths,
                 "audit_max_diff_bytes": audit_metadata.get("audit_max_diff_bytes", effective_max_bytes),
                 "diff_files_count": rec_diff_files_count,
+                "out_of_scope_files_count": rec_out_of_scope_files_count,
                 "diff_bytes": rec_diff_bytes,
                 "empty_diff": rec_empty_diff,
                 "audit_metadata": audit_metadata,
@@ -1413,6 +1416,7 @@ class NightlyOrchestrator:
             fail_audit_paths = meta_dict.get("audit_paths", effective_audit_paths or [])
             fail_max_bytes = meta_dict.get("audit_max_diff_bytes", effective_max_bytes)
             fail_diff_files_count = meta_dict.get("diff_files_count")
+            fail_out_of_scope_files_count = meta_dict.get("out_of_scope_files_count")
             fail_diff_bytes = meta_dict.get("diff_bytes")
             fail_empty_diff = bool(meta_dict.get("empty_diff", False))
             fail_total_chunks = meta_dict.get("total_chunks")
@@ -1440,6 +1444,8 @@ class NightlyOrchestrator:
                 }
                 if fail_diff_files_count is not None:
                     err_payload["diff_files_count"] = int(fail_diff_files_count)
+                if fail_out_of_scope_files_count is not None:
+                    err_payload["out_of_scope_files_count"] = int(fail_out_of_scope_files_count)
                 if fail_diff_bytes is not None:
                     err_payload["diff_bytes"] = int(fail_diff_bytes)
                 if fail_total_chunks is not None:
