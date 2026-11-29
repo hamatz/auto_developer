@@ -62,6 +62,7 @@
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
 - ステップ 1（STAT-13）: `tests/test_dx10_demo_teams.py` の、続くイベントの間を秒の浮動小数点の差で比べている箇所（`float(dash_events[idx]["t"]) - float(dash_events[idx - 1]["t"])` と、`duration` との比べ方）は、`t_ms` で比べるように直してよい（最低 1 秒、の趣旨は変えない）。スナップショットのイベント・区間の項目の集合を完全な一致で確かめている既存テストは、`t_ms` などの新しい項目を期待に加えてよい。
 - ステップ 2（STAT-14）: 区間の縮め方を変えるので、`tests/test_stat2_dashboard.py` の `test_gap_boundary_600_vs_601_labels_and_missing_ts` と、`tests/test_stat10_dashboard_details.py` の `test_gap_markers_include_hover_title_and_overlap_guard` の、`gaps`・`duration` の期待は、新しい縮め方に合わせて直してよい。10 分の境目（600 秒は縮めない、601 秒は縮める）、ラベルの書き方（`+10m gap`・`+1h05m gap`）、帯のツールチップと重なりの防止を確かめる趣旨は保ち、Maker・検証・Checker のどの区間にも当たらない間で確かめる形にする。
+  - 同じ理由で、`tests/test_stat2_dashboard.py` の `test_js_replay_backlog_retries_attention_grouping_and_gantt_gap_labels`（ガントチャートに縮めた帯が3本、重ならないラベルが2つ（`+15m gap`・`+20m gap`）だけ出ることを、帯の色 `var(--review-bg)` の数で確かめている）も直してよい。帯の色の期待を新しい灰色の色に変え、3つの間を、Maker・検証・Checker のどの区間にも当たらない間に置き直す。「帯が3本、隣の帯と重なるラベルは出さず、ラベルは2つ」を確かめる趣旨は保つ。（2026-11-29 に追加。準備のときに書き漏らし、ステップ 2 の1回目で止まった。隔離された実装で全テストを実行し、期待の変わる既存テストはこの3つだけであることを確かめた。）
 - ステップ 3（TEAM-42）・ステップ 5（DX-18）: 既存テストは変更しない。
 - ステップ 4（TEAM-43）: TEAM-38 のテストで、`history_files` や `history/` の下のファイルの集合を完全な一致で確かめているものは、検証のログを期待に加えてよい。
 - 持ち物の宣言のない `teams.json` や、`teams.json` のないリポジトリで、既存テストの結果が変わった場合は、変更せずに止まって報告する。
@@ -75,7 +76,7 @@
 - [ ] 5. `scripts/run_tests_parallel.py` を加え、`discover` と同じテストのモジュールを、モジュールごとに別のプロセスで並列に実行し、モジュールごとと合計の結果を示し、すべて通ったときだけ終了コード 0 にする（Red: `scripts/run_tests_parallel.py` がない）（DX-18）
 
 ## 止まっていること・判断待ち
-- なし。
+- ステップ 2（STAT-14）は、1回目の実装で、「既存テスト変更の理由」に書いていない `tests/test_stat2_dashboard.py` の `test_js_replay_backlog_retries_attention_grouping_and_gantt_gap_labels` が失敗し、Maker は作業手順どおり既存テストを変えずに止まって隔離した（隔離ブランチ `quarantine/2-1795916661`、新しいテストはスナップショット `.dev/quarantines/snapshot_task_2_1795916661.tar.gz` の `tests/test_stat14_gantt_duration.py`）。準備のときの書き漏らし。人間が「既存テスト変更の理由」にこのテストを足した（2026-11-29）。ステップ 2 からやり直す。
 
 ## 人間が行うこと（Maker は実行しない）
 - [ ] Phase 86 の準備コミット: SPEC.md（Phase 85 の要件を 4 章へ移す。5.1 に Phase 86 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase86.md。
@@ -89,6 +90,7 @@
   - macOS で `python3 scripts/run_tests_parallel.py` と、今の `python3 -m unittest discover -s tests -p "test_*.py"` の所要時間と結果を比べる。通るなら、`scripts/verify_local.sh` のテストの実行を切り替え（保護ファイル。人間の変更）、CI の所要時間と結果も確かめる。
 
 ## 記録
+- 2026-11-29: ステップ 2（STAT-14）の隔離と、「既存テスト変更の理由」の追加。ステップ 1（STAT-13）は完了（8046ddb）。ステップ 2 の1回目で、書いていない既存テスト `test_js_replay_backlog_retries_attention_grouping_and_gantt_gap_labels`（縮めた帯の数を `var(--review-bg)` で数える）が失敗し、Maker は止まって隔離した。リポジトリの複製に、隔離された実装（`dashboard.py`・`status.py`）とスナップショットの新しいテストを置いて全テストを実行すると、失敗した既存テストは、PLAN に書いた2つとこの1つの、計3つだけだった（新しいテストと `test_dx10_demo_teams` は通った）。準備のときは、縮め方を期待値にするテストを grep で探し、帯の色で数えるテストを見落とした。次からは、要件が既存の表示や出力の形を変えるときは、試しの実装で全テストを実行して、期待の変わるテストを洗い出す。
 - 2026-11-29: Phase 86 の準備。Phase 85 の後の独立監査は `SUCCESS` で、指摘は AUD-1014（空のディレクトリのスキルの写し）の1件（実際の重さは P3 程度。git は空のディレクトリを記録しないので、チームの worktree ではふつう起きない）。人間が、ダッシュボードの時間の表示（IDEA-061。ガントチャートで、毎回約 15 分の検証が3秒の帯に縮められ、約1分の Checker の区間が支配的に見える）と浮動小数点の誤差（IDEA-059）、AUD-1014、IDEA-060 に、テストの並列実行（IDEA-058 の最初の一歩）を加えることに決めた。Linux の4コアの複製での試し: 全テストをモジュールごとに別のプロセスで実行すると、順に約 207 秒、4並列で 83 秒、8並列で 97 秒（155 モジュールすべて通った）。範囲は docs/contracts/phase86.md。
 - 2026-11-29: ad-team-trial のシナリオ 5（片付けた後の記録と、Checker に渡す情報、job-20261129-091611-ed328c）。両チームとも1回で完了し（約2分）、TEAM-38〜41 が実際のエージェントの流れで働いた。片付けの前の `teams status --json` の `verification` は、core が `repo`・`warn`、cli が `team`・`enforce`。core の `team_profile` の `owns` に `plans/core.md` が入り、計画ファイルを理由にした REJECT はなかった。cli の `review-input` の出力に `team_skills/skills/cli-checker/SKILL.md` があり、Checker の出力はスキルの観点の順だった。統合の時点で、両チームのイベントの記録と査読の記録・履歴が `history/` に写り、`job.json` の SHA-256 と各9件すべて一致した。チームの検証のログは写らない（IDEA-060）。
 - 2026-11-29: Phase 85 の完了後の確認。6 ステップすべて完了し、査読はすべて1回目で APPROVE、隔離は0回。検証の失敗は2回で、DX-17 のログから原因が分かった: ステップ 1 の1回目は、`VERIFY_LOG:` が標準エラーの1行目に出て `test_dx13_verify_timeout` に当たった（Maker が出す順を直した。準備で、行の位置を確かめるテストを見落とした）。ステップ 1・5 の1回目の `test_dx10_demo_teams` の失敗は、再生の時刻の浮動小数点の誤差で、同じコードの2回目で通った（IDEA-059）。検証の所要時間は 8 回とも約 15 分で、制限時間の中だった。Linux で全テスト（155 モジュール・1317 件）がすべて通り、Bundle は VERIFIED。CI も通った。
