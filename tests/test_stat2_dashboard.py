@@ -307,24 +307,24 @@ console.log(JSON.stringify({ lefts, attHtml: elements.get('attention').innerHTML
             "attention": [],
             "backlog": {"plan": [{"task_id": "1", "title": "T1", "status": "completed"}]},
         }
-        # Exactly 600s -> NOT compressed
+        # Exactly 600s outside Maker/Verify/Checker -> NOT compressed
         snap_600 = {
             **base_snap,
             "timeline": [
-                {"ts": 1000.0, "event": "task_start", "task_id": "1"},
-                {"ts": 1600.0, "event": "verify_step", "task_id": "1", "result": "PASSED"},
+                {"ts": 1000.0, "event": "commit_step", "task_id": "1", "commit": "1111111"},
+                {"ts": 1600.0, "event": "task_start", "task_id": "2"},
             ],
         }
         p600 = _extract_embedded_snapshot(render_dashboard_html(snap_600))
         self.assertEqual(p600["gaps"], [])
         self.assertEqual(p600["duration"], 600.0)
 
-        # 601s -> compressed to 3s with "+10m gap"
+        # 601s outside Maker/Verify/Checker -> compressed to 3s with "+10m gap"
         snap_601 = {
             **base_snap,
             "timeline": [
-                {"ts": 1000.0, "event": "task_start", "task_id": "1"},
-                {"ts": 1601.0, "event": "verify_step", "task_id": "1", "result": "PASSED"},
+                {"ts": 1000.0, "event": "commit_step", "task_id": "1", "commit": "1111111"},
+                {"ts": 1601.0, "event": "task_start", "task_id": "2"},
             ],
         }
         p601 = _extract_embedded_snapshot(render_dashboard_html(snap_601))
@@ -340,8 +340,8 @@ console.log(JSON.stringify({ lefts, attHtml: elements.get('attention').innerHTML
             "timeline": [
                 {"ts": None, "timestamp": "2026-11-24T00:00:00+00:00", "event": "task_start", "task_id": "1"},
                 {"ts": None, "timestamp": None, "event": "verify_step", "task_id": "1", "result": "FAILED"},
-                {"ts": None, "timestamp": "2026-11-24T00:01:00+00:00", "event": "verify_step", "task_id": "1", "result": "PASSED"},
-                {"ts": None, "timestamp": "2026-11-24T01:06:00+00:00", "event": "commit_step", "task_id": "1", "commit": "1111111"},
+                {"ts": None, "timestamp": "2026-11-24T00:01:00+00:00", "event": "commit_step", "task_id": "1", "commit": "1111111"},
+                {"ts": None, "timestamp": "2026-11-24T01:06:00+00:00", "event": "task_start", "task_id": "2"},
             ],
         }
         pmix = _extract_embedded_snapshot(render_dashboard_html(snap_mixed_ts))
@@ -492,8 +492,9 @@ console.log(JSON.stringify({ lefts, attHtml: elements.get('attention').innerHTML
                 {"ts": 2650.0, "event": "verify_step", "task_id": "2", "result": "FAILED", "exit_code": 1},
                 {"ts": 2655.0, "event": "rollback_step", "task_id": "2", "reason": "failed"},
                 # Far gap #3 (+20m) after 300s of normal work -> third gap label should render
-                {"ts": 2955.0, "event": "task_start", "task_id": "3", "attempt": 1},
-                {"ts": 4155.0, "event": "commit_step", "task_id": "3", "commit": "3333333", "additions": 1, "deletions": 0},
+                {"ts": 2660.0, "event": "task_start", "task_id": "3", "attempt": 1},
+                {"ts": 2960.0, "event": "commit_step", "task_id": "3", "commit": "3333333", "additions": 1, "deletions": 0},
+                {"ts": 4160.0, "event": "integration_start"},
             ],
         }
         html_text = render_dashboard_html(snapshot)
@@ -540,9 +541,9 @@ console.log(JSON.stringify({ at0, atEnd, afterClickClock }));
         self.assertIn('data-kind="QUARANTINE_BRANCH"', att_html)
         self.assertEqual(att_html.count("Quarantine branch present"), 1)
 
-        # Gantt has 3 gap rects, but only 2 non-overlapping gap labels (+15m gap and +20m gap)
+        # Gantt has 3 gray gap rects, but only 2 non-overlapping gap labels (+15m gap and +20m gap)
         gantt_svg = str(at_end["gantt"])
-        self.assertEqual(gantt_svg.count('fill="var(--review-bg)"'), 3)
+        self.assertEqual(gantt_svg.count('fill="var(--gap-bg)"'), 3)
         gap_labels = re.findall(r'<text class="g-gap"[^>]*>([^<]+)</text>', gantt_svg)
         self.assertEqual(gap_labels, ["+15m gap", "+20m gap"])
 
