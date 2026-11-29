@@ -10,6 +10,13 @@ from pathlib import Path
 from typing import Any, Literal, TypeGuard
 
 from auto_developer.boundary import _match_path
+from auto_developer.manifest import (
+    ManifestValidationError,
+    _parse_team_model,
+    _parse_team_skills,
+    _validate_repo_rel_file_path,
+    _validate_team_model_pair,
+)
 
 IR_SCHEMA_VERSION = "auto-dev-ir/1"
 CHECK_OUTPUT_SCHEMA_VERSION = "auto-dev-compile-check/1"
@@ -319,6 +326,68 @@ def _validate_steps(steps_list: Any, req_ids: set[str], errors: list[CompileIssu
             _validate_str_list(item.get("files"), f"{loc}.files", errors, non_empty_items=True)
 
 
+def _validate_team_profile(
+    item: dict[str, Any],
+    loc: str,
+    tid: str,
+    errors: list[CompileIssue],
+) -> None:
+    """Validate optional team profile fields (`skills`, `maker`, `checker`, `review_docs`, `verify_script`, `rationale`)."""
+    if "rationale" in item and not _is_non_empty_str(item.get("rationale")):
+        _add_error(errors, f"{loc}.rationale", "must be a non-empty string")
+
+    if "skills" in item and item["skills"] is not None:
+        try:
+            _parse_team_skills(item["skills"], tid)
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.skills", str(err))
+
+    parsed_maker: dict[str, Any] | None = None
+    maker_ok = True
+    if "maker" in item and item["maker"] is not None:
+        try:
+            parsed_maker = _parse_team_model(item["maker"], tid, "maker")
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.maker", str(err))
+            maker_ok = False
+
+    parsed_checker: dict[str, Any] | None = None
+    checker_ok = True
+    if "checker" in item and item["checker"] is not None:
+        try:
+            parsed_checker = _parse_team_model(item["checker"], tid, "checker")
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.checker", str(err))
+            checker_ok = False
+
+    if maker_ok and checker_ok:
+        try:
+            _validate_team_model_pair(parsed_maker, parsed_checker, tid)
+        except ManifestValidationError as err:
+            _add_error(errors, loc, str(err))
+
+    if "review_docs" in item and item["review_docs"] is not None:
+        review_docs_raw = item["review_docs"]
+        if not isinstance(review_docs_raw, list):
+            _add_error(
+                errors,
+                f"{loc}.review_docs",
+                f"Team '{tid}' field 'review_docs' must be a list",
+            )
+        else:
+            for r_idx, doc_item in enumerate(review_docs_raw):
+                try:
+                    _validate_repo_rel_file_path(doc_item, tid, f"review_docs[{r_idx}]")
+                except ManifestValidationError as err:
+                    _add_error(errors, f"{loc}.review_docs[{r_idx}]", str(err))
+
+    if "verify_script" in item and item["verify_script"] is not None:
+        try:
+            _validate_repo_rel_file_path(item["verify_script"], tid, "verify_script")
+        except ManifestValidationError as err:
+            _add_error(errors, f"{loc}.verify_script", str(err))
+
+
 def _validate_teams(teams_list: Any, errors: list[CompileIssue]) -> None:
     if not isinstance(teams_list, list):
         _add_error(errors, "teams", "must be a list")
@@ -343,6 +412,9 @@ def _validate_teams(teams_list: Any, errors: list[CompileIssue]) -> None:
             _add_error(errors, f"{loc}.owns", "is required and must be a list of strings")
         else:
             _validate_str_list(item.get("owns"), f"{loc}.owns", errors, non_empty_items=True)
+
+        tid = team_id.strip() if isinstance(team_id, str) and team_id.strip() else loc
+        _validate_team_profile(item, loc, tid, errors)
 
 
 def _validate_verification(ver: Any, errors: list[CompileIssue]) -> None:
