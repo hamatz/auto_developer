@@ -55,6 +55,7 @@ from auto_developer.runner import (
     MockRunnerAdapter,
     RunnerAdapter,
     parse_checker_decision,
+    parse_reproduce_commands,
 )
 from auto_developer.verifier import (
     RED_FIRST_FILE_TIMEOUT_SEC,
@@ -64,6 +65,7 @@ from auto_developer.verifier import (
     resolve_red_first_mode,
     resolve_verify_timeout,
     verify_red_first_tests,
+    verify_reproduce_commands,
 )
 
 VERSION = "0.10.0"
@@ -2943,6 +2945,12 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 4
 
+        reproduction: list[dict[str, Any]] = []
+        if dec == "REJECT":
+            reproduce_cmds = parse_reproduce_commands(output_text)
+            if reproduce_cmds:
+                reproduction = verify_reproduce_commands(work_dir, reproduce_cmds)
+
         evidence_store.record_review(
             task_id=args.task_id,
             evidence=target_evidence,
@@ -2959,25 +2967,31 @@ def main(argv: list[str] | None = None) -> int:
             reason=args.reason or "",
             team_profile=review_team_profile,
             maker_delegates=maker_delegates or None,
+            reproduction=reproduction or None,
         )
+
+        for entry in reproduction:
+            print(f"REPRODUCTION: {entry['result']} {entry['command']}")
 
         metrics = MetricsLog(
             repo_dir=work_dir,
             plan_path=effective_plan_path,
             team_id=team_ctx.team_id if team_ctx else None,
         )
-        metrics.record_event(
-            "checker_review",
-            task_id=args.task_id,
-            decision=dec,
-            checker_model=args.checker_model,
-            checker_family=checker_fam,
-            checker_family_source=checker_fam_source,
-            maker_model=args.maker_model,
-            maker_family=maker_fam,
-            maker_family_source=maker_fam_source,
-            reason=args.reason or "",
-        )
+        event_kwargs: dict[str, Any] = {
+            "task_id": args.task_id,
+            "decision": dec,
+            "checker_model": args.checker_model,
+            "checker_family": checker_fam,
+            "checker_family_source": checker_fam_source,
+            "maker_model": args.maker_model,
+            "maker_family": maker_fam,
+            "maker_family_source": maker_fam_source,
+            "reason": args.reason or "",
+        }
+        if reproduction:
+            event_kwargs["reproduction_results"] = [entry["result"] for entry in reproduction]
+        metrics.record_event("checker_review", **event_kwargs)
         return 0
 
     elif args.subcommand == "metrics":

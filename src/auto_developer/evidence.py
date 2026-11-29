@@ -322,6 +322,7 @@ class EvidenceStore:
         reason: str = "",
         team_profile: dict[str, Any] | None = None,
         maker_delegates: list[dict[str, str]] | None = None,
+        reproduction: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """GATE-5: 査読の3ファイルの写しを Evidence 保存先へ置き、照合用メタデータを記録する。
 
@@ -366,6 +367,8 @@ class EvidenceStore:
             base_record["team_profile"] = team_profile
         if maker_delegates:
             base_record["maker_delegates"] = maker_delegates
+        if reproduction:
+            base_record["reproduction"] = reproduction
 
         # GATE-12: 記録のたびに 3 ファイルの写しと記録を history/<連番>/ に残し、上書きしない
         history_base = copies_dir / "history"

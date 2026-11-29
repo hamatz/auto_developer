@@ -69,7 +69,7 @@
 ## ステップ
 - [x] 1. `compile --emit` の、持ち物が指すパスの有無の判定で、スキルの `path` はディレクトリでもあるとし、`review_docs`・`verify_script` は通常のファイルだけをあるとする（Red: 作業ディレクトリにあるスキルのディレクトリが、契約書の「人間が判断すること」に、ないものとして出る）（CMP-20）
 - [x] 2. PLAN.md の作業手順の【機械】の行に、守らせている要件の ID を書き、その ID が SPEC.md の不変条件か実装済みの要件にあることを確かめる静的なテストを加える（Red: PLAN.md の【機械】の行に ID がない）（GATE-25）
-- [ ] 3. `record-review` が、REJECT の Checker の出力の `REPRODUCE:` の行のコマンドを一時クローンで実行して、結果を査読の記録とイベントに残す。スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` に、REJECT のときの `REPRODUCE:` の書き方を加える（Red: `REPRODUCE:` の行のある REJECT の査読の記録に `reproduction` がない）（GATE-26）
+- [x] 3. `record-review` が、REJECT の Checker の出力の `REPRODUCE:` の行のコマンドを一時クローンで実行して、結果を査読の記録とイベントに残す。スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` に、REJECT のときの `REPRODUCE:` の書き方を加える（Red: `REPRODUCE:` の行のある REJECT の査読の記録に `reproduction` がない）（GATE-26）
 - [ ] 4. `docs/skill_collections.md` を置き、README.md・README.en.md から案内する（Red: `docs/skill_collections.md` がない）（DX-21）
 
 ## 止まっていること・判断待ち

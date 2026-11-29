@@ -139,6 +139,7 @@ You may directly fix only by deleting unnecessary code and by renaming or tidyin
 If you fix something, rerun the checks, confirm they pass, then commit.
 List everything else as findings.
 If you think the specification itself is ambiguous or contradictory, report it as a problem with SPEC.md, not with the code.
+When returning REJECT, if there are commands that fail while the defect exists (such as running a failing test), include up to 3 `REPRODUCE: <command>` lines using commands that do not access the network and do not modify files outside the repository.
 ```
 
 **What the human does** — Confirm that CI passes, read the diffs of tests and the specification and of areas where mistakes do serious damage (authentication, payments, data deletion and so on), then approve.
