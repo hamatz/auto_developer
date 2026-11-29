@@ -68,7 +68,7 @@
 ## ステップ
 - [x] 1. `compile --check` が、IR の `teams[]` の持ち物（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）を `teams.json` と同じ規則で調べ、`rationale` を受け付ける（Red: Maker と Checker の系統が同じチームの IR が ERROR にならない）（CMP-16）
 - [x] 2. `compile --check` に、IR の `team_split` と、L-10（分け方の判断の形と理由）・L-11（すべてのチームの持ち物が同じ）を加える（Red: `decision` が `"teams"` で `teams[]` が1件の IR が ERROR にならない）（CMP-17）
-- [ ] 3. `compile --emit` が、`teams.json` の下書きに持ち物を入れ、`contract.md` に「チームの分け方の提案」の節と、人間が判断することを加える（Red: `maker` を書いた IR の `teams.json` の下書きに `maker` がない）（CMP-18）
+- [x] 3. `compile --emit` が、`teams.json` の下書きに持ち物を入れ、`contract.md` に「チームの分け方の提案」の節と、人間が判断することを加える（Red: `maker` を書いた IR の `teams.json` の下書きに `maker` がない）（CMP-18）
 - [ ] 4. スキル `/nightly-compile` に、チームの分け方（既定は単一チーム、`team_split` を必ず書く、分ける理由と持ち物、独立した査読、`teams.json` は人間が書く）を書く（Red: スキルに `team_split` がない）（CMP-19）
 
 ## 止まっていること・判断待ち
