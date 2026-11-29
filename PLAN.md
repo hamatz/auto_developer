@@ -70,7 +70,7 @@
 
 ## ステップ
 - [x] 1. 独立監査の依頼に、範囲の外で変わったファイルのパスの一覧を `--- OUT-OF-SCOPE CHANGES ---` の見出しで渡し、記録に数を残す（Red: `tests/` の下だけを変えた範囲の外の変更の名前が、監査の依頼にない）（AUDIT-11）
-- [ ] 2. 版の表記を 0.11.0 にそろえる（`pyproject.toml`、`plugin.json`、`__version__`、`cli.py` の `VERSION`）。`CHANGELOG.md` の `## [0.11.0]` と `docs/releases/v0.11.0.md` があることを確かめる（Red: `test_version_consistency.py` の新しい期待）（REL-7）
+- [x] 2. 版の表記を 0.11.0 にそろえる（`pyproject.toml`、`plugin.json`、`__version__`、`cli.py` の `VERSION`）。`CHANGELOG.md` の `## [0.11.0]` と `docs/releases/v0.11.0.md` があることを確かめる（Red: `test_version_consistency.py` の新しい期待）（REL-7）
 
 ## 止まっていること・判断待ち
 - なし。

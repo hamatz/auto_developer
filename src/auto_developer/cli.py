@@ -68,7 +68,7 @@ from auto_developer.verifier import (
     verify_reproduce_commands,
 )
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
 
 DEFAULT_VERIFY_SH = """#!/usr/bin/env bash
 # auto-dev: verify-timeout=300
