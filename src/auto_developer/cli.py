@@ -722,6 +722,24 @@ def _resolve_cli_run_models(
     return maker_model, checker_model, auditor_model, None
 
 
+def _teams_run_needs_global_models(
+    work_dir: Path,
+    *,
+    maker_cmd: str,
+    checker_cmd: str,
+) -> tuple[bool, bool]:
+    """teams.json の宣言を確認し、teams run で全体の maker/checker モデルが要るかを返す (TEAM-44)。"""
+    try:
+        manifest = load_teams_manifest(work_dir)
+    except (FileNotFoundError, ManifestValidationError, OSError):
+        return bool(maker_cmd), bool(checker_cmd)
+    if not manifest.teams:
+        return bool(maker_cmd), bool(checker_cmd)
+    needs_maker = bool(maker_cmd) and any(team.maker is None for team in manifest.teams)
+    needs_checker = bool(checker_cmd) and any(team.checker is None for team in manifest.teams)
+    return needs_maker, needs_checker
+
+
 def _validate_explicit_cli_families(
     *items: tuple[str, str | None, str | None],
 ) -> str | None:
@@ -1589,10 +1607,21 @@ def main(argv: list[str] | None = None) -> int:
                     dashboard=teams_dashboard,
                 )
             else:
+                if teams_is_mock:
+                    eff_maker_cmd = teams_maker_cmd
+                    eff_checker_cmd = teams_checker_cmd
+                else:
+                    needs_maker_model, needs_checker_model = _teams_run_needs_global_models(
+                        work_dir,
+                        maker_cmd=teams_maker_cmd,
+                        checker_cmd=teams_checker_cmd,
+                    )
+                    eff_maker_cmd = teams_maker_cmd if needs_maker_model else ""
+                    eff_checker_cmd = teams_checker_cmd if needs_checker_model else ""
                 teams_maker_model, teams_checker_model, _, teams_model_err = _resolve_cli_run_models(
                     is_mock=teams_is_mock,
-                    maker_cmd=teams_maker_cmd,
-                    checker_cmd=teams_checker_cmd,
+                    maker_cmd=eff_maker_cmd,
+                    checker_cmd=eff_checker_cmd,
                     raw_maker_model=getattr(args, "maker_model", None),
                     raw_checker_model=getattr(args, "checker_model", None),
                 )

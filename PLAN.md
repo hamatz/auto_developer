@@ -65,7 +65,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `teams run` が、`teams.json` で `maker`・`checker` を宣言したチームのワーカーに宣言したモデルと系統を渡し、チームごとに INV-6 を確かめ、ジョブの記録のチームにモデルを残す（Red: 宣言したチームのワーカーに、全体の `--maker-model` が渡される）（TEAM-44）
+- [x] 1. `teams run` が、`teams.json` で `maker`・`checker` を宣言したチームのワーカーに宣言したモデルと系統を渡し、チームごとに INV-6 を確かめ、ジョブの記録のチームにモデルを残す（Red: 宣言したチームのワーカーに、全体の `--maker-model` が渡される）（TEAM-44）
 - [ ] 2. `teams run` に `--team-maker-cmd`・`--team-checker-cmd`（`<チームの ID>=<コマンド>`）を加え、コマンドの雛形の `{model}` をその役のモデルに置き換える（Red: `teams run --team-maker-cmd` が知らない引数になる）（TEAM-45）
 - [ ] 3. チームの worktree の `run` が、チームの `verify_script` を使い、宣言したモデルと違えば終了コード 4 で止まり、Evidence と査読の記録に `team_profile` を残す。`teams run` は `verify_script` のあるチームに全体の `--verify-script` を渡さない（Red: `verify_script` を宣言したチームの worktree の `run` が `scripts/verify_local.sh` を使う）（TEAM-46）
 - [ ] 4. チームの worktree の `run` が、チームの `review_docs` を Checker の標準入力に渡す（Red: Checker の標準入力に `--- TEAM REVIEW DOC:` がない）（TEAM-47）
