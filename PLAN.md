@@ -73,7 +73,7 @@
 - [x] 2. ダッシュボードのガントチャートで、検証のイベントの `duration_sec` から検証の区間を描いて Maker と分け、縮めるのはどの区間にも当たらない間だけにし、縮めた帯を灰色にし、時間の内訳を示す（Red: 約 15 分の検証が、3 秒に縮めた帯として描かれる）（STAT-14）
 - [x] 3. Checker のスキルの `path` が空のディレクトリのとき、`review-input` が `team_skills/` の下に空のディレクトリを作って通す（Red: 空のディレクトリのスキルで `TEAM_PROFILE_ERROR` になる）（TEAM-42）
 - [x] 4. 統合と片付けのときに、チームの worktree の検証のログ（`.dev/evidence/verify_logs/`）も `history/<team_id>/` に写し、`history_files` に入れる（Red: 片付けた後に、チームの検証のログが残っていない）（TEAM-43）
-- [ ] 5. `scripts/run_tests_parallel.py` を加え、`discover` と同じテストのモジュールを、モジュールごとに別のプロセスで並列に実行し、モジュールごとと合計の結果を示し、すべて通ったときだけ終了コード 0 にする（Red: `scripts/run_tests_parallel.py` がない）（DX-18）
+- [x] 5. `scripts/run_tests_parallel.py` を加え、`discover` と同じテストのモジュールを、モジュールごとに別のプロセスで並列に実行し、モジュールごとと合計の結果を示し、すべて通ったときだけ終了コード 0 にする（Red: `scripts/run_tests_parallel.py` がない）（DX-18）
 
 ## 止まっていること・判断待ち
 - ステップ 2（STAT-14）は、1回目の実装で、「既存テスト変更の理由」に書いていない `tests/test_stat2_dashboard.py` の `test_js_replay_backlog_retries_attention_grouping_and_gantt_gap_labels` が失敗し、Maker は作業手順どおり既存テストを変えずに止まって隔離した（隔離ブランチ `quarantine/2-1795916661`、新しいテストはスナップショット `.dev/quarantines/snapshot_task_2_1795916661.tar.gz` の `tests/test_stat14_gantt_duration.py`）。準備のときの書き漏らし。人間が「既存テスト変更の理由」にこのテストを足した（2026-11-29）。ステップ 2 からやり直す。
