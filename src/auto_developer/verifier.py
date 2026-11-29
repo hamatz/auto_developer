@@ -1703,14 +1703,16 @@ sys.exit(0 if (result.testsRun > 0 and len(result.failures) == 0 and len(result.
                 execution_err = str(e)
 
             after_snapshot = self._capture_repo_snapshot()
-            tampered_paths = self._compare_repo_snapshots(before_snapshot, after_snapshot)
-            if tampered_paths:
+            tampered_changes = self._compare_repo_snapshots_with_changes(before_snapshot, after_snapshot)
+            if tampered_changes:
+                tampered_paths = [path for path, _kind in tampered_changes]
+                formatted_changes = [f"{path} ({kind})" for path, kind in tampered_changes]
                 return RedVerificationResult(
                     is_reproduced=False,
                     exit_code=1,
                     reason="REPO_MODIFIED",
                     output=f"Original repository was modified during Red-First check. Modified paths: {tampered_paths}",
-                    reason_detail=f"Original repository was modified during Red-First check: {', '.join(tampered_paths)}",
+                    reason_detail=f"Original repository was modified during Red-First check: {', '.join(formatted_changes)}",
                 )
 
             if timed_out:
@@ -2318,42 +2320,134 @@ sys.exit(0 if (result.testsRun > 0 and len(result.failures) == 0 and len(result.
             "files": file_hashes,
         }
 
+    @staticmethod
+    def _parse_status_z(status_text: str) -> dict[str, str]:
+        """git status --porcelain -z の出力を {path: xy} に分解する。"""
+        entries: dict[str, str] = {}
+        tokens = [tok for tok in status_text.split("\0") if tok]
+        idx = 0
+        while idx < len(tokens):
+            tok = tokens[idx]
+            if len(tok) < 4:
+                idx += 1
+                continue
+            xy = tok[:2]
+            path1 = tok[3:]
+            if xy[0] in ("R", "C") or xy[1] in ("R", "C"):
+                path2 = tokens[idx + 1] if idx + 1 < len(tokens) else ""
+                if path1:
+                    entries[path1] = xy
+                if path2 and ("R" in xy):
+                    entries.setdefault(path2, "D ")
+                idx += 2
+            else:
+                if path1:
+                    entries[path1] = xy
+                idx += 1
+        return entries
+
+    @staticmethod
+    def _classify_snapshot_path_change(
+        before_xy: str | None,
+        after_xy: str | None,
+        before_untracked: str | None,
+        after_untracked: str | None,
+    ) -> str | None:
+        """前後スナップショットの単一パスの状態差分から変わり方 (added/modified/deleted) を返す。"""
+        if before_untracked != after_untracked:
+            b_exists = before_untracked is not None and before_untracked != "missing"
+            a_exists = after_untracked is not None and after_untracked != "missing"
+            if not b_exists and a_exists:
+                if before_xy is not None and before_xy not in ("??", "!!"):
+                    return "modified"
+                return "added"
+            if b_exists and not a_exists:
+                if after_xy is not None and after_xy not in ("??", "!!"):
+                    return "modified"
+                return "deleted"
+            return "modified"
+
+        if before_xy == after_xy:
+            return None
+
+        if before_xy is None and after_xy is not None:
+            if after_xy in ("??", "!!") or after_xy[0] == "A":
+                return "added"
+            if "D" in after_xy:
+                return "deleted"
+            return "modified"
+
+        if before_xy is not None and after_xy is None:
+            if before_xy in ("??", "!!") or before_xy[0] == "A":
+                return "deleted"
+            if "D" in before_xy:
+                return "added"
+            return "modified"
+
+        assert before_xy is not None and after_xy is not None
+        if "D" in after_xy and "D" not in before_xy:
+            return "deleted"
+        return "modified"
+
+    def _compare_repo_snapshots_with_changes(
+        self, before: dict[str, Any], after: dict[str, Any]
+    ) -> list[tuple[str, str]]:
+        """実行前後のスナップショットを比較し、(相対パス, added|modified|deleted) の順で返す (GATE-24)。"""
+        if before.get("type") == "git" and after.get("type") == "git":
+            if before == after:
+                return []
+            changes: dict[str, str] = {}
+            if before.get("head") != after.get("head"):
+                changes[".git/HEAD"] = "modified"
+
+            b_status = self._parse_status_z(before.get("status", ""))
+            a_status = self._parse_status_z(after.get("status", ""))
+            b_untracked = before.get("untracked_hashes", {})
+            a_untracked = after.get("untracked_hashes", {})
+
+            all_paths = (
+                set(b_status.keys())
+                | set(a_status.keys())
+                | set(b_untracked.keys())
+                | set(a_untracked.keys())
+            )
+            for path in all_paths:
+                kind = self._classify_snapshot_path_change(
+                    b_status.get(path),
+                    a_status.get(path),
+                    b_untracked.get(path),
+                    a_untracked.get(path),
+                )
+                if kind is not None:
+                    changes[path] = kind
+
+            if not changes and before.get("diff_hash") != after.get("diff_hash"):
+                changes["tracked_diff_modified"] = "modified"
+            return sorted(changes.items(), key=lambda item: item[0])
+
+        if before.get("type") == "tree" and after.get("type") == "tree":
+            b_files = before.get("files", {})
+            a_files = after.get("files", {})
+            tree_changes: list[tuple[str, str]] = []
+            for k in sorted(set(b_files.keys()) | set(a_files.keys())):
+                if k not in b_files:
+                    tree_changes.append((k, "added"))
+                elif k not in a_files:
+                    tree_changes.append((k, "deleted"))
+                elif b_files[k] != a_files[k]:
+                    tree_changes.append((k, "modified"))
+            return tree_changes
+
+        return [("snapshot_type_mismatch", "modified")]
+
     def _compare_repo_snapshots(
         self, before: dict[str, Any], after: dict[str, Any]
     ) -> list[str]:
         """実行前後のスナップショットを比較し、改ざんされた相対パス一覧を返す (JJJ.2)。"""
-        if before.get("type") == "git" and after.get("type") == "git":
-            if before == after:
-                return []
-            changed_paths: list[str] = []
-            if before.get("head") != after.get("head"):
-                changed_paths.append(".git/HEAD")
-            before_lines = set(before.get("status", "").splitlines())
-            after_lines = set(after.get("status", "").splitlines())
-            for line in after_lines - before_lines:
-                parts = line.strip().split(maxsplit=1)
-                changed_paths.append(parts[1] if len(parts) == 2 else line.strip())
-            for line in before_lines - after_lines:
-                parts = line.strip().split(maxsplit=1)
-                changed_paths.append(parts[1] if len(parts) == 2 else line.strip())
-
-            # 未追跡・無視ファイルの内容差分検知 (KKK.2)
-            b_untracked = before.get("untracked_hashes", {})
-            a_untracked = after.get("untracked_hashes", {})
-            for path in set(b_untracked.keys()) | set(a_untracked.keys()):
-                if b_untracked.get(path) != a_untracked.get(path):
-                    changed_paths.append(path)
-
-            if not changed_paths and before.get("diff_hash") != after.get("diff_hash"):
-                changed_paths.append("tracked_diff_modified")
-            return sorted(set(changed_paths))
-        if before.get("type") == "tree" and after.get("type") == "tree":
-            b_files = before.get("files", {})
-            a_files = after.get("files", {})
-            all_keys = set(b_files.keys()) | set(a_files.keys())
-            diffs = [k for k in all_keys if b_files.get(k) != a_files.get(k)]
-            return sorted(diffs)
-        return ["snapshot_type_mismatch"]
+        return [
+            path
+            for path, _kind in self._compare_repo_snapshots_with_changes(before, after)
+        ]
 
     def _execute_test(
         self,

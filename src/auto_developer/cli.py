@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,8 +25,10 @@ from auto_developer.manifest import (
     TeamContext,
     TeamManifest,
     build_team_profile_payload,
+    collect_checker_skill_copies,
     load_teams_manifest,
     resolve_team_context,
+    verify_copied_checker_skills_sha256,
 )
 from auto_developer.metrics import MetricsLog
 from auto_developer.models import JobState
@@ -347,6 +350,73 @@ def _format_inv4_fail_fast_message(
         f"Run `auto-dev rollback-step --checkpoint {checkpoint} --task-id {task_id} "
         f'--reason "INV-4 fail-fast"` to quarantine and halt.'
     )
+
+
+VERIFY_LOG_MAX_BYTES = 1024 * 1024
+_VERIFY_ATTEMPT_FILE_RE = re.compile(r"^attempt_(\d+)\.txt$")
+
+
+def _format_verify_script_label(work_dir: Path, verify_script: Path) -> str:
+    """Return verify_script path relative to work_dir when inside it, else str(verify_script)."""
+    resolved_work_dir = work_dir.resolve()
+    resolved_script = verify_script.resolve()
+    try:
+        return resolved_script.relative_to(resolved_work_dir).as_posix()
+    except ValueError:
+        return str(verify_script)
+
+
+def _write_verify_attempt_log(
+    *,
+    evidence_dir: Path,
+    task_id: str,
+    checkpoint: str,
+    started_at: float,
+    finished_at: float,
+    exit_code: int,
+    verify_script: str,
+    output: str,
+) -> Path:
+    """Write per-attempt verification output under <evidence_dir>/verify_logs/task_<id>/attempt_<n>.txt."""
+    task_log_dir = evidence_dir / "verify_logs" / f"task_{task_id}"
+    task_log_dir.mkdir(parents=True, exist_ok=True)
+    max_attempt = 0
+    for entry in task_log_dir.iterdir():
+        if not entry.is_file():
+            continue
+        match = _VERIFY_ATTEMPT_FILE_RE.match(entry.name)
+        if match:
+            max_attempt = max(max_attempt, int(match.group(1)))
+    attempt_num = max_attempt + 1
+    log_path = task_log_dir / f"attempt_{attempt_num}.txt"
+
+    started_iso = datetime.fromtimestamp(started_at, tz=timezone.utc).isoformat()
+    finished_iso = datetime.fromtimestamp(finished_at, tz=timezone.utc).isoformat()
+    exit_code_desc = f"{exit_code} (timed out / 打ち切り)" if exit_code == 124 else str(exit_code)
+
+    out_bytes = output.encode("utf-8", errors="replace")
+    truncated_note = ""
+    if len(out_bytes) > VERIFY_LOG_MAX_BYTES:
+        body = out_bytes[-VERIFY_LOG_MAX_BYTES:].decode("utf-8", errors="replace")
+        truncated_note = (
+            f"truncated: output exceeded 1 MiB ({len(out_bytes)} bytes); "
+            "head discarded, keeping trailing 1 MiB\n"
+        )
+    else:
+        body = output
+
+    header = (
+        f"task_id: {task_id}\n"
+        f"checkpoint: {checkpoint}\n"
+        f"started_at: {started_iso}\n"
+        f"finished_at: {finished_iso}\n"
+        f"exit_code: {exit_code_desc}\n"
+        f"verify_script: {verify_script}\n"
+        f"{truncated_note}"
+        "---\n"
+    )
+    log_path.write_text(f"{header}{body}\n" if body and not body.endswith("\n") else f"{header}{body}", encoding="utf-8")
+    return log_path
 
 
 def _resolve_cli_team_context(
@@ -1852,17 +1922,35 @@ def main(argv: list[str] | None = None) -> int:
                     "file_results": [],
                 }
 
+        verify_started_at = time.time()
         code, out = verifier.run_verification(
             effective_verify_script,
             timeout_sec=verify_timeout,
             cwd=work_dir,
             timeout_source=verify_timeout_source,
         )
-        duration_sec = round(time.time() - start_time, 2)
+        verify_finished_at = time.time()
+        duration_sec = round(verify_finished_at - start_time, 2)
         attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
+        verify_script_label = _format_verify_script_label(work_dir, effective_verify_script)
+        try:
+            verify_log_path = _write_verify_attempt_log(
+                evidence_dir=evidence_store.evidence_dir,
+                task_id=args.task_id,
+                checkpoint=args.checkpoint,
+                started_at=verify_started_at,
+                finished_at=verify_finished_at,
+                exit_code=code,
+                verify_script=verify_script_label,
+                output=out,
+            )
+            verify_log_notice = f"VERIFY_LOG: {verify_log_path}"
+        except Exception as log_err:  # noqa: BLE001
+            verify_log_notice = f"VERIFY_LOG_WARNING: Failed to write verification log: {log_err}"
         if code != 0:
             effective_plan_path.write_text(original_plan_content, encoding="utf-8")
             print(f"VERIFICATION FAILED (Exit {code}):\n{out}", file=sys.stderr)
+            print(verify_log_notice, file=sys.stderr)
             metrics.record_event(
                 "verify_step",
                 task_id=args.task_id,
@@ -1890,6 +1978,7 @@ def main(argv: list[str] | None = None) -> int:
                     "検証で生成されたファイルなら .gitignore に追加してください。",
                     file=sys.stderr,
                 )
+                print(verify_log_notice, file=sys.stderr)
                 metrics.record_event(
                     "verify_step",
                     task_id=args.task_id,
@@ -1909,6 +1998,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"SECRET_FILE_IN_COMMIT: {', '.join(secret_files)} — remove or add to .gitignore before verifying.",
                 file=sys.stderr,
             )
+            print(verify_log_notice, file=sys.stderr)
             metrics.record_event(
                 "verify_step",
                 task_id=args.task_id,
@@ -1922,12 +2012,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         spec_sha = git_guard.get_spec_sha(spec_path)
         out_lines = [line.strip() for line in out.strip().splitlines() if line.strip()]
-        resolved_work_dir = work_dir.resolve()
         resolved_script = effective_verify_script.resolve()
-        try:
-            verify_script_label = resolved_script.relative_to(resolved_work_dir).as_posix()
-        except ValueError:
-            verify_script_label = str(effective_verify_script)
         verify_script_sha256 = (
             hashlib.sha256(resolved_script.read_bytes()).hexdigest()
             if resolved_script.is_file()
@@ -1959,6 +2044,7 @@ def main(argv: list[str] | None = None) -> int:
             phase=phase,
         )
         print(f"VERIFICATION PASSED (Evidence Token: {evidence['token']})")
+        print(verify_log_notice, file=sys.stderr)
         return 0
 
     elif args.subcommand == "commit-step":
@@ -2573,9 +2659,11 @@ def main(argv: list[str] | None = None) -> int:
 
         team_profile_payload: dict[str, Any] | None = None
         team_doc_copies: list[tuple[str, bytes]] = []
+        team_skill_copies: list[tuple[str, bytes]] = []
         if team_ctx is not None:
             try:
                 team_profile_payload, team_doc_copies = build_team_profile_payload(work_dir, team_ctx)
+                team_skill_copies = collect_checker_skill_copies(work_dir, team_ctx)
             except ManifestValidationError as profile_err:
                 print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
                 return 3
@@ -2612,6 +2700,23 @@ def main(argv: list[str] | None = None) -> int:
                 dst = team_docs_dir / doc_rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 dst.write_bytes(doc_bytes)
+
+            team_skills_dir = out_dir / "team_skills"
+            if team_skills_dir.is_symlink() or team_skills_dir.is_file():
+                team_skills_dir.unlink()
+            elif team_skills_dir.exists():
+                shutil.rmtree(team_skills_dir)
+            if team_skill_copies:
+                team_skills_dir.mkdir(parents=True, exist_ok=True)
+                for skill_rel, skill_bytes in team_skill_copies:
+                    dst = team_skills_dir / skill_rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(skill_bytes)
+                try:
+                    verify_copied_checker_skills_sha256(team_skills_dir, team_profile_payload)
+                except ManifestValidationError as profile_err:
+                    print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
+                    return 3
 
         diff_sha256 = hashlib.sha256(diff_bytes).hexdigest()
         effective_plan_path = team_ctx.plan_path if team_ctx else plan_path

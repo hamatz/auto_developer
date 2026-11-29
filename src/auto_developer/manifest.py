@@ -798,8 +798,10 @@ def _read_team_repo_file(repo_dir: Path, rel_path: str, field_name: str) -> byte
     return resolved_candidate.read_bytes()
 
 
-def _hash_skill_path(repo_dir: Path, rel_path: str, field_name: str) -> str:
-    """スキル path（ファイルまたはディレクトリ）の中身の SHA-256 を計算する (TEAM-36)。"""
+def _read_skill_path_entries(
+    repo_dir: Path, rel_path: str, field_name: str
+) -> tuple[bool, list[tuple[str, bytes]]]:
+    """スキル path（ファイルまたはディレクトリ）を安全に読み込み、(is_dir, [(rel_entry, bytes)]) を返す (TEAM-36 / TEAM-40)。"""
     resolved_repo = repo_dir.resolve()
     candidate = resolved_repo / rel_path
     if candidate.is_symlink():
@@ -825,7 +827,7 @@ def _hash_skill_path(repo_dir: Path, rel_path: str, field_name: str) -> str:
             raise ManifestValidationError(
                 f"Declared {field_name} '{rel_path}' could not be read: {err}"
             ) from err
-        return hashlib.sha256(data).hexdigest()
+        return False, [(rel_path, data)]
 
     if candidate.is_dir():
         def _on_walk_error(err: OSError) -> None:
@@ -833,7 +835,7 @@ def _hash_skill_path(repo_dir: Path, rel_path: str, field_name: str) -> str:
                 f"Declared {field_name} '{rel_path}' could not be read: {err}"
             ) from err
 
-        file_entries: list[tuple[str, str]] = []
+        file_entries: list[tuple[str, bytes]] = []
         for dirpath, dirnames, filenames in os.walk(
             resolved_candidate, topdown=True, onerror=_on_walk_error, followlinks=False
         ):
@@ -869,15 +871,87 @@ def _hash_skill_path(repo_dir: Path, rel_path: str, field_name: str) -> str:
                     raise ManifestValidationError(
                         f"Declared {field_name} '{rel_path}/{rel_entry}' could not be read: {err}"
                     ) from err
-                file_entries.append((rel_entry, hashlib.sha256(file_bytes).hexdigest()))
+                file_entries.append((rel_entry, file_bytes))
 
         file_entries.sort(key=lambda item: item[0])
-        manifest_bytes = "".join(f"{rel}\0{sha}\n" for rel, sha in file_entries).encode("utf-8")
-        return hashlib.sha256(manifest_bytes).hexdigest()
+        return True, file_entries
 
     raise ManifestValidationError(
         f"Declared {field_name} '{rel_path}' must be a regular file or directory"
     )
+
+
+def _hash_skill_path(repo_dir: Path, rel_path: str, field_name: str) -> str:
+    """スキル path（ファイルまたはディレクトリ）の中身の SHA-256 を計算する (TEAM-36)。"""
+    is_dir, entries = _read_skill_path_entries(repo_dir, rel_path, field_name)
+    if not is_dir:
+        return hashlib.sha256(entries[0][1]).hexdigest()
+    hashed_entries = [
+        (rel_entry, hashlib.sha256(file_bytes).hexdigest())
+        for rel_entry, file_bytes in entries
+    ]
+    manifest_bytes = "".join(f"{rel}\0{sha}\n" for rel, sha in hashed_entries).encode("utf-8")
+    return hashlib.sha256(manifest_bytes).hexdigest()
+
+
+def collect_checker_skill_copies(
+    repo_dir: Path,
+    team_ctx: TeamContext,
+) -> list[tuple[str, bytes]]:
+    """Checker が使うスキル（skills と checker.skills）のうち path のあるものの写し用バイト列を返す (TEAM-40)。"""
+    sources: list[tuple[list[dict[str, str]], str]] = [(team_ctx.skills, "skills.path")]
+    if isinstance(team_ctx.checker, dict):
+        checker_skills = team_ctx.checker.get("skills")
+        if isinstance(checker_skills, list):
+            sources.append((checker_skills, "checker.skills.path"))
+
+    copies: list[tuple[str, bytes]] = []
+    seen_paths: set[str] = set()
+    for skill_list, field_name in sources:
+        for item in skill_list:
+            rel_path = item.get("path")
+            if not isinstance(rel_path, str) or not rel_path:
+                continue
+            is_dir, entries = _read_skill_path_entries(repo_dir, rel_path, field_name)
+            for entry_rel, file_bytes in entries:
+                dst_rel = f"{rel_path}/{entry_rel}" if is_dir else entry_rel
+                if dst_rel not in seen_paths:
+                    seen_paths.add(dst_rel)
+                    copies.append((dst_rel, file_bytes))
+    return copies
+
+
+def verify_copied_checker_skills_sha256(
+    skills_dir: Path,
+    team_profile: dict[str, Any],
+) -> None:
+    """team_skills/ に写したファイルの中身が team_profile.json の sha256 と一致することを検証する (TEAM-40)。"""
+    groups: list[tuple[list[Any], str]] = []
+    skills_obj = team_profile.get("skills")
+    if isinstance(skills_obj, dict) and isinstance(skills_obj.get("declared"), list):
+        groups.append((skills_obj["declared"], "skills"))
+    checker_obj = team_profile.get("checker")
+    if isinstance(checker_obj, dict) and isinstance(checker_obj.get("skills"), list):
+        groups.append((checker_obj["skills"], "checker.skills"))
+
+    for skill_list, field_name in groups:
+        for item in skill_list:
+            if not isinstance(item, dict):
+                continue
+            rel_path = item.get("path")
+            expected_sha = item.get("sha256")
+            if not isinstance(rel_path, str) or not rel_path:
+                continue
+            if not isinstance(expected_sha, str) or not expected_sha:
+                raise ManifestValidationError(
+                    f"Missing sha256 in team_profile for {field_name} '{rel_path}'"
+                )
+            actual_sha = _hash_skill_path(skills_dir, rel_path, f"{field_name}.path")
+            if actual_sha != expected_sha:
+                raise ManifestValidationError(
+                    f"Copied {field_name} '{rel_path}' sha256 mismatch "
+                    f"(expected {expected_sha}, got {actual_sha})"
+                )
 
 
 def _enrich_skills_with_sha256(
@@ -936,6 +1010,8 @@ def build_team_profile_payload(
 
     payload: dict[str, Any] = {
         "team_id": team_ctx.team_id,
+        "plan": team_ctx.plan_rel_path,
+        "owns": list(team_ctx.owns_patterns),
         "skills": {"declared": declared_skills},
         "maker": maker_payload,
         "checker": checker_payload,
