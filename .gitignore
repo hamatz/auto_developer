@@ -18,10 +18,11 @@ design_draft.md
 .dev/
 !.dev/README.md
 !docs/designs/**
-
+.venv/
 node_modules/
 
 # Python artifacts
+*.egg-info/
 __pycache__/
 *.py[cod]
 *$py.class
