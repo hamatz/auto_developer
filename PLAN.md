@@ -18,22 +18,22 @@
 
 ## 作業手順（Phase 90・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
-- 【機械】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
+- 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
   - Checker: `claude-sonnet-5-5`（Anthropic API 利用。環境変数 `ANTHROPIC_API_KEY` を利用）
 - 【手順（委任先の系統の検査は、commit-step が機械で行う）】 Maker は、別のモデル（サブエージェントなど）にコードやテストを書かせない。書かせた場合は、`record-review` と `commit-step` に `--maker-delegate-model <モデル>` で申告する（TEAM-34。Checker と同じ系統の委任先は終了コード 4 で拒否される）。
-- 【機械】 **Red-First の確認**: 題名に `Red-First` か `Red:` を含むステップでは、`verify-step` が、そのステップで変えたテストがチェックポイントのコードでは失敗し、今のコードでは通ることを、一時クローンの中で確かめる。このリポジトリは `enforce` なので、確かめられなければ `RED_FIRST_NOT_CONFIRMED:` で検証の失敗になる（INV-4 の回数に数える）。結果は `red_first.json` のファイルごとの理由を見て、テストが本当にチェックポイントで失敗しないなら、テストを直す。
-- 【機械】 **検証の制限時間**: 検証スクリプトの先頭の行（`# auto-dev: verify-timeout=1200`）で決まる（DX-13）。`auto-dev verify-step --checkpoint <SHA> --task-id <n>` でよい。打ち切られた場合は、出力の案内に従う。
-- 【機械】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
+- 【機械: GATE-16・GATE-17】 **Red-First の確認**: 題名に `Red-First` か `Red:` を含むステップでは、`verify-step` が、そのステップで変えたテストがチェックポイントのコードでは失敗し、今のコードでは通ることを、一時クローンの中で確かめる。このリポジトリは `enforce` なので、確かめられなければ `RED_FIRST_NOT_CONFIRMED:` で検証の失敗になる（INV-4 の回数に数える）。結果は `red_first.json` のファイルごとの理由を見て、テストが本当にチェックポイントで失敗しないなら、テストを直す。
+- 【機械: DX-13】 **検証の制限時間**: 検証スクリプトの先頭の行（`# auto-dev: verify-timeout=1200`）で決まる（DX-13）。`auto-dev verify-step --checkpoint <SHA> --task-id <n>` でよい。打ち切られた場合は、出力の案内に従う。
+- 【機械: GATE-5】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
 - 【手順】 Checker には、指摘は要点だけにして、判定（`DECISION: APPROVE` / `DECISION: REJECT` の行、または出力全体が1つの JSON）を必ず出力の最後に書くよう求める。Checker の出力の上限（`max_tokens`）は 16384 にする（4096 では、考える部分と合わせて出力が途中で切れることがあった）。
-- 【機械】 Checker への入力は、要約・再構成しない。
+- 【機械: GATE-13】 Checker への入力は、要約・再構成しない。
   1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase90.md`
   2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p90_task<n>`（やり直したときは `_v2` などを付ける）
   3. Checker の出力: `.dev/checker/review_p90_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
-- 【機械】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
-- 【機械（同じ入力で Checker を2回実行しないことだけは手順）】 査読記録の順序（**この順番を崩さない**）:
+- 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
+- 【機械: GATE-13（同じ入力で Checker を2回実行しないことだけは手順）】 査読記録の順序（**この順番を崩さない**）:
   1. `auto-dev verify-step --checkpoint <SHA> --task-id <n>`
   2. 検証が通った後に、`review-input` で差分を作る。**検証の後に作業ツリーを変えたら、1 からやり直す。** 検証の前に `review-input` や Checker を実行しない（Phase 73 のタスク 5 では、検証の前に査読を行い、その出力を記録しなかった）。
   3. Checker の査読。**1回の verify-step に対して、Checker は1回だけ実行する。** 出力が途中で切れて判定が読み取れない場合だけ、その出力ファイルを残したまま（上書きしない）、1回だけ実行し直してよい。そのことを「記録」に書く。
@@ -42,19 +42,19 @@
   6. APPROVE なら `auto-dev commit-step --task-id <n> --checkpoint <SHA> --maker-model <maker> --checker-model <checker> --checker-reason "<reason>"`
   7. commit-step が終了コード 3 で拒否されたら、verify-step からやり直す。再検証した後も、査読と record-review をやり直す。
   8. commit-step が終了コード 4 で拒否されたら、原因を「止まっていること・判断待ち」に書いて止まる。引数を変えて再実行しない。
-- 【機械】 同じタスクで、検証の失敗（`verify-step` の失敗）と査読の不承認（REJECT、または実行し直しても判定が読み取れない）を合わせて、2回続けて失敗したら、INV-4 に従って隔離して止まる。たとえば「REJECT → 手直し → 検証の失敗」も2回続けての失敗に数える（Phase 77 のステップ 2 では、これを数えずに3回目の検証に進んだ）。
+- 【機械: GATE-15】 同じタスクで、検証の失敗（`verify-step` の失敗）と査読の不承認（REJECT、または実行し直しても判定が読み取れない）を合わせて、2回続けて失敗したら、INV-4 に従って隔離して止まる。たとえば「REJECT → 手直し → 検証の失敗」も2回続けての失敗に数える（Phase 77 のステップ 2 では、これを数えずに3回目の検証に進んだ）。
 - 【手順】 隔離したときは、`rollback-step` の案内（RCV-6・RCV-7）に従い、隔離ブランチの差分だけでなく、スナップショットにだけある新しいファイルと、Git のオブジェクトとして残したファイル（取り出し方つき）も報告に書く。
 - 【手順（ステップの途中の変更は、commit-step が検知する）】 人間の承認を PLAN.md に記録するコミットは、`git commit -m "docs(plan): ..." -- PLAN.md` の形にする。**ステップの途中（verify-step の後、commit-step の前）には PLAN.md を変えない**（Evidence の Tree SHA と合わなくなる）。
-- 【機械】 CLI の引数を変えるステップでは、同じステップで `python scripts/gen_cli_reference.py` を実行して `docs/cli.md` を作り直す（DX-4 のテストが一致を確かめる）。
+- 【機械: DX-4】 CLI の引数を変えるステップでは、同じステップで `python scripts/gen_cli_reference.py` を実行して `docs/cli.md` を作り直す（DX-4 のテストが一致を確かめる）。
 - 【手順】 コミットした後に欠陥が見つかった場合は、`git reset` などで正規の経路の外から巻き戻さない。「止まっていること・判断待ち」に書いて止まり、修正は新しいステップとして行う。
 - 【手順】 テストを書く途中で製品の欠陥に気づいた場合（Red-First の確認が、正しいテストを誤って判定したと思われる場合を含む）は、テスト側で回避しない。「止まっていること・判断待ち」に書いて止まる（AGENTS.md Rule 4）。
 - 【手順】 「既存テスト変更の理由」に書いていない既存テストが失敗した場合は、変更せずに止まって報告する。
 - 【手順】 E2E テストで作る一時リポジトリ・worktree は、必ず `tempfile` の中に作る。
-- 【機械（GATE-21 の静的なテスト）】 テストの書き方の3つの規則: `git init` には必ず `-b <ブランチ名>` を付ける。Python 3.10 にないモジュール（`tomllib` など）は、`ImportError` を捕まえる `try` の中でだけ読み込む（CI は 3.10 と 3.12 で動く）。秘密鍵などに見える目印（`-----BEGIN PRIVATE KEY-----` など）は、1つの文字列にそのまま書かず、実行時に組み立てる（CI の gitleaks が本物の秘密として検知する）。
+- 【機械: GATE-21（GATE-21 の静的なテスト）】 テストの書き方の3つの規則: `git init` には必ず `-b <ブランチ名>` を付ける。Python 3.10 にないモジュール（`tomllib` など）は、`ImportError` を捕まえる `try` の中でだけ読み込む（CI は 3.10 と 3.12 で動く）。秘密鍵などに見える目印（`-----BEGIN PRIVATE KEY-----` など）は、1つの文字列にそのまま書かず、実行時に組み立てる（CI の gitleaks が本物の秘密として検知する）。
 - 【手順】 サブプロセスを起動するテストでは、`PYTHONDONTWRITEBYTECODE` と `PYTHONPYCACHEPREFIX` を環境から外して実行する。
-- 【機械】 `sys.platform` で分岐する処理を書くときは、分岐の前で変数の型を宣言する。
+- 【機械: REL-4】 `sys.platform` で分岐する処理を書くときは、分岐の前で変数の型を宣言する。
 - 【手順】 各ステップの検証は手元の macOS で行う。Linux での確認は人間が行う。
-- 【機械】 SPEC.md はフェーズの途中で変えない。SPEC にあいまいさや矛盾を見つけたら、止まって報告する。
+- 【機械: INV-1】 SPEC.md はフェーズの途中で変えない。SPEC にあいまいさや矛盾を見つけたら、止まって報告する。
 - 【手順】 Bundle を生成した後に、SPEC.md や追跡ファイルを変更しない。
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
@@ -68,7 +68,7 @@
 
 ## ステップ
 - [x] 1. `compile --emit` の、持ち物が指すパスの有無の判定で、スキルの `path` はディレクトリでもあるとし、`review_docs`・`verify_script` は通常のファイルだけをあるとする（Red: 作業ディレクトリにあるスキルのディレクトリが、契約書の「人間が判断すること」に、ないものとして出る）（CMP-20）
-- [ ] 2. PLAN.md の作業手順の【機械】の行に、守らせている要件の ID を書き、その ID が SPEC.md の不変条件か実装済みの要件にあることを確かめる静的なテストを加える（Red: PLAN.md の【機械】の行に ID がない）（GATE-25）
+- [x] 2. PLAN.md の作業手順の【機械】の行に、守らせている要件の ID を書き、その ID が SPEC.md の不変条件か実装済みの要件にあることを確かめる静的なテストを加える（Red: PLAN.md の【機械】の行に ID がない）（GATE-25）
 - [ ] 3. `record-review` が、REJECT の Checker の出力の `REPRODUCE:` の行のコマンドを一時クローンで実行して、結果を査読の記録とイベントに残す。スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` に、REJECT のときの `REPRODUCE:` の書き方を加える（Red: `REPRODUCE:` の行のある REJECT の査読の記録に `reproduction` がない）（GATE-26）
 - [ ] 4. `docs/skill_collections.md` を置き、README.md・README.en.md から案内する（Red: `docs/skill_collections.md` がない）（DX-21）
 
