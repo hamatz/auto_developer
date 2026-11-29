@@ -240,6 +240,8 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--mock` | No | - | Run workers with simulated mock agents (for testing only) |
 | `--maker-cmd MAKER_CMD` | No | - | Command template to execute Maker in each team worker |
 | `--checker-cmd CHECKER_CMD` | No | - | Command template to execute Checker in each team worker |
+| `--team-maker-cmd TEAM=CMD` | No | `[]` | Per-team Maker command template (<team_id>=<cmd>; repeatable) |
+| `--team-checker-cmd TEAM=CMD` | No | `[]` | Per-team Checker command template (<team_id>=<cmd>; repeatable) |
 | `--maker-model MAKER_MODEL` | No | - | Model identifier for Maker |
 | `--checker-model CHECKER_MODEL` | No | - | Model identifier for Checker |
 | `--maker-family MAKER_FAMILY` | No | - | Explicit model family for Maker |

@@ -91,11 +91,15 @@ class CommandRunnerAdapter(RunnerAdapter):
         checker_cmd_template: str = "",
         timeout_sec: int = 600,
         cwd: Path | None = None,
+        maker_model: str | None = None,
+        checker_model: str | None = None,
     ) -> None:
         self.maker_cmd_template = maker_cmd_template
         self.checker_cmd_template = checker_cmd_template
         self.timeout_sec = timeout_sec
         self.cwd = cwd
+        self.maker_model = maker_model
+        self.checker_model = checker_model
         self.last_checker_output = ""
 
     def run_maker(self, task: Task, context: dict[str, Any]) -> tuple[int, str]:
@@ -123,8 +127,10 @@ class CommandRunnerAdapter(RunnerAdapter):
             )
             lessons_file.write_text(lessons_text, encoding="utf-8")
 
+            maker_model_str = str(self.maker_model or context.get("maker_model") or "")
             cmd_str = (
                 self.maker_cmd_template
+                .replace("{model}", maker_model_str)
                 .replace("{task_id}", str(task.task_id))
                 .replace("{task_title}", task.title)
                 .replace("{attempt}", str(context.get("attempt", 1)))
@@ -161,8 +167,10 @@ class CommandRunnerAdapter(RunnerAdapter):
     def run_checker(self, task: Task, diff: str, spec_content: str) -> tuple[bool, str]:
         if not self.checker_cmd_template:
             return False, "ERROR: No checker_cmd_template configured (Fail-Closed)"
+        checker_model_str = str(self.checker_model or "")
         cmd_str = (
             self.checker_cmd_template
+            .replace("{model}", checker_model_str)
             .replace("{task_id}", str(task.task_id))
             .replace("{task_title}", task.title)
         )

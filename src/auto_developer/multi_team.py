@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -3617,12 +3617,53 @@ def _format_worker_failure_message(
     return "\n".join(lines)
 
 
+def parse_team_cmd_overrides(
+    raw_specs: Sequence[str] | Mapping[str, str] | None,
+    *,
+    flag_name: str,
+    valid_team_ids: set[str],
+) -> tuple[dict[str, str], str | None]:
+    """--team-maker-cmd / --team-checker-cmd の <team_id>=<cmd> 指定を検証して辞書化する (TEAM-45)。"""
+    if not raw_specs:
+        return {}, None
+    parsed: dict[str, str] = {}
+    if isinstance(raw_specs, Mapping):
+        for raw_tid, raw_cmd in raw_specs.items():
+            tid = str(raw_tid).strip()
+            cmd_val = str(raw_cmd).strip()
+            if not tid:
+                return {}, f"TEAMS_RUN_ERROR: Invalid {flag_name} key {raw_tid!r}; team ID must not be empty."
+            if not cmd_val:
+                return {}, f"TEAMS_RUN_ERROR: Invalid {flag_name} value for team {tid!r}; command must not be empty."
+            if tid not in valid_team_ids:
+                return {}, f"TEAMS_RUN_ERROR: Unknown team ID {tid!r} in {flag_name} (not found in teams.json)."
+            parsed[tid] = cmd_val
+        return parsed, None
+
+    for spec in raw_specs:
+        if "=" not in spec:
+            return {}, f"TEAMS_RUN_ERROR: Invalid {flag_name} value {spec!r}; expected <team_id>=<cmd>."
+        raw_tid, raw_cmd = spec.split("=", 1)
+        tid = raw_tid.strip()
+        cmd_val = raw_cmd.strip()
+        if not tid:
+            return {}, f"TEAMS_RUN_ERROR: Invalid {flag_name} value {spec!r}; team ID must not be empty."
+        if not cmd_val:
+            return {}, f"TEAMS_RUN_ERROR: Invalid {flag_name} value {spec!r}; command must not be empty."
+        if tid not in valid_team_ids:
+            return {}, f"TEAMS_RUN_ERROR: Unknown team ID {tid!r} in {flag_name} (not found in teams.json)."
+        parsed[tid] = cmd_val
+    return parsed, None
+
+
 def run_teams_job(
     repo_dir: Path,
     job_id: str | None = None,
     *,
     maker_cmd: str = "",
     checker_cmd: str = "",
+    team_maker_cmds: Sequence[str] | Mapping[str, str] | None = None,
+    team_checker_cmds: Sequence[str] | Mapping[str, str] | None = None,
     maker_model: str | None = "gemini-3.8-flash",
     checker_model: str | None = "claude-opus-5.5",
     maker_family: str | None = None,
@@ -3645,17 +3686,6 @@ def run_teams_job(
     except ValueError as err:
         return None, 2, f"TEAMS_RUN_ERROR: {err}"
 
-    if not is_mock and (not maker_cmd or not checker_cmd):
-        return (
-            None,
-            2,
-            (
-                "CONFIG ERROR: In production mode, both Maker and Checker commands must be configured "
-                "(--maker-cmd and --checker-cmd).\n"
-                "Use --mock if you want to execute with simulated mock agents for testing."
-            ),
-        )
-
     try:
         manifest = load_teams_manifest(resolved_repo)
     except (FileNotFoundError, ManifestValidationError, OSError) as err:
@@ -3663,6 +3693,41 @@ def run_teams_job(
 
     if not manifest.teams:
         return None, 2, "TEAMS_CONFIG_ERROR: No teams defined in teams.json."
+
+    valid_team_ids = {team.id for team in manifest.teams}
+    team_maker_cmd_map, team_maker_err = parse_team_cmd_overrides(
+        team_maker_cmds,
+        flag_name="--team-maker-cmd",
+        valid_team_ids=valid_team_ids,
+    )
+    if team_maker_err is not None:
+        return None, 2, team_maker_err
+
+    team_checker_cmd_map, team_checker_err = parse_team_cmd_overrides(
+        team_checker_cmds,
+        flag_name="--team-checker-cmd",
+        valid_team_ids=valid_team_ids,
+    )
+    if team_checker_err is not None:
+        return None, 2, team_checker_err
+
+    if not is_mock:
+        missing_cmds: list[str] = []
+        for team in manifest.teams:
+            if not (team_maker_cmd_map.get(team.id) or maker_cmd):
+                missing_cmds.append(f"{team.id} (maker)")
+            if not (team_checker_cmd_map.get(team.id) or checker_cmd):
+                missing_cmds.append(f"{team.id} (checker)")
+        if missing_cmds:
+            return (
+                None,
+                2,
+                (
+                    "CONFIG ERROR: In production mode, Maker and Checker commands must be configured "
+                    f"for every team (missing: {', '.join(missing_cmds)}).\n"
+                    "Use --mock if you want to execute with simulated mock agents for testing."
+                ),
+            )
 
     norm_maker_model = maker_model.strip() if isinstance(maker_model, str) else ""
     norm_checker_model = checker_model.strip() if isinstance(checker_model, str) else ""
@@ -3673,9 +3738,9 @@ def run_teams_job(
         needs_global_maker = any(team.maker is None for team in manifest.teams)
         needs_global_checker = any(team.checker is None for team in manifest.teams)
         missing_models: list[str] = []
-        if maker_cmd and needs_global_maker and not norm_maker_model:
+        if needs_global_maker and not norm_maker_model:
             missing_models.append("--maker-model")
-        if checker_cmd and needs_global_checker and not norm_checker_model:
+        if needs_global_checker and not norm_checker_model:
             missing_models.append("--checker-model")
         if missing_models:
             flags = ", ".join(missing_models)
@@ -3841,10 +3906,12 @@ def run_teams_job(
             cmd.append("run")
             if is_mock:
                 cmd.append("--mock")
-            if maker_cmd:
-                cmd.extend(["--maker-cmd", maker_cmd])
-            if checker_cmd:
-                cmd.extend(["--checker-cmd", checker_cmd])
+            eff_maker_cmd = team_maker_cmd_map.get(team_id) or maker_cmd
+            eff_checker_cmd = team_checker_cmd_map.get(team_id) or checker_cmd
+            if eff_maker_cmd:
+                cmd.extend(["--maker-cmd", eff_maker_cmd])
+            if eff_checker_cmd:
+                cmd.extend(["--checker-cmd", eff_checker_cmd])
             if tm["maker_model"]:
                 cmd.extend(["--maker-model", tm["maker_model"]])
             if tm["maker_family_arg"] is not None:
