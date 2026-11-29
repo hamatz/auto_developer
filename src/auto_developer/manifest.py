@@ -894,11 +894,11 @@ def _hash_skill_path(repo_dir: Path, rel_path: str, field_name: str) -> str:
     return hashlib.sha256(manifest_bytes).hexdigest()
 
 
-def collect_checker_skill_copies(
+def collect_checker_skill_targets(
     repo_dir: Path,
     team_ctx: TeamContext,
-) -> list[tuple[str, bytes]]:
-    """Checker が使うスキル（skills と checker.skills）のうち path のあるものの写し用バイト列を返す (TEAM-40)。"""
+) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """Checker が使うスキル（skills と checker.skills）のうち path のあるものの写し用バイト列とディレクトリ一覧を返す (TEAM-40 / TEAM-42)。"""
     sources: list[tuple[list[dict[str, str]], str]] = [(team_ctx.skills, "skills.path")]
     if isinstance(team_ctx.checker, dict):
         checker_skills = team_ctx.checker.get("skills")
@@ -906,18 +906,32 @@ def collect_checker_skill_copies(
             sources.append((checker_skills, "checker.skills.path"))
 
     copies: list[tuple[str, bytes]] = []
+    dirs: list[str] = []
     seen_paths: set[str] = set()
+    seen_dirs: set[str] = set()
     for skill_list, field_name in sources:
         for item in skill_list:
             rel_path = item.get("path")
             if not isinstance(rel_path, str) or not rel_path:
                 continue
             is_dir, entries = _read_skill_path_entries(repo_dir, rel_path, field_name)
+            if is_dir and rel_path not in seen_dirs:
+                seen_dirs.add(rel_path)
+                dirs.append(rel_path)
             for entry_rel, file_bytes in entries:
                 dst_rel = f"{rel_path}/{entry_rel}" if is_dir else entry_rel
                 if dst_rel not in seen_paths:
                     seen_paths.add(dst_rel)
                     copies.append((dst_rel, file_bytes))
+    return copies, dirs
+
+
+def collect_checker_skill_copies(
+    repo_dir: Path,
+    team_ctx: TeamContext,
+) -> list[tuple[str, bytes]]:
+    """Checker が使うスキル（skills と checker.skills）のうち path のあるものの写し用バイト列を返す (TEAM-40)。"""
+    copies, _ = collect_checker_skill_targets(repo_dir, team_ctx)
     return copies
 
 

@@ -71,7 +71,7 @@
 ## ステップ
 - [x] 1. ダッシュボードのスナップショットで、再生の時刻をミリ秒の整数で計算し、イベントと区間に `t_ms` を出し、続くイベントの間を `t_ms` で 1000 以上にする（Red: 秒の浮動小数点の差で、続くイベントの間が 1 秒を下回る）（STAT-13）
 - [x] 2. ダッシュボードのガントチャートで、検証のイベントの `duration_sec` から検証の区間を描いて Maker と分け、縮めるのはどの区間にも当たらない間だけにし、縮めた帯を灰色にし、時間の内訳を示す（Red: 約 15 分の検証が、3 秒に縮めた帯として描かれる）（STAT-14）
-- [ ] 3. Checker のスキルの `path` が空のディレクトリのとき、`review-input` が `team_skills/` の下に空のディレクトリを作って通す（Red: 空のディレクトリのスキルで `TEAM_PROFILE_ERROR` になる）（TEAM-42）
+- [x] 3. Checker のスキルの `path` が空のディレクトリのとき、`review-input` が `team_skills/` の下に空のディレクトリを作って通す（Red: 空のディレクトリのスキルで `TEAM_PROFILE_ERROR` になる）（TEAM-42）
 - [ ] 4. 統合と片付けのときに、チームの worktree の検証のログ（`.dev/evidence/verify_logs/`）も `history/<team_id>/` に写し、`history_files` に入れる（Red: 片付けた後に、チームの検証のログが残っていない）（TEAM-43）
 - [ ] 5. `scripts/run_tests_parallel.py` を加え、`discover` と同じテストのモジュールを、モジュールごとに別のプロセスで並列に実行し、モジュールごとと合計の結果を示し、すべて通ったときだけ終了コード 0 にする（Red: `scripts/run_tests_parallel.py` がない）（DX-18）
 
