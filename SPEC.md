@@ -207,6 +207,8 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **GATE-23 Red-First の確認で、読み込みの例外をエラーとして数える（AUD-1012）**: GATE-20 の一時クローンでの実行で、対象のテストのファイルを読み込むときに起きた例外は、種類を問わず（`ImportError` に加え、`AttributeError`・`NameError`・`SyntaxError`・製品のモジュールが送出する例外など）、そのファイルのエラーとして数える。今は `ImportError` 以外の例外がランナーの外に出て、実行したテストが0件として扱われ、`NO_TESTS_RAN` で `NOT_RED` になる（`enforce` で、正しいステップを誤って止める）。
   - 結果の理由は、`ImportError` のときは今と同じ `IMPORT_ERROR`、それ以外は `UNHANDLED_EXCEPTION` とする。`reason_detail` に例外の型の名前を含める。
   - GATE-22（対象のファイルそのものだけを読み込む）は変えない。
+- [x] **GATE-24 `REPO_MODIFIED` の示し方（IDEA-044）**: Red-First の確認が `REPO_MODIFIED`（GATE-20）になったときの `reason_detail` に、実行の前後で状態が変わったパスだけを、重ねずに、パスの順に、変わり方（`added`・`modified`・`deleted`）とあわせて示す。今は、前後の状態の行をそのままつないでいて読みにくい（例: `PWNED.txt, PWNED.txt ?? src/m.py ?? tests/test_evil.py , src/m.py ?? tests/test_evil.py`）。
+  - 判定（`REPO_MODIFIED` になる条件）は変えない。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -479,6 +481,19 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `teams status --json`・`teams prepare --json` の `profile` にも、役ごとのスキルを示す（`sha256` は示さない。worktree の外で計算しないため）。
   - スキル（`/nightly-run`）に、Maker と Checker に、それぞれの役のスキルとチームのスキルを渡すことを書く。
 - [x] **TEAM-37 役ごとのスキルの保護**: どれかのチームのスキル（チームの `skills` と、役ごとの `skills`）の `path` に書いたファイル（ディレクトリなら、その下のすべてのファイル）を、保護ファイル（INV-1）として扱う。TEAM-30 と同じく、チェックポイントの時点の `teams.json` から読み、`verify-step` と `commit-step` の保護ファイルの検査で、追加・変更・削除を拒否する。
+- [x] **TEAM-38 チームのタスクの経過の記録を残す（IDEA-055）**: `teams integrate` がチームの Evidence Bundle を保全するとき、あわせて、各チームの worktree の中のイベントの記録（`.dev/metrics/events.jsonl`）と、査読の記録と履歴（`.dev/evidence/reviews/` の下のすべてのファイル）を、本体の `.dev/integration_jobs/<job_id>/history/<team_id>/` に、元の相対パスの形のまま写す。今は、これらが `teams cleanup` で worktree ごと消え、Bundle にも入らないので、片付けた後は、チームのタスクの試行の回数や REJECT の有無を確かめられない。
+  - 写したファイルのパスと SHA-256 の一覧を、ジョブの記録（`job.json`）の各チームの `history_files` に残す。
+  - `teams cleanup` は、統合していないジョブ（`--force` を含む）でも、worktree を消す前に、まだ写していなければ同じように写す。写せなかった場合は、`--force` がなければ消さずに止まる（`TEAM_CLEANUP_ERROR:`）。
+  - チームの Evidence Bundle の形式（`bundle_manifest.json` と中のファイル）は変えない。
+- [x] **TEAM-39 機械が使う担当範囲を Checker に示す（IDEA-057）**: チームの worktree の `review-input` が書く `team_profile.json` と、Evidence・査読の記録の `team_profile` に、機械の担当範囲の検査（BoundaryGuard）が実際に使う担当範囲（`owns`。`teams.json` の `owns` に、チームの計画ファイルを自動で加えたもの）と、計画ファイルのパス（`plan`）を加える。今は Checker に `teams.json` の `owns` しか渡らず、計画ファイルの完了の印（ツールが付ける）を、担当範囲の外の変更と見なす Checker がある（ad-team-trial のシナリオ 4 の REJECT）。
+  - スキル（`/nightly-run`）に、計画ファイルの完了の印はツールが付けるもので、担当範囲の中であることを書く。
+- [x] **TEAM-40 Checker のスキルの写し（IDEA-056）**: チームの worktree の `review-input` は、そのチームの Checker が使うスキル（チームの `skills` と `checker.skills`）のうち `path` のあるものの写しを、出力先の `team_skills/` の下に、元のパスの形のまま書く（ディレクトリなら、その下のすべてのファイル）。今は `team_profile.json` に名前・`path`・`sha256` が入るだけで、Checker にスキルが渡るかはエージェントの手順に任されている。
+  - 写したファイルの中身は、`team_profile.json` の `sha256`（TEAM-36 の求め方）と一致すること。一致しなければ、`review-input` を誤り（`TEAM_PROFILE_ERROR:`）とする。
+  - `path` のあるスキルがないチームでは、`team_skills/` を作らない（出力の形は今と同じ）。
+  - スキル（`/nightly-run`）に、Checker に `team_skills/` の下のファイルを渡すことを書く。
+- [x] **TEAM-41 チームの検証の設定を示す（IDEA-053）**: `teams status --json` と `teams prepare --json` の各チームの `profile` に、`verification` を加える。中身は、そのチームの worktree の `verify-step` が使う検証スクリプトのパス（`verify_script`。チームの `verify_script` があればそれ、なければリポジトリの `scripts/verify_local.sh`）、その出どころ（`source`: `team` か `repo`）、その検証スクリプトから読む Red-First の設定（`red_first`: `off`・`warn`・`enforce`。GATE-16）と制限時間（`verify_timeout`。DX-13）。今は、チームごとに Red-First の強さが違うこと（ad-team-trial のシナリオ 3・4 では、core は `warn`、cli は `enforce`）が見えない。
+  - 検証スクリプトの設定の行が読めない場合は、`teams` の各コマンドの読み込みの誤りにせず、`red_first`・`verify_timeout` を `null`、`error` に理由を示す。
+  - `profile` の既存の項目（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）の形は変えない。
 
 ### 4.9 REL — リリースと互換性
 
@@ -561,6 +576,12 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 保護ファイルの検査とテストの実行の間に、「プロジェクト固有の規則」の段を置く。段には、注釈にした例を2つ書く。1つは、使ってはいけない書き方（例: `eval(`）が `src/` にあれば失敗する検査、もう1つは、層をまたぐ読み込み（例: `domain` の下から `ui` を読み込む）があれば失敗する検査とする。例は既定では動かず、雛形のままでの挙動（保護ファイルの検査とテストの実行）は変えない。
   - 段の見出しの番号を `[1/3]`・`[2/3]`・`[3/3]` にする。
   - 雛形が `bash -n` で通り、`init` した直後の見本のプロジェクト（テストが1つある）で、終了コード 0 で通ること。
+- [x] **DX-17 検証の出力を試行ごとに残す（IDEA-045、AUD-1013）**: `verify-step` は、検証スクリプトの出力（標準出力と標準エラー）を、試行ごとに、Evidence の記録と同じ場所の下の `verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、前の試行のファイルを上書きしない。Evidence の記録と同じ場所とは、通常のリポジトリでは `.git/nightly_evidence/`、`.git` がファイルの worktree（チームの worktree）では `.dev/evidence/` である（`evidence.py` の決め方に従う）。`<番号>` は、そのディレクトリにあるファイルの番号の最大値の次（1 から始める）。検証の成功・失敗・打ち切り（DX-13）のどれでも書く。
+  - **作業ツリーを変えない**: ログを書いても、`verify-step` の前後で `git status --porcelain` は変わらず（GATE-9）、ログは作業ツリーの SHA（Evidence の `tree_sha`）にもコミットにも入らない。`.dev/` を `.gitignore` に書いていないリポジトリでも同じ。（Phase 84 の最初の案は `.dev/verify_logs/` に書き、`.dev/` を無視していないリポジトリでログがコミットに入るため、隔離した。）
+  - ファイルの先頭に、タスク・チェックポイント・開始と終了の時刻・終了コード（打ち切りなら、そのこと）・使った検証スクリプトのパス（TEAM-31 のチームの検証スクリプトを含む）を書く。
+  - 出力が 1 MiB を超える場合は、末尾の 1 MiB だけを残し、先頭を捨てたことをファイルの先頭に書く。
+  - 書いたファイルのパスを、標準エラーに `VERIFY_LOG: <パス>` の1行で示す。標準出力の形は変えない。
+  - 書き込みに失敗しても、検証の結果と終了コードは変えない（`VERIFY_LOG_WARNING:` で始まる警告を標準エラーに出す）。INV-4 の数え方、Evidence の発行は変えない。
 
 ### 4.11 STAT — 状態の表示
 
@@ -726,31 +747,27 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
      Phase 83 で G を閉じる（このリポジトリの検証スクリプトを red-first=enforce にし、監査の指摘 AUD-1011 を GATE-22 で直す）。あわせて T（チームの専門化）の最初として、teams.json にチームの持ち物（スキル・モデル・査読の文書・検証スクリプト）を宣言し、守り、使い、記録する（TEAM-29〜33）。影響分析と設計の判断は docs/contracts/phase83.md を参照。
      Phase 84 は、Phase 83 の後の監査の指摘 AUD-1012（GATE-22 の修正で、ImportError 以外の読み込みの例外が NOT_RED になる）を GATE-23 で直し、T の続きとして、Maker の作業の委任を INV-6 の検査の対象にし（TEAM-34・35）、役ごとのスキルと、その中身の記録と保護を入れる（TEAM-36・37）。あわせて、検証の出力を試行ごとに残す（DX-17、IDEA-045）。影響分析と設計の判断は docs/contracts/phase84.md を参照。
      Phase 84 の DX-17 は、ログを .dev/ の下に書く案が、.dev/ を無視していないリポジトリでログをコミットに入れてしまうので、ステップを隔離して延期した（フェーズの途中で SPEC を変えない）。
-     Phase 85 は、Phase 84 と ad-team-trial のシナリオ 3・4 で見つかった、記録と表示の穴を埋める小さなフェーズとする: 置き場所を直した DX-17（AUD-1013）、チームのタスクの経過の記録の保全（TEAM-38）、Checker に渡す担当範囲とスキル（TEAM-39・40）、チームの検証の設定の表示（TEAM-41）、REPO_MODIFIED の示し方（GATE-24）。影響分析と設計の判断は docs/contracts/phase85.md を参照。 -->
+     Phase 85 は、Phase 84 と ad-team-trial のシナリオ 3・4 で見つかった、記録と表示の穴を埋める小さなフェーズとする: 置き場所を直した DX-17（AUD-1013）、チームのタスクの経過の記録の保全（TEAM-38）、Checker に渡す担当範囲とスキル（TEAM-39・40）、チームの検証の設定の表示（TEAM-41）、REPO_MODIFIED の示し方（GATE-24）。影響分析と設計の判断は docs/contracts/phase85.md を参照。
+     Phase 86 は、ダッシュボードの時間の表示の誤り（STAT-13・STAT-14）、Phase 85 の後の小さな修正（TEAM-42・TEAM-43）、verify-step の待ち時間を縮める最初の一歩としてテストの並列実行のスクリプト（DX-18）を入れる。検証スクリプトの切り替えは、フェーズの後に人間が行う。影響分析と設計の判断は docs/contracts/phase86.md を参照。 -->
 
-### 5.1 Phase 85 — 記録と表示の穴を埋める（小さな修正）
+### 5.1 Phase 86 — ダッシュボードの時間の表示、小さな修正、テストの並列実行
 
-- [ ] **DX-17 検証の出力を試行ごとに残す（IDEA-045、AUD-1013）**: `verify-step` は、検証スクリプトの出力（標準出力と標準エラー）を、試行ごとに、Evidence の記録と同じ場所の下の `verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、前の試行のファイルを上書きしない。Evidence の記録と同じ場所とは、通常のリポジトリでは `.git/nightly_evidence/`、`.git` がファイルの worktree（チームの worktree）では `.dev/evidence/` である（`evidence.py` の決め方に従う）。`<番号>` は、そのディレクトリにあるファイルの番号の最大値の次（1 から始める）。検証の成功・失敗・打ち切り（DX-13）のどれでも書く。
-  - **作業ツリーを変えない**: ログを書いても、`verify-step` の前後で `git status --porcelain` は変わらず（GATE-9）、ログは作業ツリーの SHA（Evidence の `tree_sha`）にもコミットにも入らない。`.dev/` を `.gitignore` に書いていないリポジトリでも同じ。（Phase 84 の最初の案は `.dev/verify_logs/` に書き、`.dev/` を無視していないリポジトリでログがコミットに入るため、隔離した。）
-  - ファイルの先頭に、タスク・チェックポイント・開始と終了の時刻・終了コード（打ち切りなら、そのこと）・使った検証スクリプトのパス（TEAM-31 のチームの検証スクリプトを含む）を書く。
-  - 出力が 1 MiB を超える場合は、末尾の 1 MiB だけを残し、先頭を捨てたことをファイルの先頭に書く。
-  - 書いたファイルのパスを、標準エラーに `VERIFY_LOG: <パス>` の1行で示す。標準出力の形は変えない。
-  - 書き込みに失敗しても、検証の結果と終了コードは変えない（`VERIFY_LOG_WARNING:` で始まる警告を標準エラーに出す）。INV-4 の数え方、Evidence の発行は変えない。
-- [ ] **TEAM-38 チームのタスクの経過の記録を残す（IDEA-055）**: `teams integrate` がチームの Evidence Bundle を保全するとき、あわせて、各チームの worktree の中のイベントの記録（`.dev/metrics/events.jsonl`）と、査読の記録と履歴（`.dev/evidence/reviews/` の下のすべてのファイル）を、本体の `.dev/integration_jobs/<job_id>/history/<team_id>/` に、元の相対パスの形のまま写す。今は、これらが `teams cleanup` で worktree ごと消え、Bundle にも入らないので、片付けた後は、チームのタスクの試行の回数や REJECT の有無を確かめられない。
-  - 写したファイルのパスと SHA-256 の一覧を、ジョブの記録（`job.json`）の各チームの `history_files` に残す。
-  - `teams cleanup` は、統合していないジョブ（`--force` を含む）でも、worktree を消す前に、まだ写していなければ同じように写す。写せなかった場合は、`--force` がなければ消さずに止まる（`TEAM_CLEANUP_ERROR:`）。
-  - チームの Evidence Bundle の形式（`bundle_manifest.json` と中のファイル）は変えない。
-- [ ] **TEAM-39 機械が使う担当範囲を Checker に示す（IDEA-057）**: チームの worktree の `review-input` が書く `team_profile.json` と、Evidence・査読の記録の `team_profile` に、機械の担当範囲の検査（BoundaryGuard）が実際に使う担当範囲（`owns`。`teams.json` の `owns` に、チームの計画ファイルを自動で加えたもの）と、計画ファイルのパス（`plan`）を加える。今は Checker に `teams.json` の `owns` しか渡らず、計画ファイルの完了の印（ツールが付ける）を、担当範囲の外の変更と見なす Checker がある（ad-team-trial のシナリオ 4 の REJECT）。
-  - スキル（`/nightly-run`）に、計画ファイルの完了の印はツールが付けるもので、担当範囲の中であることを書く。
-- [ ] **TEAM-40 Checker のスキルの写し（IDEA-056）**: チームの worktree の `review-input` は、そのチームの Checker が使うスキル（チームの `skills` と `checker.skills`）のうち `path` のあるものの写しを、出力先の `team_skills/` の下に、元のパスの形のまま書く（ディレクトリなら、その下のすべてのファイル）。今は `team_profile.json` に名前・`path`・`sha256` が入るだけで、Checker にスキルが渡るかはエージェントの手順に任されている。
-  - 写したファイルの中身は、`team_profile.json` の `sha256`（TEAM-36 の求め方）と一致すること。一致しなければ、`review-input` を誤り（`TEAM_PROFILE_ERROR:`）とする。
-  - `path` のあるスキルがないチームでは、`team_skills/` を作らない（出力の形は今と同じ）。
-  - スキル（`/nightly-run`）に、Checker に `team_skills/` の下のファイルを渡すことを書く。
-- [ ] **TEAM-41 チームの検証の設定を示す（IDEA-053）**: `teams status --json` と `teams prepare --json` の各チームの `profile` に、`verification` を加える。中身は、そのチームの worktree の `verify-step` が使う検証スクリプトのパス（`verify_script`。チームの `verify_script` があればそれ、なければリポジトリの `scripts/verify_local.sh`）、その出どころ（`source`: `team` か `repo`）、その検証スクリプトから読む Red-First の設定（`red_first`: `off`・`warn`・`enforce`。GATE-16）と制限時間（`verify_timeout`。DX-13）。今は、チームごとに Red-First の強さが違うこと（ad-team-trial のシナリオ 3・4 では、core は `warn`、cli は `enforce`）が見えない。
-  - 検証スクリプトの設定の行が読めない場合は、`teams` の各コマンドの読み込みの誤りにせず、`red_first`・`verify_timeout` を `null`、`error` に理由を示す。
-  - `profile` の既存の項目（`skills`・`maker`・`checker`・`review_docs`・`verify_script`）の形は変えない。
-- [ ] **GATE-24 `REPO_MODIFIED` の示し方（IDEA-044）**: Red-First の確認が `REPO_MODIFIED`（GATE-20）になったときの `reason_detail` に、実行の前後で状態が変わったパスだけを、重ねずに、パスの順に、変わり方（`added`・`modified`・`deleted`）とあわせて示す。今は、前後の状態の行をそのままつないでいて読みにくい（例: `PWNED.txt, PWNED.txt ?? src/m.py ?? tests/test_evil.py , src/m.py ?? tests/test_evil.py`）。
-  - 判定（`REPO_MODIFIED` になる条件）は変えない。
+- [ ] **STAT-13 再生の時刻をミリ秒の整数で持つ（IDEA-059）**: ダッシュボードのスナップショット（`dashboard.py`）は、再生の時刻を、ミリ秒の整数で計算し、各イベントと区間に `t_ms`（と、今の `t` などの秒の値）を出す。続くイベントの間を最低 1 秒空ける（STAT-9）は、`t_ms` で 1000 以上とする。今は秒の浮動小数点を足し合わせているので、間隔が `0.9999999999999982` のように 1 秒をわずかに下回ることがあり、`tests/test_dx10_demo_teams.py` が時刻の値によって失敗する（Phase 85 のステップ 1・5 の1回目の検証）。
+  - 再生の画面（JavaScript）は、`t_ms` があればそれを使う。
+- [ ] **STAT-14 ガントチャートが時間の使い方を正しく示す（IDEA-061）**: ダッシュボードのガントチャートで、Maker・検証・Checker の区間を、実際の長さの比で区別できるように描く。今は、10 分を超える間を一律 3 秒に縮める（`_GAP_THRESHOLD_SEC`）ため、毎回約 15 分かかる検証が 3 秒の帯に押し込まれ、約 1 分の Checker の区間が支配的に見える。縮めた帯もレビューと同じ色で描かれている。
+  - スナップショットの検証のイベントに、所要時間（`duration_sec`）を渡す。ガントチャートは、検証の区間を「終わりの時刻 − 所要時間」から終わりの時刻まで、検証の色で描き、タスクの開始からその始まりまでを Maker の色で描く。
+  - 縮めてよいのは、Maker・検証・Checker のどの区間にも当たらない間だけとする。区間の中を縮める場合は、その区間の実際の長さを文字で示す（例: `verify 15m`）。区間の長さの比は、縮めた後も、Maker・検証・Checker の間で保つ（縮める割合を区間の種類で変えない）。
+  - 縮めた帯は、Maker・検証・Checker のどの色とも違う色（灰色）で描く。
+  - ガントチャートの近くに、全体の時間の内訳（Maker・検証・Checker それぞれの実際の合計の時間と割合）を示す。
+- [ ] **TEAM-42 空のディレクトリのスキルの写し（AUD-1014）**: Checker のスキルの `path` が、ファイルを1つも含まないディレクトリのとき、`review-input` は `team_skills/` の下にそのディレクトリを作り（空のまま）、TEAM-36 の空のディレクトリの SHA-256（空の列の SHA-256）と一致するとして通す。今は、写すファイルがないのでディレクトリができず、`team_profile.json` の `sha256` の確かめで「存在しない」の誤り（`TEAM_PROFILE_ERROR:`）になる。
+- [ ] **TEAM-43 チームの検証のログも残す（IDEA-060）**: TEAM-38 で、統合と片付けのときに `.dev/integration_jobs/<job_id>/history/<team_id>/` に写す対象に、チームの worktree の検証のログ（DX-17。`.dev/evidence/verify_logs/` の下のすべてのファイル）を加え、`history_files` に入れる。
+- [ ] **DX-18 テストのモジュールを並列に実行するスクリプト（IDEA-058）**: `scripts/run_tests_parallel.py`（標準ライブラリだけ）を加える。`python -m unittest discover -s tests -p "test_*.py"` が見つけるのと同じテストのモジュールを、モジュールごとに別のプロセス（`python -m unittest <モジュール>`。作業ディレクトリはリポジトリの最上位、`PYTHONPATH` の先頭に `tests`）で、並列に実行する。今の検証スクリプトは全テストを1つのプロセスで順に実行していて、検証の時間の大半（macOS で約 15 分）を占める。Linux の4コアの環境での試しでは、4並列で約 207 秒から 83 秒になり、失敗したモジュールはなかった（コアの数を超える8並列は 97 秒で、かえって遅い）。
+  - 並列の数は `--jobs <数>`、なければ環境変数 `AUTO_DEV_TEST_JOBS`、なければ CPU の数とする。`--jobs 1` は順に実行する。
+  - 子のプロセスには、親のプロセスと同じ環境変数を渡す（`AUTO_DEV_REQUIRE_SANDBOX` など）。
+  - 実行の順は、テストのファイルの大きさの大きい順とする（長いモジュールを先に始める）。
+  - 出力は、モジュールごとに1行（モジュール名、結果、テストの数、所要時間）と、失敗したモジュールの出力の全文、最後に合計（モジュールの数、テストの数、失敗・エラー・スキップの数、所要時間）。
+  - 終了コードは、すべてのモジュールが通り、テストが1件以上実行されたときだけ 0 とし、それ以外は 1 とする。モジュールを読み込めない場合も失敗として数える。
+  - 検証スクリプト（`scripts/verify_local.sh`。保護ファイル）をこのスクリプトに切り替えるのは、フェーズの後に人間が行う（macOS と CI の所要時間を確かめてから）。CI の Ubuntu では、Phase 69 で、スレッドの数を数える `RLIMIT_NPROC` の上限に当たった前例がある。並列の数は `AUTO_DEV_TEST_JOBS` で下げられるようにしておく。
 
 ## 6. スコープ外
 

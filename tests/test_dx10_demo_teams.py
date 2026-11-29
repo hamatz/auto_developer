@@ -216,13 +216,13 @@ class TestDx10DemoTeamsCommand(unittest.TestCase):
                 dash_events = embedded.get("events", [])
                 self.assertGreaterEqual(len(dash_events), 2)
                 self.assertGreaterEqual(
-                    float(embedded.get("duration", 0.0)),
-                    float(max(0, len(dash_events) - 1)),
+                    int(embedded.get("duration_ms", 0)),
+                    max(0, len(dash_events) - 1) * 1000,
                 )
                 for idx in range(1, len(dash_events)):
                     self.assertGreaterEqual(
-                        float(dash_events[idx]["t"]) - float(dash_events[idx - 1]["t"]),
-                        1.0,
+                        int(dash_events[idx]["t_ms"]) - int(dash_events[idx - 1]["t_ms"]),
+                        1000,
                     )
             finally:
                 if kept_dir is not None and kept_dir.exists():

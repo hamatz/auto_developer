@@ -25,7 +25,7 @@ from auto_developer.manifest import (
     TeamContext,
     TeamManifest,
     build_team_profile_payload,
-    collect_checker_skill_copies,
+    collect_checker_skill_targets,
     load_teams_manifest,
     resolve_team_context,
     verify_copied_checker_skills_sha256,
@@ -2660,10 +2660,11 @@ def main(argv: list[str] | None = None) -> int:
         team_profile_payload: dict[str, Any] | None = None
         team_doc_copies: list[tuple[str, bytes]] = []
         team_skill_copies: list[tuple[str, bytes]] = []
+        team_skill_dirs: list[str] = []
         if team_ctx is not None:
             try:
                 team_profile_payload, team_doc_copies = build_team_profile_payload(work_dir, team_ctx)
-                team_skill_copies = collect_checker_skill_copies(work_dir, team_ctx)
+                team_skill_copies, team_skill_dirs = collect_checker_skill_targets(work_dir, team_ctx)
             except ManifestValidationError as profile_err:
                 print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
                 return 3
@@ -2706,8 +2707,10 @@ def main(argv: list[str] | None = None) -> int:
                 team_skills_dir.unlink()
             elif team_skills_dir.exists():
                 shutil.rmtree(team_skills_dir)
-            if team_skill_copies:
+            if team_skill_copies or team_skill_dirs:
                 team_skills_dir.mkdir(parents=True, exist_ok=True)
+                for skill_dir_rel in team_skill_dirs:
+                    (team_skills_dir / skill_dir_rel).mkdir(parents=True, exist_ok=True)
                 for skill_rel, skill_bytes in team_skill_copies:
                     dst = team_skills_dir / skill_rel
                     dst.parent.mkdir(parents=True, exist_ok=True)

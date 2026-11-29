@@ -21,6 +21,9 @@ DASHBOARD_CONFIG_REL = Path(".dev") / "dashboard.json"
 _GAP_THRESHOLD_SEC = 600.0
 _COMPRESSED_GAP_SEC = 3.0
 _MIN_EVENT_GAP_SEC = 1.0
+_GAP_THRESHOLD_MS = 600_000
+_COMPRESSED_GAP_MS = 3_000
+_MIN_EVENT_GAP_MS = 1_000
 _TEAM_SCOPED_EVENTS = frozenset({
     "task_start",
     "verify_step",
@@ -70,6 +73,25 @@ def _parse_ts_seconds(ev: dict[str, Any]) -> float | None:
     return None
 
 
+def _parse_ts_ms(ev: dict[str, Any]) -> int | None:
+    for key, scale in (("ts_ms", 1.0), ("ts", 1000.0)):
+        raw = ev.get(key)
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            try:
+                val = float(raw) * scale
+            except OverflowError:
+                continue
+            if math.isfinite(val):
+                return round(val)
+    raw_iso = ev.get("timestamp")
+    if isinstance(raw_iso, str) and raw_iso.strip():
+        try:
+            return round(datetime.fromisoformat(raw_iso.strip()).timestamp() * 1000.0)
+        except ValueError:
+            return None
+    return None
+
+
 def _format_gap_label(seconds: float) -> str:
     mins = round(seconds / 60.0)
     if mins >= 60:
@@ -77,6 +99,35 @@ def _format_gap_label(seconds: float) -> str:
         rem = mins % 60
         return f"+{hours}h{rem:02d}m gap" if rem else f"+{hours}h gap"
     return f"+{mins}m gap"
+
+
+def _parse_duration_sec(ev: dict[str, Any]) -> float | None:
+    raw = ev.get("duration_sec")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        val = float(raw)
+        if math.isfinite(val) and val >= 0.0:
+            return val
+    return None
+
+
+def _format_duration_compact(seconds: float) -> str:
+    total = max(0, round(seconds))
+    if total < 60:
+        return f"{total}s"
+    if total < 3600:
+        mins, secs = divmod(total, 60)
+        return f"{mins}m{secs:02d}s" if secs else f"{mins}m"
+    hours, rem = divmod(total, 3600)
+    mins = rem // 60
+    return f"{hours}h{mins:02d}m" if mins else f"{hours}h"
+
+
+def _resolve_event_lane(ev: dict[str, Any], is_teams: bool) -> str | None:
+    ev_name = str(ev.get("event") or "")
+    team_val = ev.get("team")
+    if not is_teams and not team_val and ev_name in _TEAM_SCOPED_EVENTS:
+        return "plan"
+    return str(team_val) if team_val else None
 
 
 def _event_source(ev_name: str) -> str:
@@ -248,37 +299,121 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
             if not default_checker and ev_meta.get("checker_model"):
                 default_checker = str(ev_meta["checker_model"])
 
+    has_following_review: dict[int, bool] = {}
+    for idx, ev in enumerate(timeline_raw):
+        if str(ev.get("event") or "") == "verify_step" and ev.get("result") == "PASSED":
+            lane_i = _resolve_event_lane(ev, is_teams)
+            followed = False
+            if lane_i:
+                for j in range(idx + 1, len(timeline_raw)):
+                    ev_j = timeline_raw[j]
+                    if _resolve_event_lane(ev_j, is_teams) != lane_i:
+                        continue
+                    name_j = str(ev_j.get("event") or "")
+                    if name_j == "checker_review":
+                        followed = True
+                        break
+                    if name_j in ("task_start", "verify_step", "commit_step", "rollback_step"):
+                        break
+            has_following_review[idx] = followed
+
     events_out: list[dict[str, Any]] = []
     gaps_out: list[dict[str, Any]] = []
-    replay_t = 0.0
-    prev_real_t: float | None = None
+    replay_t_ms = 0
+    prev_real_t_ms: int | None = None
+    active_maker: dict[str, bool] = {}
+    active_checker: dict[str, bool] = {}
+    open_maker_ms: dict[str, int | None] = {}
+    last_verify_ms: dict[str, int | None] = {}
+    maker_total_ms = 0
+    verify_total_ms = 0
+    checker_total_ms = 0
 
-    for ev in timeline_raw:
-        real_t = _parse_ts_seconds(ev)
+    for idx, ev in enumerate(timeline_raw):
+        real_t_ms = _parse_ts_ms(ev)
+        ev_name = str(ev.get("event") or "")
+        lane = _resolve_event_lane(ev, is_teams)
+        dur_sec = _parse_duration_sec(ev) if ev_name == "verify_step" else None
+        dur_ms = round(dur_sec * 1000.0) if dur_sec is not None else 0
+
         if events_out:
-            if prev_real_t is not None and real_t is not None:
-                delta = max(0.0, real_t - prev_real_t)
-                if delta > _GAP_THRESHOLD_SEC:
-                    gap_start = replay_t
-                    replay_t += _COMPRESSED_GAP_SEC
+            if prev_real_t_ms is not None and real_t_ms is not None:
+                delta_ms = max(0, real_t_ms - prev_real_t_ms)
+                any_active = bool(active_maker) or bool(active_checker)
+                if not any_active and ev_name == "verify_step" and dur_ms > 0:
+                    verify_start_ms = real_t_ms - dur_ms
+                    idle_ms = max(0, verify_start_ms - prev_real_t_ms)
+                    if idle_ms > _GAP_THRESHOLD_MS:
+                        gap_start_ms = replay_t_ms
+                        replay_t_ms += _COMPRESSED_GAP_MS
+                        gaps_out.append({
+                            "t0": round(gap_start_ms / 1000.0, 3),
+                            "t1": round(replay_t_ms / 1000.0, 3),
+                            "t0_ms": gap_start_ms,
+                            "t1_ms": replay_t_ms,
+                            "real_gap": round(idle_ms / 1000.0, 1),
+                            "label": _format_gap_label(idle_ms / 1000.0),
+                        })
+                        verify_span_ms = max(
+                            _MIN_EVENT_GAP_MS,
+                            real_t_ms - max(prev_real_t_ms, verify_start_ms),
+                        )
+                        replay_t_ms += verify_span_ms
+                    else:
+                        replay_t_ms += max(_MIN_EVENT_GAP_MS, delta_ms)
+                elif not any_active and delta_ms > _GAP_THRESHOLD_MS:
+                    gap_start_ms = replay_t_ms
+                    replay_t_ms += _COMPRESSED_GAP_MS
                     gaps_out.append({
-                        "t0": round(gap_start, 3),
-                        "t1": round(replay_t, 3),
-                        "real_gap": round(delta, 1),
-                        "label": _format_gap_label(delta),
+                        "t0": round(gap_start_ms / 1000.0, 3),
+                        "t1": round(replay_t_ms / 1000.0, 3),
+                        "t0_ms": gap_start_ms,
+                        "t1_ms": replay_t_ms,
+                        "real_gap": round(delta_ms / 1000.0, 1),
+                        "label": _format_gap_label(delta_ms / 1000.0),
                     })
                 else:
-                    replay_t += max(_MIN_EVENT_GAP_SEC, delta)
+                    replay_t_ms += max(_MIN_EVENT_GAP_MS, delta_ms)
             else:
-                replay_t += _MIN_EVENT_GAP_SEC
-        if real_t is not None:
-            prev_real_t = real_t
+                replay_t_ms += _MIN_EVENT_GAP_MS
+        if real_t_ms is not None:
+            prev_real_t_ms = real_t_ms
 
-        ev_name = str(ev.get("event") or "")
+        if lane:
+            if ev_name == "task_start":
+                active_maker[lane] = True
+                active_checker.pop(lane, None)
+                open_maker_ms[lane] = real_t_ms
+                last_verify_ms.pop(lane, None)
+            elif ev_name == "verify_step":
+                verify_total_ms += dur_ms
+                start_ms = open_maker_ms.pop(lane, None)
+                if start_ms is not None and real_t_ms is not None:
+                    maker_total_ms += max(0, (real_t_ms - dur_ms) - start_ms)
+                active_maker.pop(lane, None)
+                if has_following_review.get(idx):
+                    active_checker[lane] = True
+                    last_verify_ms[lane] = real_t_ms
+                else:
+                    active_checker.pop(lane, None)
+                    last_verify_ms.pop(lane, None)
+            elif ev_name == "checker_review":
+                v_end_ms = last_verify_ms.pop(lane, None)
+                if v_end_ms is not None and real_t_ms is not None:
+                    checker_total_ms += max(0, real_t_ms - v_end_ms)
+                active_checker.pop(lane, None)
+                active_maker.pop(lane, None)
+                open_maker_ms.pop(lane, None)
+            elif ev_name in ("commit_step", "rollback_step"):
+                start_ms = open_maker_ms.pop(lane, None)
+                if start_ms is not None and real_t_ms is not None:
+                    maker_total_ms += max(0, real_t_ms - start_ms)
+                active_maker.pop(lane, None)
+                active_checker.pop(lane, None)
+                last_verify_ms.pop(lane, None)
+
         kind = _EVENT_KIND_MAP.get(ev_name, ev_name)
-        team_val = ev.get("team")
-        if not is_teams and not team_val and ev_name in _TEAM_SCOPED_EVENTS:
-            team_val = "plan"
+        team_val = lane
         task_val = str(ev["task_id"]) if ev.get("task_id") is not None else None
         commit_raw = ev.get("commit")
         commit_short = str(commit_raw)[:7] if commit_raw else None
@@ -290,8 +425,9 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
                 or f"Task {task_val}"
             )
 
-        events_out.append({
-            "t": round(replay_t, 3),
+        ev_out: dict[str, Any] = {
+            "t": round(replay_t_ms / 1000.0, 3),
+            "t_ms": replay_t_ms,
             "kind": kind,
             "team": str(team_val) if team_val else None,
             "task": task_val,
@@ -308,9 +444,24 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
             "maker_model": ev.get("maker_model"),
             "checker_model": ev.get("checker_model") or ev.get("model"),
             "src": _event_source(ev_name),
-        })
+        }
+        if dur_sec is not None:
+            ev_out["duration_sec"] = round(dur_sec, 3)
+        events_out.append(ev_out)
 
-    duration = round(replay_t, 3) if events_out else 0.0
+    total_active_ms = maker_total_ms + verify_total_ms + checker_total_ms
+    time_breakdown = {
+        "maker_sec": round(maker_total_ms / 1000.0, 2),
+        "verify_sec": round(verify_total_ms / 1000.0, 2),
+        "checker_sec": round(checker_total_ms / 1000.0, 2),
+        "total_sec": round(total_active_ms / 1000.0, 2),
+        "maker_pct": round(maker_total_ms * 100.0 / total_active_ms, 1) if total_active_ms > 0 else 0.0,
+        "verify_pct": round(verify_total_ms * 100.0 / total_active_ms, 1) if total_active_ms > 0 else 0.0,
+        "checker_pct": round(checker_total_ms * 100.0 / total_active_ms, 1) if total_active_ms > 0 else 0.0,
+    }
+
+    duration_ms = replay_t_ms if events_out else 0
+    duration = round(duration_ms / 1000.0, 3) if events_out else 0.0
     timeline_quarantines = {
         str(ev["quarantine_branch"]).strip()
         for ev in timeline_raw
@@ -347,6 +498,8 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
         "teams": teams_out,
         "requirements": requirements_out,
         "duration": duration,
+        "duration_ms": duration_ms,
+        "time_breakdown": time_breakdown,
         "gaps": gaps_out,
         "events": events_out,
         "attention": attention_out,
@@ -426,6 +579,15 @@ def render_dashboard_html(
     reqs_total = len(payload.get("requirements") or [])
     reqs_wrap_style = "" if reqs_total > 0 else ' style="display:none"'
     snapshot_json = _safe_json_for_script(payload)
+    bd = payload["time_breakdown"]
+    breakdown_html = (
+        '<div class="g-breakdown" id="g-breakdown">'
+        '<span class="g-bd-title">Time breakdown:</span>'
+        f'<span><i style="background:var(--maker)"></i>Maker <strong>{_e(_format_duration_compact(bd["maker_sec"]))}</strong> ({bd["maker_pct"]:.1f}%)</span>'
+        f'<span><i style="background:#7C3AED"></i>Verify <strong>{_e(_format_duration_compact(bd["verify_sec"]))}</strong> ({bd["verify_pct"]:.1f}%)</span>'
+        f'<span><i style="background:var(--review)"></i>Checker <strong>{_e(_format_duration_compact(bd["checker_sec"]))}</strong> ({bd["checker_pct"]:.1f}%)</span>'
+        "</div>"
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -440,6 +602,7 @@ def render_dashboard_html(
     --ink: #18181B; --ink2: #52525B; --muted: #8E8D86;
     --maker: #2563EB; --maker-bg: #EFF6FF;
     --review: #D97706; --review-bg: #FFFBEB;
+    --gap: #71717A; --gap-bg: #E4E4E7;
     --bad: #E11D48; --bad-bg: #FFF1F2;
     --ok: #059669; --ok-bg: #ECFDF5;
     --display: 'Futura','Century Gothic','Avenir Next',-apple-system,BlinkMacSystemFont,sans-serif;
@@ -483,9 +646,12 @@ def render_dashboard_html(
   .gantt svg {{ width: 100%; display: block; }}
   .g-label {{ font-family: var(--mono); font-size: 10px; fill: var(--ink2); }}
   .g-axis {{ font-family: var(--mono); font-size: 9px; fill: var(--muted); }}
-  .g-gap {{ font-family: var(--mono); font-size: 8.5px; fill: var(--review); font-weight: 700; }}
+  .g-gap {{ font-family: var(--mono); font-size: 8.5px; fill: var(--gap); font-weight: 700; }}
   .g-legend {{ display: flex; gap: 14px; font-family: var(--mono); font-size: 10px; color: var(--ink2); margin-top: 4px; flex-wrap: wrap; }}
   .g-legend i {{ display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }}
+  .g-breakdown {{ display: flex; gap: 14px; font-family: var(--mono); font-size: 10px; color: var(--ink2); margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); flex-wrap: wrap; align-items: center; }}
+  .g-breakdown .g-bd-title {{ font-weight: 700; color: var(--ink); }}
+  .g-breakdown i {{ display: inline-block; width: 10px; height: 8px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }}
   svg.wires {{ position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }}
   .wire {{ fill: none; stroke: #D2D0C6; stroke-width: 2.2; transition: stroke .3s; }}
   .wire.active {{ stroke: #93C5FD; stroke-width: 2.8; }}
@@ -589,7 +755,8 @@ def render_dashboard_html(
     </div>
     <div class="gantt" id="gantt" title="Click to jump to a moment">
       <svg id="gantt-svg"></svg>
-      <div class="g-legend"><span><i style="background:var(--maker)"></i>Maker</span><span><i style="background:#7C3AED"></i>verify_local.sh</span><span><i style="background:var(--review)"></i>Checker review</span><span><i style="background:var(--bad)"></i>failed / rejected</span><span><i style="background:var(--ok);border-radius:50%"></i>commit (evidence consumed)</span><span><i style="background:var(--ink)"></i>integration</span><span><i style="background:var(--review);opacity:.35"></i>&gt;10m gap compressed</span></div>
+      <div class="g-legend"><span><i style="background:var(--maker)"></i>Maker</span><span><i style="background:#7C3AED"></i>verify_local.sh</span><span><i style="background:var(--review)"></i>Checker review</span><span><i style="background:var(--bad)"></i>failed / rejected</span><span><i style="background:var(--ok);border-radius:50%"></i>commit (evidence consumed)</span><span><i style="background:var(--ink)"></i>integration</span><span><i style="background:var(--gap);opacity:.55"></i>&gt;10m gap compressed</span></div>
+      {breakdown_html}
     </div>
     <div class="ticker"><span class="tag">STREAM</span><span id="ticker"></span></div>
     <div class="player">
@@ -618,7 +785,11 @@ def render_dashboard_html(
 <script>
 (() => {{
   const S = JSON.parse(document.getElementById('snapshot').textContent);
-  const EV = (S.events || []).slice().sort((a, b) => a.t - b.t);
+  const evT = e => (typeof e.t_ms === 'number' && Number.isFinite(e.t_ms)) ? e.t_ms / 1000 : (Number(e.t) || 0);
+  const gapT0 = g => (typeof g.t0_ms === 'number' && Number.isFinite(g.t0_ms)) ? g.t0_ms / 1000 : (Number(g.t0) || 0);
+  const gapT1 = g => (typeof g.t1_ms === 'number' && Number.isFinite(g.t1_ms)) ? g.t1_ms / 1000 : (Number(g.t1) || 0);
+  const DUR = (typeof S.duration_ms === 'number' && Number.isFinite(S.duration_ms)) ? S.duration_ms / 1000 : (Number(S.duration) || 0);
+  const EV = (S.events || []).slice().sort((a, b) => evT(a) - evT(b));
   const REQS = S.requirements || [];
   const reqMap = {{}};
   REQS.forEach(r => {{ if (r && r.id) reqMap[r.id] = r; }});
@@ -648,7 +819,7 @@ def render_dashboard_html(
     const st = {{ started: {{}}, verifyCounts: {{}}, teams: {{}}, gate: 'idle', gateReason: '', rc: null, merged: [], commits: [], log: [], reviews: 0, retries: 0, quarantined: 0, tasksDone: 0, edges: {{}}, last: null }};
     (S.teams || []).forEach(tm => st.teams[tm.id] = {{ phase: 'idle', task: null, attempt: 1, bots: [], done: {{}}, failed: {{}}, note: '' }});
     for (const e of EV) {{
-      if (e.t > T) break;
+      if (evT(e) > T) break;
       st.last = e;
       const tm = e.team ? st.teams[e.team] : null;
       const retire = () => {{ if (tm) tm.bots.forEach(b => {{ if (b.s === 'work') b.s = 'retired'; }}); }};
@@ -851,7 +1022,7 @@ def render_dashboard_html(
     document.getElementById('loc').textContent = (loc >= 0 ? '+' : '') + loc;
 
     // log
-    document.getElementById('log').innerHTML = st.log.slice().reverse().map(e => `<div><span class="t">${{fmt(e.t)}}</span>${{esc(describe(e))}}<span class="src">${{esc(e.src)}}</span></div>`).join('');
+    document.getElementById('log').innerHTML = st.log.slice().reverse().map(e => `<div><span class="t">${{fmt(evT(e))}}</span>${{esc(describe(e))}}<span class="src">${{esc(e.src)}}</span></div>`).join('');
     document.getElementById('ticker').textContent = st.last
       ? describe(st.last)
       : (EV.length ? 'Press play to replay the night, or drag the timeline.' : 'No timeline events yet — showing current backlog and attention items.');
@@ -880,7 +1051,7 @@ def render_dashboard_html(
   const gsvg = document.getElementById('gantt-svg');
   const GW = 1000 - 28, GH = G.top + lanes.length * G.lane + 16;
   gsvg.setAttribute('viewBox', `0 0 ${{GW}} ${{GH}}`); gsvg.style.height = GH + 'px';
-  const gx = t => G.left + (S.duration > 0 ? (t / S.duration) : 0) * (GW - G.left - G.right);
+  const gx = t => G.left + (DUR > 0 ? (t / DUR) : 0) * (GW - G.left - G.right);
 
   const segs = [];
   const open = {{}};
@@ -888,28 +1059,52 @@ def render_dashboard_html(
   EV.forEach(e => {{
     const lane = e.team || (['integration_start','merge','reverify','rc_tag','integration_failed'].includes(e.kind) ? 'integration' : null);
     if (!lane) return;
-    if (e.kind === 'task_start') open[lane] = {{ kind: 'maker', t0: e.t }};
+    const et = evT(e);
+    if (e.kind === 'task_start') {{ open[lane] = {{ kind: 'maker', t0: et }}; lastVerifyT[lane] = null; }}
     if (e.kind === 'verify') {{
-      if (open[lane] && open[lane].kind === 'maker') segs.push({{ lane, kind: 'maker', t0: open[lane].t0, t1: e.t }});
-      segs.push({{ lane, kind: e.result === 'PASSED' ? 'verify' : 'bad', t0: e.t, t1: e.t + 0.15, mark: true }});
-      lastVerifyT[lane] = e.t;
+      const dur = (typeof e.duration_sec === 'number' && Number.isFinite(e.duration_sec) && e.duration_sec > 0) ? e.duration_sec : 0;
+      const vStart = dur > 0 ? Math.max(open[lane] ? open[lane].t0 : 0, et - dur) : et;
+      if (open[lane] && open[lane].kind === 'maker' && vStart > open[lane].t0) {{
+        segs.push({{ lane, kind: 'maker', t0: open[lane].t0, t1: vStart }});
+      }}
+      if (dur > 0) {{
+        segs.push({{ lane, kind: e.result === 'PASSED' ? 'verify' : 'bad', t0: vStart, t1: et }});
+      }} else {{
+        segs.push({{ lane, kind: e.result === 'PASSED' ? 'verify' : 'bad', t0: et, t1: et + 0.15, mark: true }});
+      }}
+      lastVerifyT[lane] = e.result === 'PASSED' ? et : null;
       open[lane] = null;
     }}
     if (e.kind === 'review') {{
-      const t0 = lastVerifyT[lane] != null ? lastVerifyT[lane] : e.t;
-      segs.push({{ lane, kind: e.decision === 'APPROVE' ? 'review' : 'bad', t0, t1: e.t }});
+      const t0 = lastVerifyT[lane] != null ? lastVerifyT[lane] : et;
+      segs.push({{ lane, kind: e.decision === 'APPROVE' ? 'review' : 'bad', t0, t1: et }});
+      lastVerifyT[lane] = null;
       open[lane] = null;
     }}
-    if (e.kind === 'commit') segs.push({{ lane, kind: 'commit', t0: e.t, t1: e.t, dot: true }});
-    if (e.kind === 'rollback') segs.push({{ lane, kind: 'bad', t0: e.t, t1: e.t, dot: true }});
-    if (e.kind === 'integration_start') open.integration = {{ t0: e.t }};
+    if (e.kind === 'commit') {{
+      if (open[lane] && open[lane].kind === 'maker' && et > open[lane].t0) {{
+        segs.push({{ lane, kind: 'maker', t0: open[lane].t0, t1: et }});
+      }}
+      open[lane] = null;
+      lastVerifyT[lane] = null;
+      segs.push({{ lane, kind: 'commit', t0: et, t1: et, dot: true }});
+    }}
+    if (e.kind === 'rollback') {{
+      if (open[lane] && open[lane].kind === 'maker' && et > open[lane].t0) {{
+        segs.push({{ lane, kind: 'maker', t0: open[lane].t0, t1: et }});
+      }}
+      open[lane] = null;
+      lastVerifyT[lane] = null;
+      segs.push({{ lane, kind: 'bad', t0: et, t1: et, dot: true }});
+    }}
+    if (e.kind === 'integration_start') open.integration = {{ t0: et }};
     if (e.kind === 'rc_tag') {{
-      if (open.integration) segs.push({{ lane, kind: 'integration', t0: open.integration.t0, t1: e.t }});
-      segs.push({{ lane, kind: 'commit', t0: e.t, t1: e.t, dot: true }});
+      if (open.integration) segs.push({{ lane, kind: 'integration', t0: open.integration.t0, t1: et }});
+      segs.push({{ lane, kind: 'commit', t0: et, t1: et, dot: true }});
     }}
     if (e.kind === 'integration_failed') {{
-      if (open.integration) segs.push({{ lane, kind: 'bad', t0: open.integration.t0, t1: e.t }});
-      segs.push({{ lane, kind: 'bad', t0: e.t, t1: e.t, dot: true }});
+      if (open.integration) segs.push({{ lane, kind: 'bad', t0: open.integration.t0, t1: et }});
+      segs.push({{ lane, kind: 'bad', t0: et, t1: et, dot: true }});
     }}
   }});
   const COL = {{ maker: 'var(--maker)', verify: '#7C3AED', review: 'var(--review)', bad: 'var(--bad)', commit: 'var(--ok)', integration: 'var(--ink)' }};
@@ -917,7 +1112,7 @@ def render_dashboard_html(
     let h = '';
     let lastGapLabelRight = -Infinity;
     (S.gaps || []).forEach(g => {{
-      const x0 = gx(g.t0), x1 = gx(g.t1);
+      const x0 = gx(gapT0(g)), x1 = gx(gapT1(g));
       const label = String(g.label || '');
       const cx = (x0 + x1) / 2;
       const halfW = (label.length * 6.5) / 2 + 6;
@@ -925,8 +1120,8 @@ def render_dashboard_html(
       if (showLabel) lastGapLabelRight = cx + halfW;
       h += `<g class="g-gap-mark">`;
       if (label) h += `<title>${{esc(label)}}</title>`;
-      h += `<rect x="${{x0}}" y="2" width="${{Math.max(4, x1 - x0)}}" height="${{GH - 16}}" fill="var(--review-bg)" opacity="0.7"/>`;
-      h += `<line x1="${{x0}}" x2="${{x0}}" y1="2" y2="${{GH - 14}}" stroke="var(--review)" stroke-dasharray="3 2"/>`;
+      h += `<rect x="${{x0}}" y="2" width="${{Math.max(4, x1 - x0)}}" height="${{GH - 16}}" fill="var(--gap-bg)" opacity="0.7"/>`;
+      h += `<line x1="${{x0}}" x2="${{x0}}" y1="2" y2="${{GH - 14}}" stroke="var(--gap)" stroke-dasharray="3 2"/>`;
       if (showLabel) h += `<text class="g-gap" x="${{cx}}" y="9" text-anchor="middle">${{esc(label)}}</text>`;
       h += `</g>`;
     }});
@@ -944,17 +1139,17 @@ def render_dashboard_html(
         const x0 = gx(sg.t0), x1 = gx(Math.min(sg.t1, T));
         h += `<rect x="${{x0}}" y="${{y + 4}}" width="${{Math.max(sg.mark ? 3 : 1, x1 - x0)}}" height="12" rx="3" fill="${{COL[sg.kind]}}"${{sg.mark ? '' : ' opacity="0.9"'}}/>`;
       }});
-      const step = Math.max(1, Math.ceil(S.duration / 8));
-      for (let s = 0; s <= S.duration; s += step) h += `<text class="g-axis" x="${{gx(s)}}" y="${{GH - 2}}" text-anchor="middle">${{fmt(s)}}</text>`;
+      const step = Math.max(1, Math.ceil(DUR / 8));
+      for (let s = 0; s <= DUR; s += step) h += `<text class="g-axis" x="${{gx(s)}}" y="${{GH - 2}}" text-anchor="middle">${{fmt(s)}}</text>`;
       h += `<line x1="${{gx(T)}}" x2="${{gx(T)}}" y1="0" y2="${{GH - 12}}" stroke="var(--ink)" stroke-width="1.5"/>`;
     }}
     gsvg.innerHTML = h;
   }}
   document.getElementById('gantt').onclick = ev => {{
-    if (S.duration <= 0) return;
+    if (DUR <= 0) return;
     const r = gsvg.getBoundingClientRect();
     const x = (ev.clientX - r.left) / r.width * GW;
-    seek(((x - G.left) / (GW - G.left - G.right)) * S.duration, false);
+    seek(((x - G.left) / (GW - G.left - G.right)) * DUR, false);
   }};
 
   // ---------- packets ----------
@@ -981,24 +1176,24 @@ def render_dashboard_html(
   const scrub = document.getElementById('scrub'), clock = document.getElementById('clock'), playBtn = document.getElementById('btn-play');
   let T = 0, speed = 1, playing = false, lastFrame = 0;
   function seek(t, animate) {{
-    const prev = T; T = Math.max(0, Math.min(S.duration, t));
-    if (animate) EV.forEach(e => {{ if (e.t > prev && e.t <= T) fire(e); }});
+    const prev = T; T = Math.max(0, Math.min(DUR, t));
+    if (animate) EV.forEach(e => {{ const et = evT(e); if (et > prev && et <= T) fire(e); }});
     render(stateAt(T));
     renderGantt(T);
     if (!animate) seen.clear();
-    scrub.value = S.duration > 0 ? Math.round((T / S.duration) * 1000) : 0;
-    clock.textContent = fmt(T) + ' / ' + fmt(S.duration);
+    scrub.value = DUR > 0 ? Math.round((T / DUR) * 1000) : 0;
+    clock.textContent = fmt(T) + ' / ' + fmt(DUR);
   }}
   function loop(now) {{
     if (!playing) return;
     const dt = (now - lastFrame) / 1000; lastFrame = now;
     seek(T + dt * speed, true);
-    if (T >= S.duration) {{ playing = false; playBtn.textContent = '▶ Play'; return; }}
+    if (T >= DUR) {{ playing = false; playBtn.textContent = '▶ Play'; return; }}
     requestAnimationFrame(loop);
   }}
   playBtn.onclick = () => {{
-    if (S.duration <= 0) return;
-    if (T >= S.duration) seek(0, false);
+    if (DUR <= 0) return;
+    if (T >= DUR) seek(0, false);
     playing = !playing;
     playBtn.textContent = playing ? '⏸ Pause' : '▶ Play';
     lastFrame = performance.now();
@@ -1006,11 +1201,11 @@ def render_dashboard_html(
   }};
   document.getElementById('btn-restart').onclick = () => {{ playing = false; playBtn.textContent = '▶ Play'; document.getElementById('packets').innerHTML = ''; seek(0, false); }};
   document.querySelectorAll('[data-speed]').forEach(b => b.onclick = () => {{ speed = +b.dataset.speed; document.querySelectorAll('[data-speed]').forEach(x => x.classList.toggle('on', x === b)); }});
-  scrub.oninput = () => seek((scrub.value / 1000) * S.duration, false);
+  scrub.oninput = () => seek((scrub.value / 1000) * DUR, false);
   const LIVE = {live_js};
   const params = new URLSearchParams(location.search);
   if (params.has('t')) seek(+params.get('t'), false);
-  else if (LIVE) seek(S.duration, false);
+  else if (LIVE) seek(DUR, false);
   else seek(0, false);
   if (params.has('autoplay')) playBtn.click();
 }})();

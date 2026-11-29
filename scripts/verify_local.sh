@@ -53,7 +53,7 @@ if [ -z "${PYTHON:-}" ]; then
   fi
 fi
 echo "Using Python: $(command -v "$PYTHON") ($("$PYTHON" --version 2>&1))"
-"$PYTHON" -m unittest discover -s tests -p "test_*.py"
+"$PYTHON" scripts/run_tests_parallel.py
 
 echo "=== All verification checks passed! (Exit 0) ==="
 

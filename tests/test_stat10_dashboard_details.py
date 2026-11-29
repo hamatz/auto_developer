@@ -120,8 +120,11 @@ class TestStat10DashboardDetails(unittest.TestCase):
             "backlog": {"plan": []},
             "timeline": [
                 {"ts": 1000.0, "event": "task_start", "task_id": "1"},
-                {"ts": 1900.0, "event": "verify_step", "task_id": "1", "result": "PASSED"},
-                {"ts": 2620.0, "event": "commit_step", "task_id": "1", "commit": "1111111"},
+                {"ts": 1010.0, "event": "commit_step", "task_id": "1", "commit": "1111111"},
+                {"ts": 1910.0, "event": "task_start", "task_id": "2"},
+                {"ts": 1920.0, "event": "commit_step", "task_id": "2", "commit": "2222222"},
+                {"ts": 2640.0, "event": "task_start", "task_id": "3"},
+                {"ts": 2650.0, "event": "commit_step", "task_id": "3", "commit": "3333333"},
             ],
         }
         payload = _build_replay_payload(snapshot)

@@ -818,6 +818,7 @@ def _collect_timeline(
         }
         for opt_key in (
             "ts_ms",
+            "duration_sec",
             "tag",
             "reason",
             "exit_code",

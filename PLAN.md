@@ -4,17 +4,18 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 84 は 0b62a8c 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 85 は e184019 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 85: Phase 84 と ad-team-trial のシナリオ 3・4 で見つかった、記録と表示の穴を埋める小さなフェーズ（SPEC.md 5.1: DX-17、TEAM-38〜41、GATE-24）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase85.md を参照する。
+- Phase 86: ダッシュボードの時間の表示の誤り（STAT-13・STAT-14）、Phase 85 の後の小さな修正（TEAM-42・TEAM-43）、verify-step の待ち時間を縮める最初の一歩としてテストの並列実行のスクリプト（DX-18）（SPEC.md 5.1）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase86.md を参照する。
   - v0.11 の全体の方向と進み具合は docs/contracts/v0.11-draft.md（6 章）。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。
-- スコープ外: `verify-step` の待ち時間の短縮（IDEA-058。調べてから決める）、`teams run` の経路のチームごとのモデルとコマンド、`teams report`・ダッシュボードへの持ち物の表示、Spec Compiler によるチームの分け方の提案（Phase 86 以降）。
+- 検証スクリプト（`scripts/verify_local.sh`）は、このフェーズでは今のまま（全テストを1つのプロセスで順に実行）。DX-18 のスクリプトへの切り替えは、フェーズの後に人間が行う。
+- スコープ外: Red-First の確認と検証スクリプトでの同じテストの二重の実行の見直し、遅いテストの見直し（IDEA-058 の残り）、`teams run` の経路のチームごとのモデルとコマンド、Spec Compiler によるチームの分け方の提案（Phase 87 以降）。
 
-## 作業手順（Phase 85・LESSONS.md に基づく）
+## 作業手順（Phase 86・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -25,9 +26,9 @@
 - 【機械】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
 - 【手順】 Checker には、指摘は要点だけにして、判定（`DECISION: APPROVE` / `DECISION: REJECT` の行、または出力全体が1つの JSON）を必ず出力の最後に書くよう求める。Checker の出力の上限（`max_tokens`）は 16384 にする（4096 では、考える部分と合わせて出力が途中で切れることがあった）。
 - 【機械】 Checker への入力は、要約・再構成しない。
-  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase85.md`
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p85_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p85_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase86.md`
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p86_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p86_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -57,38 +58,42 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase85.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase86.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- ステップ 1（DX-17）: 既存テストは変更しない。特に `tests/test_gate9_temp_index.py`（`verify-step` の前後で `git status --porcelain` が変わらない）は、この要件そのものを守るテストである。失敗した場合は、変更せずに止まって報告する。
-- ステップ 2（TEAM-38）: ジョブの記録（`job.json`）の各チームの項目の集合を完全な一致で確かめている既存テストは、`history_files` を期待に加えてよい。
-- ステップ 3・4・6（TEAM-39・TEAM-40・GATE-24）: 既存テストは変更しない。
-- ステップ 5（TEAM-41）: `teams status --json`・`teams prepare --json` の `profile` の項目の集合を完全な一致で確かめている既存テストは、`verification` を期待に加えてよい。
+- ステップ 1（STAT-13）: `tests/test_dx10_demo_teams.py` の、続くイベントの間を秒の浮動小数点の差で比べている箇所（`float(dash_events[idx]["t"]) - float(dash_events[idx - 1]["t"])` と、`duration` との比べ方）は、`t_ms` で比べるように直してよい（最低 1 秒、の趣旨は変えない）。スナップショットのイベント・区間の項目の集合を完全な一致で確かめている既存テストは、`t_ms` などの新しい項目を期待に加えてよい。
+- ステップ 2（STAT-14）: 区間の縮め方を変えるので、`tests/test_stat2_dashboard.py` の `test_gap_boundary_600_vs_601_labels_and_missing_ts` と、`tests/test_stat10_dashboard_details.py` の `test_gap_markers_include_hover_title_and_overlap_guard` の、`gaps`・`duration` の期待は、新しい縮め方に合わせて直してよい。10 分の境目（600 秒は縮めない、601 秒は縮める）、ラベルの書き方（`+10m gap`・`+1h05m gap`）、帯のツールチップと重なりの防止を確かめる趣旨は保ち、Maker・検証・Checker のどの区間にも当たらない間で確かめる形にする。
+  - 同じ理由で、`tests/test_stat2_dashboard.py` の `test_js_replay_backlog_retries_attention_grouping_and_gantt_gap_labels`（ガントチャートに縮めた帯が3本、重ならないラベルが2つ（`+15m gap`・`+20m gap`）だけ出ることを、帯の色 `var(--review-bg)` の数で確かめている）も直してよい。帯の色の期待を新しい灰色の色に変え、3つの間を、Maker・検証・Checker のどの区間にも当たらない間に置き直す。「帯が3本、隣の帯と重なるラベルは出さず、ラベルは2つ」を確かめる趣旨は保つ。（2026-11-29 に追加。準備のときに書き漏らし、ステップ 2 の1回目で止まった。隔離された実装で全テストを実行し、期待の変わる既存テストはこの3つだけであることを確かめた。）
+- ステップ 3（TEAM-42）・ステップ 5（DX-18）: 既存テストは変更しない。
+- ステップ 4（TEAM-43）: TEAM-38 のテストで、`history_files` や `history/` の下のファイルの集合を完全な一致で確かめているものは、検証のログを期待に加えてよい。
 - 持ち物の宣言のない `teams.json` や、`teams.json` のないリポジトリで、既存テストの結果が変わった場合は、変更せずに止まって報告する。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. `verify-step` が、検証の出力を試行ごとに、Evidence の記録と同じ場所の下の `verify_logs/task_<タスク>/attempt_<番号>.txt` に書き、上書きせず、パスを標準エラーに `VERIFY_LOG:` で示す。作業ツリーと `git status --porcelain` は変えない（Red: `.dev/` を無視していないリポジトリで、検証を2回実行しても1回目の出力が残らない、または `git status` が変わる）（DX-17）
-- [x] 2. `teams integrate` と `teams cleanup` が、チームの worktree のイベントの記録と査読の記録・履歴を、`.dev/integration_jobs/<job_id>/history/<team_id>/` に写し、`job.json` に `history_files` を残す（Red: 片付けた後に、チームのタスクのイベントの記録が残っていない）（TEAM-38）
-- [x] 3. チームの worktree の `review-input` の `team_profile.json` と、Evidence・査読の記録の `team_profile` に、機械が使う担当範囲（計画ファイルを含む `owns`）と `plan` を加え、スキルに計画ファイルの完了の印の扱いを書く（Red: `team_profile.json` に計画ファイルを含む担当範囲がない）（TEAM-39）
-- [x] 4. チームの worktree の `review-input` が、Checker のスキルのうち `path` のあるものを `team_skills/` に写し、`sha256` との一致を確かめ、スキルに渡し方を書く（Red: `checker.skills` を `path` つきで宣言しても、`review-input` の出力にスキルの写しがない）（TEAM-40）
-- [x] 5. `teams status --json` と `teams prepare --json` の `profile` に、チームが使う検証スクリプト・その出どころ・Red-First の設定・制限時間（`verification`）を示す（Red: `profile` に、チームが使う Red-First の設定がない）（TEAM-41）
-- [x] 6. Red-First の確認の `REPO_MODIFIED` の `reason_detail` に、変わったパスだけを、重ねずに、変わり方とあわせて示す（Red: 同じパスが `reason_detail` に2回以上現れる）（GATE-24）
+- [x] 1. ダッシュボードのスナップショットで、再生の時刻をミリ秒の整数で計算し、イベントと区間に `t_ms` を出し、続くイベントの間を `t_ms` で 1000 以上にする（Red: 秒の浮動小数点の差で、続くイベントの間が 1 秒を下回る）（STAT-13）
+- [x] 2. ダッシュボードのガントチャートで、検証のイベントの `duration_sec` から検証の区間を描いて Maker と分け、縮めるのはどの区間にも当たらない間だけにし、縮めた帯を灰色にし、時間の内訳を示す（Red: 約 15 分の検証が、3 秒に縮めた帯として描かれる）（STAT-14）
+- [x] 3. Checker のスキルの `path` が空のディレクトリのとき、`review-input` が `team_skills/` の下に空のディレクトリを作って通す（Red: 空のディレクトリのスキルで `TEAM_PROFILE_ERROR` になる）（TEAM-42）
+- [x] 4. 統合と片付けのときに、チームの worktree の検証のログ（`.dev/evidence/verify_logs/`）も `history/<team_id>/` に写し、`history_files` に入れる（Red: 片付けた後に、チームの検証のログが残っていない）（TEAM-43）
+- [x] 5. `scripts/run_tests_parallel.py` を加え、`discover` と同じテストのモジュールを、モジュールごとに別のプロセスで並列に実行し、モジュールごとと合計の結果を示し、すべて通ったときだけ終了コード 0 にする（Red: `scripts/run_tests_parallel.py` がない）（DX-18）
 
 ## 止まっていること・判断待ち
-- なし。
+- ステップ 2（STAT-14）は、1回目の実装で、「既存テスト変更の理由」に書いていない `tests/test_stat2_dashboard.py` の `test_js_replay_backlog_retries_attention_grouping_and_gantt_gap_labels` が失敗し、Maker は作業手順どおり既存テストを変えずに止まって隔離した（隔離ブランチ `quarantine/2-1795916661`、新しいテストはスナップショット `.dev/quarantines/snapshot_task_2_1795916661.tar.gz` の `tests/test_stat14_gantt_duration.py`）。準備のときの書き漏らし。人間が「既存テスト変更の理由」にこのテストを足した（2026-11-29）。ステップ 2 からやり直す。
 
 ## 人間が行うこと（Maker は実行しない）
-- [x] Phase 85 の準備コミット: SPEC.md（Phase 84 の要件を 4 章へ移す。5.1 に Phase 85 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase85.md。
-- [x] 準備のコミットの前に: Phase 84 の Evidence の記録と査読の記録を `.git/nightly_evidence/archive/phase84/` に退かせる（監査の記録 `audit_stage.json` は残す）。
-- [x] ステップ 6 の完了後:
+- [ ] Phase 86 の準備コミット: SPEC.md（Phase 85 の要件を 4 章へ移す。5.1 に Phase 86 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.11-draft.md、docs/contracts/phase86.md。
+- [x] 準備のコミットの前に: Phase 85 の Evidence の記録・査読の記録・検証のログを `.git/nightly_evidence/archive/phase85/` に退かせる（監査の記録 `audit_stage.json` は残す）。
+- [ ] ステップ 5 の完了後:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
   - Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
   - `enforce` で止まったステップがあれば、その理由が正しかったかを確かめる。
-  - このリポジトリの検証のログ（`.git/nightly_evidence/verify_logs/`）が、各ステップの試行ごとに残っていることを確かめる。
-  - ad-team-trial で1回 `/nightly-run` を実行し、片付けの後に `.dev/integration_jobs/<job_id>/history/` からチームのタスクの経過が読めること、`teams status --json` に各チームの `verification` が出ること、cli の Checker に `team_skills/` が渡ることを確かめる。
+  - このフェーズのダッシュボード（`auto-dev dashboard`）で、ガントチャートの検証の区間が Maker・Checker と区別され、時間の内訳が示されることを確かめる。
+  - macOS で `python3 scripts/run_tests_parallel.py` と、今の `python3 -m unittest discover -s tests -p "test_*.py"` の所要時間と結果を比べる。通るなら、`scripts/verify_local.sh` のテストの実行を切り替え（保護ファイル。人間の変更）、CI の所要時間と結果も確かめる。
 
 ## 記録
+- 2026-11-29: ステップ 2（STAT-14）の隔離と、「既存テスト変更の理由」の追加。ステップ 1（STAT-13）は完了（8046ddb）。ステップ 2 の1回目で、書いていない既存テスト `test_js_replay_backlog_retries_attention_grouping_and_gantt_gap_labels`（縮めた帯の数を `var(--review-bg)` で数える）が失敗し、Maker は止まって隔離した。リポジトリの複製に、隔離された実装（`dashboard.py`・`status.py`）とスナップショットの新しいテストを置いて全テストを実行すると、失敗した既存テストは、PLAN に書いた2つとこの1つの、計3つだけだった（新しいテストと `test_dx10_demo_teams` は通った）。準備のときは、縮め方を期待値にするテストを grep で探し、帯の色で数えるテストを見落とした。次からは、要件が既存の表示や出力の形を変えるときは、試しの実装で全テストを実行して、期待の変わるテストを洗い出す。
+- 2026-11-29: Phase 86 の準備。Phase 85 の後の独立監査は `SUCCESS` で、指摘は AUD-1014（空のディレクトリのスキルの写し）の1件（実際の重さは P3 程度。git は空のディレクトリを記録しないので、チームの worktree ではふつう起きない）。人間が、ダッシュボードの時間の表示（IDEA-061。ガントチャートで、毎回約 15 分の検証が3秒の帯に縮められ、約1分の Checker の区間が支配的に見える）と浮動小数点の誤差（IDEA-059）、AUD-1014、IDEA-060 に、テストの並列実行（IDEA-058 の最初の一歩）を加えることに決めた。Linux の4コアの複製での試し: 全テストをモジュールごとに別のプロセスで実行すると、順に約 207 秒、4並列で 83 秒、8並列で 97 秒（155 モジュールすべて通った）。範囲は docs/contracts/phase86.md。
+- 2026-11-29: ad-team-trial のシナリオ 5（片付けた後の記録と、Checker に渡す情報、job-20261129-091611-ed328c）。両チームとも1回で完了し（約2分）、TEAM-38〜41 が実際のエージェントの流れで働いた。片付けの前の `teams status --json` の `verification` は、core が `repo`・`warn`、cli が `team`・`enforce`。core の `team_profile` の `owns` に `plans/core.md` が入り、計画ファイルを理由にした REJECT はなかった。cli の `review-input` の出力に `team_skills/skills/cli-checker/SKILL.md` があり、Checker の出力はスキルの観点の順だった。統合の時点で、両チームのイベントの記録と査読の記録・履歴が `history/` に写り、`job.json` の SHA-256 と各9件すべて一致した。チームの検証のログは写らない（IDEA-060）。
+- 2026-11-29: Phase 85 の完了後の確認。6 ステップすべて完了し、査読はすべて1回目で APPROVE、隔離は0回。検証の失敗は2回で、DX-17 のログから原因が分かった: ステップ 1 の1回目は、`VERIFY_LOG:` が標準エラーの1行目に出て `test_dx13_verify_timeout` に当たった（Maker が出す順を直した。準備で、行の位置を確かめるテストを見落とした）。ステップ 1・5 の1回目の `test_dx10_demo_teams` の失敗は、再生の時刻の浮動小数点の誤差で、同じコードの2回目で通った（IDEA-059）。検証の所要時間は 8 回とも約 15 分で、制限時間の中だった。Linux で全テスト（155 モジュール・1317 件）がすべて通り、Bundle は VERIFIED。CI も通った。
 - 2026-11-29: Phase 85 の準備。Phase 84 の後の独立監査（`claude-opus-5-5`）は `SUCCESS` で、指摘は AUD-1013（DX-17 が実装されていない）の1件。ステップ 6 を隔離して延期したためで想定どおり。Phase 85 のステップ 1 で、置き場所を Evidence の記録と同じ場所に直して入れ直す。人間が、Phase 85 を、Phase 84 と ad-team-trial のシナリオ 3・4 で見つかった記録と表示の穴を埋める小さなフェーズにすることに決めた（DX-17、IDEA-055・057・056・053・044）。`verify-step` の待ち時間の短縮（IDEA-058）は、規模が大きいので入れない。範囲は docs/contracts/phase85.md。
 - 2026-11-29: ad-team-trial のシナリオ 4（委任の宣言と役ごとのスキル、job-20261129-023024-80d0f7）。core（`delegation: same-family`、Maker のスキル）と cli（`delegation: forbidden`、Checker のスキル）が完了し、統合して RC ができた（約3分）。`team_profile` に役ごとのスキルと `sha256`、`delegation` が残った。委任は両チームともなかった（エージェントの報告）。core の Maker のテストにはスキルの境界値がすべて入り、cli の Checker の出力はスキルの観点と同じ並びだった。core の1回目の査読は、`plans/core.md` の完了の印を担当範囲の外と見て REJECT になり、手順どおり記録・再検証・再査読で APPROVE になった。機械の担当範囲の検査は計画ファイルを自動で加えるが、Checker に渡る `owns` には入っていない（IDEA-057）。この REJECT は、片付けの後の記録（Bundle と本体のイベント）に残っていなかった（IDEA-055）。事前の通しの確認（Linux の複製）で、系統の違う委任先と `forbidden` のチームの委任先が `TEAM_PROFILE_MISMATCH`、Checker のスキルの変更が `CIRCUIT BREAKER` になることを確かめた。
 - 2026-11-29: Phase 84 の完了後の確認。ステップ 1〜5 は完了し（ステップ 3 は1回目の査読が REJECT、2回目で APPROVE）、ステップ 6 は隔離して延期した。Red-First（`enforce`）は6ステップとも `CONFIRMED`。保護ファイルと既存テストの変更なし。査読の記録の突き合わせで、`.dev/checker/review_p84_*.txt` の6件すべてが履歴に記録された。Linux で `AUTO_DEV_REQUIRE_SANDBOX=1` 付きの全テスト（149 モジュール・1298 件）がすべて通った。Bundle は VERIFIED。CI も通った。検証の所要時間は 961〜6733 秒で、制限時間（1200 秒）を超えて通った試行が5回あった（IDEA-058）。
