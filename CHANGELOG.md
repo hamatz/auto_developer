@@ -58,6 +58,7 @@ The main way to use Auto Developer is still an agent (Antigravity, Claude Code, 
 - Reproduction commands are recorded only; a REJECT without them is not treated differently yet. Checker quality is not measured yet (planned for v0.12).
 - The Red-First check is not run on the `run` / `teams run` path.
 - Some time-dependent tests can fail on heavily loaded machines.
+- If an out-of-scope path or an other-chunk path contains the literal text '{git_diff}' or '{spec_content}', that text is replaced by the whole diff or spec. 
 
 ---
 
