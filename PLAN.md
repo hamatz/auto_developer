@@ -69,7 +69,7 @@
 - [x] 2. `teams run` に `--team-maker-cmd`・`--team-checker-cmd`（`<チームの ID>=<コマンド>`）を加え、コマンドの雛形の `{model}` をその役のモデルに置き換える（Red: `teams run --team-maker-cmd` が知らない引数になる）（TEAM-45）
 - [x] 3. チームの worktree の `run` が、チームの `verify_script` を使い、宣言したモデルと違えば終了コード 4 で止まり、Evidence と査読の記録に `team_profile` を残す。`teams run` は `verify_script` のあるチームに全体の `--verify-script` を渡さない（Red: `verify_script` を宣言したチームの worktree の `run` が `scripts/verify_local.sh` を使う）（TEAM-46）
 - [x] 4. チームの worktree の `run` が、チームの `review_docs` を Checker の標準入力に渡す（Red: Checker の標準入力に `--- TEAM REVIEW DOC:` がない）（TEAM-47）
-- [ ] 5. ダッシュボードの各チームのレーンに、Maker と Checker のモデルと検証の設定を示す（Red: 再生の資料のチームに `profile` がない）（TEAM-48）
+- [x] 5. ダッシュボードの各チームのレーンに、Maker と Checker のモデルと検証の設定を示す（Red: 再生の資料のチームに `profile` がない）（TEAM-48）
 
 ## 止まっていること・判断待ち
 - 2026-11-29: ステップ 1（TEAM-44）が INV-4 で止まり、隔離した（`quarantine/1-1795942931`。新しいテスト `tests/test_phase88_step1_team44.py` はスナップショット `.dev/quarantines/snapshot_task_1_1795942931.tar.gz` にだけある）。1回目は検証の失敗（`teams.json` がないときに全体のモデルの確認を飛ばし、既存の `test_cli_model_defaults` が失敗。Maker の実装の誤り）、2回目は査読の REJECT（系統を宣言しないチームで、ジョブの記録の系統が `unknown` のまま。正しい指摘）。

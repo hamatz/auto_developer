@@ -174,6 +174,20 @@ def _format_req_source(source: Any) -> str | None:
     return path.strip()
 
 
+def _normalize_replay_team_profile(raw_profile: Any) -> dict[str, Any] | None:
+    """Normalize team profile (maker, checker, verification) for STAT-6/TEAM-48 replay payload."""
+    if not isinstance(raw_profile, dict):
+        return None
+    maker_raw = raw_profile.get("maker")
+    checker_raw = raw_profile.get("checker")
+    ver_raw = raw_profile.get("verification")
+    return {
+        "maker": dict(maker_raw) if isinstance(maker_raw, dict) else None,
+        "checker": dict(checker_raw) if isinstance(checker_raw, dict) else None,
+        "verification": dict(ver_raw) if isinstance(ver_raw, dict) else None,
+    }
+
+
 def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
     """Normalize an auto-dev-status/2 snapshot into the STAT-6 replay payload."""
     repo = snapshot.get("repo") or {}
@@ -257,6 +271,7 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
                 "id": tid,
                 "branch": branch,
                 "owns": owns,
+                "profile": _normalize_replay_team_profile(tm.get("profile")),
                 "tasks": tasks_out,
             })
     else:
@@ -281,6 +296,7 @@ def _build_replay_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
             "id": "plan",
             "branch": base_ref,
             "owns": str(plan.get("path") or "PLAN.md"),
+            "profile": None,
             "tasks": tasks_out,
         })
 
@@ -688,6 +704,8 @@ def render_dashboard_html(
   .body {{ padding: 10px 11px; display: flex; flex-direction: column; gap: 7px; }}
   .title {{ font-family: var(--display); font-size: 13.5px; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }}
   .scope {{ font-family: var(--mono); font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+  .team-profile {{ font-family: var(--mono); font-size: 9.5px; color: var(--ink2); background: var(--subtle); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; display: flex; flex-direction: column; gap: 1px; }}
+  .team-profile-row {{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
   .bay {{ background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; min-height: 32px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }}
   .bay .idle {{ font-family: var(--mono); font-size: 10px; color: var(--muted); }}
   .bot {{ font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 4px; display: inline-flex; gap: 4px; align-items: center; }}
@@ -815,11 +833,12 @@ def render_dashboard_html(
   const short = m => (m || '').replace(/-(medium|large|small)$/, '');
 
   // ---------- layout ----------
-  const W = 270, H = 158, TEAM_X = 360;
+  const hasProfiles = (S.teams || []).some(tm => Boolean(tm.profile));
+  const W = 270, H = hasProfiles ? 186 : 158, TEAM_X = 360;
   const n = Math.max(1, (S.teams || []).length);
-  const stageH = Math.max(470, n * 176 + 34);
+  const stageH = Math.max(470, n * (H + 22) + 34);
   document.getElementById('stage').style.height = stageH + 'px';
-  const gap = Math.min(190, (stageH - 30) / n);
+  const gap = Math.min(hasProfiles ? 216 : 190, (stageH - 30) / n);
   const topY = stageH / 2 - (gap * (n - 1)) / 2 - H / 2;
   const L = {{
     plan: {{ x: 16, y: 18, w: 250, h: stageH - 40 }},
@@ -1004,6 +1023,25 @@ def render_dashboard_html(
        <div class="tickets">${{tickets}}</div>
        <div class="lock">SPEC.md · verify_local.sh · tests/immunity are protected</div>`, {{ out: true }});
 
+    const teamProfileHtml = (profile) => {{
+      if (!profile || typeof profile !== 'object') return '';
+      const mModel = (profile.maker && profile.maker.model) ? String(profile.maker.model) : 'default';
+      const cModel = (profile.checker && profile.checker.model) ? String(profile.checker.model) : 'default';
+      const modelsText = 'M: ' + mModel + ' · C: ' + cModel;
+      const v = profile.verification;
+      let verText = '';
+      if (v && typeof v === 'object') {{
+        const vScript = v.verify_script ? String(v.verify_script) : 'scripts/verify_local.sh';
+        const vSource = v.source ? String(v.source) : 'repo';
+        const vRf = v.red_first ? String(v.red_first) : (v.error ? 'error' : '-');
+        verText = 'verify: ' + vScript + ' [' + vSource + '] · red-first: ' + vRf;
+      }}
+      return '<div class="team-profile">'
+        + `<div class="team-profile-row" title="${{esc(modelsText)}}">${{esc(modelsText)}}</div>`
+        + (verText ? `<div class="team-profile-row" title="${{esc(verText)}}">${{esc(verText)}}</div>` : '')
+        + '</div>';
+    }};
+
     (S.teams || []).forEach(tm => {{
       const t = st.teams[tm.id];
       const cur = (tm.tasks || []).find(x => x.id === t.task);
@@ -1013,6 +1051,7 @@ def render_dashboard_html(
       const state = t.phase === 'making' && t.attempt > 1 ? 'FIXING #' + t.attempt : STATE_LABEL[t.phase];
       html += node('team:' + tm.id, t.phase, 'WT · ' + esc(tm.branch), state,
         `<div><div class="title">${{esc(title)}}</div>${{reqBadges(cur ? cur.reqs : null)}}<div class="scope">${{esc(tm.owns)}}</div></div>
+         ${{teamProfileHtml(tm.profile)}}
          <div class="bay">${{bots}}</div>
          <div class="pips">${{pips}}<span style="margin-left:6px" class="note ${{t.phase === 'failed' ? 'bad' : (t.phase === 'done' ? 'ok' : '')}}">${{esc(t.note)}}</span></div>`, {{ in: true, out: true }});
     }});
