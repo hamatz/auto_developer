@@ -213,6 +213,10 @@ auto-dev teams prepare
 auto-dev teams status
 ```
 
+## Combining with skill collections
+
+When combining Auto Developer with an external skill collection, do not use its entry point as a whole. Instead, select individual skills and assign them in `teams.json` either for the team (`skills`) or per role (`maker.skills` and `checker.skills`). Do not pass entry points, workflow rules, or commit/PR playbooks, as they conflict with Auto Developer's rules. See [docs/skill_collections.md](docs/skill_collections.md) for details.
+
 ## Command reference
 
 All commands and options are listed in [docs/cli.md](docs/cli.md) (generated from the CLI definition). You can also use `auto-dev <command> --help`.

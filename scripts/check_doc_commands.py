@@ -344,9 +344,9 @@ def _validate_command(tokens: list[str], root_spec: ParserSpec) -> tuple[list[st
 
 
 def collect_doc_files(root: Path) -> list[Path]:
-    """Collect README.md, README.en.md, and skills/*/SKILL.md under root."""
+    """Collect README.md, README.en.md, docs/skill_collections.md, and skills/*/SKILL.md under root."""
     files: list[Path] = []
-    for name in ("README.md", "README.en.md"):
+    for name in ("README.md", "README.en.md", "docs/skill_collections.md"):
         candidate = root / name
         if candidate.is_file():
             files.append(candidate)
