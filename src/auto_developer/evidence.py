@@ -121,6 +121,7 @@ class EvidenceStore:
         spec_sha: str = "",
         details: dict[str, Any] | None = None,
         red_first: dict[str, Any] | None = None,
+        refactor: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """検証合格の証跡を発行し、.git 配下に永続化する。"""
         import hashlib
@@ -142,6 +143,8 @@ class EvidenceStore:
         }
         if red_first is not None:
             evidence["red_first"] = red_first
+        if refactor is not None:
+            evidence["refactor"] = refactor
         path = self.evidence_dir / f"task_{task_id}.json"
         path.write_text(json.dumps(evidence, ensure_ascii=False, indent=2), encoding="utf-8")
         return evidence
