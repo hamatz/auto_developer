@@ -12,8 +12,8 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
-from auto_developer import cli as cli_mod
 from auto_developer.cli import main
+from auto_developer.commands import review as cli_mod
 
 
 def _git(cwd: Path, *args: str) -> str:

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from auto_developer.models import Task
 
 
 class MorningReporter:
@@ -264,6 +267,125 @@ class MorningReporter:
             )
 
         # 2. 動作確認コマンド (Quick Try) / 機能P, 機能R
+        self._write_quick_try_section(
+            lines=lines,
+            quick_try_command=quick_try_command,
+            run_command=run_command,
+            verify_command=verify_command,
+        )
+
+        # 3. 概要 (Status Overview) / 機能R, RPT-8
+        task_progress_str = (
+            f"監査だけの実行（計画のタスクは {total} 件すべて完了済み）"
+            if is_audit_only
+            else f"**{succeeded} / {total}** 完了"
+        )
+        status_lines = [
+            "## 概要 (Status Overview)",
+            "| 指標 | 状況 |",
+            "| :--- | :--- |",
+            f"| **稼働ステータス** | **{status}** |",
+            f"| **タスク進捗** | {task_progress_str} |",
+            f"| **要確認・隔離** | **{quarantined_count}** 件 |",
+        ]
+        self._append_multi_team_status_rows(
+            checkpoint=checkpoint,
+            final_commit=final_commit,
+            initial_checkpoint=initial_checkpoint,
+            is_multi_team=is_multi_team,
+            multi_team_data=multi_team_data,
+            status_lines=status_lines,
+        )
+        status_lines.append("")
+        status_lines.append("## 今回の成果と監査証跡 (Milestones & Audit Evidence)")
+        lines.extend(status_lines)
+
+        completed_tasks = list(summary_data.get("completed_tasks", []))
+        if has_plan_tasks:
+            completed_tasks = [
+                item
+                for item in completed_tasks
+                if str(item.get("task_id", "")) in completed_task_ids
+            ]
+
+        mt_task_rows: list[tuple[str, dict[str, Any]]] = []
+        if isinstance(multi_team_data, dict):
+            for t in multi_team_data.get("teams") or []:
+                tid_str = str(t.get("team_id", ""))
+                for task_entry in t.get("tasks") or []:
+                    if isinstance(task_entry, dict):
+                        mt_task_rows.append((tid_str, task_entry))
+
+        self._write_milestone_rows(
+            candidate_dirs=candidate_dirs,
+            completed_tasks=completed_tasks,
+            effective_repo=effective_repo,
+            lines=lines,
+            mt_task_rows=mt_task_rows,
+            multi_team_data=multi_team_data,
+            records_dir=records_dir,
+        )
+
+        # 4. 既知の制約・境界条件 (Known Limitations) / 機能P
+        if known_limitations:
+            lines.extend(
+                [
+                    "",
+                    "## 既知の制約・境界条件 (Known Limitations)",
+                ]
+            )
+            for lim in known_limitations:
+                lines.append(f"- {lim}")
+
+        self._write_audit_stage_section(
+            audit_depth=audit_depth,
+            audit_stage=audit_stage,
+            lines=lines,
+        )
+
+        self._write_multi_team_section(
+            lines=lines,
+            multi_team_data=multi_team_data,
+        )
+
+        self._write_single_team_next_actions(
+            audit_depth=audit_depth,
+            audit_stage=audit_stage,
+            checkpoint=checkpoint,
+            effective_repo=effective_repo,
+            is_audit_only=is_audit_only,
+            lines=lines,
+            multi_team_data=multi_team_data,
+            succeeded=succeeded,
+            summary_data=summary_data,
+            total=total,
+        )
+
+        bundle_path_str = summary_data.get("bundle_path")
+        if bundle_path_str:
+            lines.extend(
+                [
+                    "",
+                    "## 成果提出パッケージ & 独立検証 (Evidence Bundle)",
+                    "本稼働の全成果コード、コミット履歴、ハッシュ検証証跡、およびChecker査読ログをサニタイズした監査パッケージが生成されています。",
+                    f"- **パッケージ保存先**: `{bundle_path_str}`",
+                    "- **第三者・独立監査コマンド**:",
+                    "  ```bash",
+                    f"  auto-dev verify-bundle {bundle_path_str}",
+                    "  ```",
+                ]
+            )
+
+        report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _write_quick_try_section(
+        self,
+        lines: list[str],
+        quick_try_command: Any | None,
+        run_command: Any | None,
+        verify_command: Any | None,
+    ) -> None:
+        """動作確認コマンド（Quick Try）の節を書く。"""
         if run_command or verify_command:
             lines.append("## 動作確認コマンド (Quick Try)")
             if run_command:
@@ -297,20 +419,16 @@ class MorningReporter:
                 ]
             )
 
-        # 3. 概要 (Status Overview) / 機能R, RPT-8
-        task_progress_str = (
-            f"監査だけの実行（計画のタスクは {total} 件すべて完了済み）"
-            if is_audit_only
-            else f"**{succeeded} / {total}** 完了"
-        )
-        status_lines = [
-            "## 概要 (Status Overview)",
-            "| 指標 | 状況 |",
-            "| :--- | :--- |",
-            f"| **稼働ステータス** | **{status}** |",
-            f"| **タスク進捗** | {task_progress_str} |",
-            f"| **要確認・隔離** | **{quarantined_count}** 件 |",
-        ]
+    def _append_multi_team_status_rows(
+        self,
+        checkpoint: Any,
+        final_commit: Any | None,
+        initial_checkpoint: Any | None,
+        is_multi_team: bool,
+        multi_team_data: Any | None,
+        status_lines: list[str],
+    ) -> None:
+        """概要の表に、マルチチームの実行の行（チェックポイント・RC）を足す。"""
         if is_multi_team:
             mt_dict = multi_team_data if isinstance(multi_team_data, dict) else {}
             base_ref = str(mt_dict.get("base_ref") or "main")
@@ -349,26 +467,18 @@ class MorningReporter:
             )
         else:
             status_lines.append(f"| **直前正常チェックポイント** | `{checkpoint}` |")
-        status_lines.append("")
-        status_lines.append("## 今回の成果と監査証跡 (Milestones & Audit Evidence)")
-        lines.extend(status_lines)
 
-        completed_tasks = list(summary_data.get("completed_tasks", []))
-        if has_plan_tasks:
-            completed_tasks = [
-                item
-                for item in completed_tasks
-                if str(item.get("task_id", "")) in completed_task_ids
-            ]
-
-        mt_task_rows: list[tuple[str, dict[str, Any]]] = []
-        if isinstance(multi_team_data, dict):
-            for t in multi_team_data.get("teams") or []:
-                tid_str = str(t.get("team_id", ""))
-                for task_entry in t.get("tasks") or []:
-                    if isinstance(task_entry, dict):
-                        mt_task_rows.append((tid_str, task_entry))
-
+    def _write_milestone_rows(
+        self,
+        candidate_dirs: list[Path],
+        completed_tasks: list[Any],
+        effective_repo: Path,
+        lines: list[str],
+        mt_task_rows: list[tuple[str, dict[str, Any]]],
+        multi_team_data: Any | None,
+        records_dir: Path,
+    ) -> None:
+        """今回の成果と監査証跡の表の行を書く。"""
         if isinstance(multi_team_data, dict):
             if mt_task_rows:
                 lines.extend(
@@ -484,17 +594,13 @@ class MorningReporter:
         else:
             lines.append("* (完了した新規タスクはありません)")
 
-        # 4. 既知の制約・境界条件 (Known Limitations) / 機能P
-        if known_limitations:
-            lines.extend(
-                [
-                    "",
-                    "## 既知の制約・境界条件 (Known Limitations)",
-                ]
-            )
-            for lim in known_limitations:
-                lines.append(f"- {lim}")
-
+    def _write_audit_stage_section(
+        self,
+        audit_depth: dict[str, Any] | None,
+        audit_stage: Any | None,
+        lines: list[str],
+    ) -> None:
+        """独立監査ステージの実行結果の節を書く。"""
         if audit_stage and audit_depth is not None:
             lines.extend(
                 [
@@ -615,6 +721,12 @@ class MorningReporter:
             elif status_str in ("AUDIT_FAILED", "AUDIT_PENDING"):
                 lines.append(f"- **保留/エラー理由**: {audit_stage.get('error', 'Unknown')}")
 
+    def _write_multi_team_section(
+        self,
+        lines: list[str],
+        multi_team_data: Any | None,
+    ) -> None:
+        """マルチチーム実行の結果の節を書く。"""
         if isinstance(multi_team_data, dict):
             all_no_changes = bool(multi_team_data.get("all_no_changes"))
             rc_tag = multi_team_data.get("rc_tag") or (
@@ -744,6 +856,20 @@ class MorningReporter:
             else:
                 lines.append("- なし")
 
+    def _write_single_team_next_actions(
+        self,
+        audit_depth: dict[str, Any] | None,
+        audit_stage: Any | None,
+        checkpoint: Any,
+        effective_repo: Path,
+        is_audit_only: bool,
+        lines: list[str],
+        multi_team_data: Any | None,
+        succeeded: Any,
+        summary_data: dict[str, Any],
+        total: Any,
+    ) -> None:
+        """単一チームの実行の、隔離事項と次にしてほしいことの節を書く。"""
         if not isinstance(multi_team_data, dict):
             lines.extend(["", "## 要確認・隔離事項 (Quarantined Work)"])
             quarantined = summary_data.get("quarantined_task")
@@ -860,23 +986,6 @@ class MorningReporter:
                     lines.append(f"- モジュール: `{mod}` (Streak: {streak_str})")
                     lines.append(f"  - `[{sev}] {fid}`: {desc} ({loc})")
 
-        bundle_path_str = summary_data.get("bundle_path")
-        if bundle_path_str:
-            lines.extend(
-                [
-                    "",
-                    "## 成果提出パッケージ & 独立検証 (Evidence Bundle)",
-                    "本稼働の全成果コード、コミット履歴、ハッシュ検証証跡、およびChecker査読ログをサニタイズした監査パッケージが生成されています。",
-                    f"- **パッケージ保存先**: `{bundle_path_str}`",
-                    "- **第三者・独立監査コマンド**:",
-                    "  ```bash",
-                    f"  auto-dev verify-bundle {bundle_path_str}",
-                    "  ```",
-                ]
-            )
-
-        report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
     def format_console_brief(self, summary_data: dict[str, Any]) -> str:
         """ターミナル表示用の簡潔な Morning Brief テキストを生成する。"""
         status = summary_data.get("status", "UNKNOWN")
@@ -913,6 +1022,37 @@ class MorningReporter:
             lines.append(f" Summary: {effective_summary}")
         if quick_try:
             lines.append(f" Quick Try: {quick_try}")
+        self._brief_single_team_lines(
+            audit_depth=audit_depth,
+            audit_stage=audit_stage,
+            checkpoint=checkpoint,
+            is_audit_only=is_audit_only,
+            lines=lines,
+            multi_team_data=multi_team_data,
+            summary_data=summary_data,
+            total=total,
+        )
+
+        self._brief_multi_team_lines(
+            lines=lines,
+            multi_team_data=multi_team_data,
+        )
+
+        lines.append("============================================================")
+        return "\n".join(lines)
+
+    def _brief_single_team_lines(
+        self,
+        audit_depth: dict[str, Any] | None,
+        audit_stage: Any | None,
+        checkpoint: Any,
+        is_audit_only: bool,
+        lines: list[str],
+        multi_team_data: Any | None,
+        summary_data: dict[str, Any],
+        total: Any,
+    ) -> None:
+        """コンソールの要約に、単一チームの実行の行を足す。"""
         if not isinstance(multi_team_data, dict):
             lines.extend(
                 [
@@ -1023,6 +1163,12 @@ class MorningReporter:
                             "  Warning: 監査役の考えた量が入力に比べて少ない（弱い保証）"
                         )
 
+    def _brief_multi_team_lines(
+        self,
+        lines: list[str],
+        multi_team_data: Any | None,
+    ) -> None:
+        """コンソールの要約に、マルチチームの実行の行を足す。"""
         if isinstance(multi_team_data, dict):
             all_no_changes = bool(multi_team_data.get("all_no_changes"))
             rc_tag = multi_team_data.get("rc_tag") or (
@@ -1078,9 +1224,6 @@ class MorningReporter:
                     lines.append(f"  * {dec}")
             else:
                 lines.append("  * なし")
-
-        lines.append("============================================================")
-        return "\n".join(lines)
 
     def write_failure_log(self, log_path: Path, failure_data: dict[str, Any]) -> None:
         """logs/nightly/task_<id>_failure.log を作成する。"""
@@ -1182,40 +1325,11 @@ class MorningReporter:
             except OSError:
                 pass
 
-        if phase_num is not None:
-            try:
-                plog = subprocess.run(
-                    ["git", "log", "--reverse", "--format=%H", "--", "PLAN.md"],
-                    cwd=effective_repo,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                if plog.returncode == 0 and plog.stdout.strip():
-                    for c_sha in plog.stdout.strip().splitlines():
-                        c_sha = c_sha.strip()
-                        pshow = subprocess.run(
-                            ["git", "show", f"{c_sha}:PLAN.md"],
-                            cwd=effective_repo,
-                            capture_output=True,
-                            text=True,
-                            check=False,
-                        )
-                        if pshow.returncode == 0 and f"Phase {phase_num}" in pshow.stdout:
-                            parent_res = subprocess.run(
-                                ["git", "rev-parse", f"{c_sha}~1"],
-                                cwd=effective_repo,
-                                capture_output=True,
-                                text=True,
-                                check=False,
-                            )
-                            if parent_res.returncode == 0 and parent_res.stdout.strip():
-                                initial_checkpoint = parent_res.stdout.strip()
-                            else:
-                                initial_checkpoint = c_sha
-                            break
-            except OSError:
-                pass
+        initial_checkpoint = self._resolve_phase_initial_checkpoint(
+            effective_repo=effective_repo,
+            initial_checkpoint=initial_checkpoint,
+            phase_num=phase_num,
+        )
 
         if initial_checkpoint == "UNKNOWN":
             try:
@@ -1266,97 +1380,17 @@ class MorningReporter:
             except OSError:
                 parsed_tasks = []
 
-        if parsed_tasks:
-            for task in parsed_tasks:
-                total_tasks += 1
-                is_done = task.is_completed
-                task_id = task.task_id
-                title = task.title
-                if not is_done:
-                    continue
-                succeeded_count += 1
-                # レコードの探索
-                rec_file: Path | None = None
-                for cdir in candidate_dirs:
-                    cand = cdir / f"task_{task_id}.json"
-                    if cand.is_file():
-                        rec_file = cand
-                        break
-
-                task_commit = ""
-                evidence_tree_sha = ""
-                checker_dec: str | None = None
-                if rec_file is not None:
-                    try:
-                        rec_data = json.loads(rec_file.read_text(encoding="utf-8"))
-                        task_commit, evidence_tree_sha, checker_dec = self._extract_record_fields(rec_data)
-                    except (json.JSONDecodeError, OSError):
-                        pass
-
-                # レコードが未記録または commit が空の場合、フェーズ範囲 (initial_checkpoint..HEAD) から探す
-                if not task_commit and initial_checkpoint != "UNKNOWN" and head_commit != "UNKNOWN":
-                    try:
-                        rev_spec = (
-                            f"{initial_checkpoint}..{head_commit}"
-                            if initial_checkpoint != head_commit
-                            else head_commit
-                        )
-                        log_res = subprocess.run(
-                            ["git", "log", "-1", f"--grep=\\[refs:[[:space:]]*{task_id}\\]", "--format=%H", rev_spec],
-                            cwd=effective_repo,
-                            capture_output=True,
-                            text=True,
-                            check=False,
-                        )
-                        if log_res.returncode == 0 and log_res.stdout.strip():
-                            task_commit = log_res.stdout.strip()
-                    except OSError:
-                        pass
-
-                committed_tree_sha = _resolve_committed_tree(task_commit)
-                completed_tasks.append({
-                    "task_id": task_id,
-                    "title": title,
-                    "commit": task_commit,
-                    "evidence_tree_sha": evidence_tree_sha,
-                    "committed_tree_sha": committed_tree_sha,
-                    "checker_decision": checker_dec,
-                })
-        else:
-            seen_rec_names: set[str] = set()
-            for cdir in candidate_dirs:
-                if not cdir.is_dir():
-                    continue
-                for rec_file in sorted(cdir.glob("task_*.json")):
-                    if rec_file.name in seen_rec_names:
-                        continue
-                    try:
-                        rec_data = json.loads(rec_file.read_text(encoding="utf-8"))
-                    except (json.JSONDecodeError, OSError):
-                        continue
-                    seen_rec_names.add(rec_file.name)
-                    task_id = str(rec_data.get("task_id", "")).strip() or rec_file.stem.removeprefix("task_")
-                    title = str(rec_data.get("title") or f"Task {task_id}")
-                    task_commit, evidence_tree_sha, checker_dec = self._extract_record_fields(rec_data)
-                    committed_tree_sha = _resolve_committed_tree(task_commit)
-                    total_tasks += 1
-                    if rec_data.get("status") == "COMPLETED":
-                        succeeded_count += 1
-                        completed_tasks.append({
-                            "task_id": task_id,
-                            "title": title,
-                            "commit": task_commit,
-                            "evidence_tree_sha": evidence_tree_sha,
-                            "committed_tree_sha": committed_tree_sha,
-                            "checker_decision": checker_dec,
-                        })
-            completed_tasks.sort(
-                key=lambda item: (
-                    (0, int(str(item["task_id"])), "")
-                    if str(item["task_id"]).isdigit()
-                    else (1, 0, str(item["task_id"]))
-                )
-            )
+        succeeded_count, total_tasks = self._collect_standalone_task_rows(
+            _resolve_committed_tree=_resolve_committed_tree,
+            candidate_dirs=candidate_dirs,
+            completed_tasks=completed_tasks,
+            effective_repo=effective_repo,
+            head_commit=head_commit,
+            initial_checkpoint=initial_checkpoint,
+            parsed_tasks=parsed_tasks,
+            succeeded_count=succeeded_count,
+            total_tasks=total_tasks,
+        )
 
         # 5. マルチチームジョブ結果の集約 (TEAM-17)
         multi_team_data: dict[str, Any] | None = None
@@ -1471,3 +1505,152 @@ class MorningReporter:
             plan_path=effective_plan_path,
         )
         return effective_report_path
+
+    def _resolve_phase_initial_checkpoint(
+        self,
+        effective_repo: Path,
+        initial_checkpoint: str,
+        phase_num: int | None,
+    ) -> str:
+        """PLAN のフェーズの番号から、そのフェーズの起点のコミットを求める。"""
+        if phase_num is not None:
+            try:
+                plog = subprocess.run(
+                    ["git", "log", "--reverse", "--format=%H", "--", "PLAN.md"],
+                    cwd=effective_repo,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if plog.returncode == 0 and plog.stdout.strip():
+                    for c_sha in plog.stdout.strip().splitlines():
+                        c_sha = c_sha.strip()
+                        pshow = subprocess.run(
+                            ["git", "show", f"{c_sha}:PLAN.md"],
+                            cwd=effective_repo,
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if pshow.returncode == 0 and f"Phase {phase_num}" in pshow.stdout:
+                            parent_res = subprocess.run(
+                                ["git", "rev-parse", f"{c_sha}~1"],
+                                cwd=effective_repo,
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                            )
+                            if parent_res.returncode == 0 and parent_res.stdout.strip():
+                                initial_checkpoint = parent_res.stdout.strip()
+                            else:
+                                initial_checkpoint = c_sha
+                            break
+            except OSError:
+                pass
+        return initial_checkpoint
+
+    def _collect_standalone_task_rows(
+        self,
+        _resolve_committed_tree: Callable[[str], str],
+        candidate_dirs: list[Path],
+        completed_tasks: list[dict[str, Any]],
+        effective_repo: Path,
+        head_commit: str,
+        initial_checkpoint: str,
+        parsed_tasks: list[Task],
+        succeeded_count: int,
+        total_tasks: int,
+    ) -> tuple[int, int]:
+        """PLAN のタスクと Evidence の記録から、完了したタスクの行と数を集める。"""
+        if parsed_tasks:
+            for task in parsed_tasks:
+                total_tasks += 1
+                is_done = task.is_completed
+                task_id = task.task_id
+                title = task.title
+                if not is_done:
+                    continue
+                succeeded_count += 1
+                # レコードの探索
+                rec_file: Path | None = None
+                for cdir in candidate_dirs:
+                    cand = cdir / f"task_{task_id}.json"
+                    if cand.is_file():
+                        rec_file = cand
+                        break
+
+                task_commit = ""
+                evidence_tree_sha = ""
+                checker_dec: str | None = None
+                if rec_file is not None:
+                    try:
+                        rec_data = json.loads(rec_file.read_text(encoding="utf-8"))
+                        task_commit, evidence_tree_sha, checker_dec = self._extract_record_fields(rec_data)
+                    except (json.JSONDecodeError, OSError):
+                        pass
+
+                # レコードが未記録または commit が空の場合、フェーズ範囲 (initial_checkpoint..HEAD) から探す
+                if not task_commit and initial_checkpoint != "UNKNOWN" and head_commit != "UNKNOWN":
+                    try:
+                        rev_spec = (
+                            f"{initial_checkpoint}..{head_commit}"
+                            if initial_checkpoint != head_commit
+                            else head_commit
+                        )
+                        log_res = subprocess.run(
+                            ["git", "log", "-1", f"--grep=\\[refs:[[:space:]]*{task_id}\\]", "--format=%H", rev_spec],
+                            cwd=effective_repo,
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                        )
+                        if log_res.returncode == 0 and log_res.stdout.strip():
+                            task_commit = log_res.stdout.strip()
+                    except OSError:
+                        pass
+
+                committed_tree_sha = _resolve_committed_tree(task_commit)
+                completed_tasks.append({
+                    "task_id": task_id,
+                    "title": title,
+                    "commit": task_commit,
+                    "evidence_tree_sha": evidence_tree_sha,
+                    "committed_tree_sha": committed_tree_sha,
+                    "checker_decision": checker_dec,
+                })
+        else:
+            seen_rec_names: set[str] = set()
+            for cdir in candidate_dirs:
+                if not cdir.is_dir():
+                    continue
+                for rec_file in sorted(cdir.glob("task_*.json")):
+                    if rec_file.name in seen_rec_names:
+                        continue
+                    try:
+                        rec_data = json.loads(rec_file.read_text(encoding="utf-8"))
+                    except (json.JSONDecodeError, OSError):
+                        continue
+                    seen_rec_names.add(rec_file.name)
+                    task_id = str(rec_data.get("task_id", "")).strip() or rec_file.stem.removeprefix("task_")
+                    title = str(rec_data.get("title") or f"Task {task_id}")
+                    task_commit, evidence_tree_sha, checker_dec = self._extract_record_fields(rec_data)
+                    committed_tree_sha = _resolve_committed_tree(task_commit)
+                    total_tasks += 1
+                    if rec_data.get("status") == "COMPLETED":
+                        succeeded_count += 1
+                        completed_tasks.append({
+                            "task_id": task_id,
+                            "title": title,
+                            "commit": task_commit,
+                            "evidence_tree_sha": evidence_tree_sha,
+                            "committed_tree_sha": committed_tree_sha,
+                            "checker_decision": checker_dec,
+                        })
+            completed_tasks.sort(
+                key=lambda item: (
+                    (0, int(str(item["task_id"])), "")
+                    if str(item["task_id"]).isdigit()
+                    else (1, 0, str(item["task_id"]))
+                )
+            )
+        return succeeded_count, total_tasks

@@ -146,7 +146,7 @@ class TestAudit8ChunkCompleteness(unittest.TestCase):
             maker_model="gemini-3.8-flash",
             audit_max_diff_bytes=max_bytes,
         )
-        with patch("auto_developer.audit.pack_audit_diff_chunks", side_effect=_drop_second_file):
+        with patch("auto_developer.audit.runner.pack_audit_diff_chunks", side_effect=_drop_second_file):
             res = orch.run_audit_stage(baseline_commit=self.baseline_sha, target_commit=target_sha)
 
         self.assertEqual(res["status"], "AUDIT_PENDING")
@@ -191,7 +191,7 @@ class TestAudit8ChunkCompleteness(unittest.TestCase):
             maker_model="gemini-3.8-flash",
             audit_max_diff_bytes=max_bytes,
         )
-        with patch("auto_developer.audit.pack_audit_diff_chunks", side_effect=_duplicate_first_file):
+        with patch("auto_developer.audit.runner.pack_audit_diff_chunks", side_effect=_duplicate_first_file):
             res = orch.run_audit_stage(baseline_commit=self.baseline_sha, target_commit=target_sha)
 
         self.assertEqual(res["status"], "AUDIT_PENDING")
