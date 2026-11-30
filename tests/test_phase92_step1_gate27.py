@@ -204,14 +204,14 @@ class TestGate27RefactorCheck(unittest.TestCase):
             self.assertIn("REFACTOR_CHECK_FAILED:", proc_bad.stderr)
             self.assertIn("TEST_SEMANTICS_CHANGED", proc_bad.stderr)
 
-    def test_import_alias_change_and_syntax_error_rejected(self) -> None:
+    def test_import_alias_change_allowed_and_syntax_error_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             chk = _init_repo(
                 repo,
                 plan_text="# PLAN\n- [ ] 1. Refactor: rename module\n",
             )
-            # Change alias calc_mod -> ops_mod
+            # Change alias calc_mod -> ops_mod (allowed under GATE-29)
             (repo / "tests" / "test_calc.py").write_text(
                 "import unittest\n"
                 "from unittest.mock import patch\n"
@@ -226,8 +226,8 @@ class TestGate27RefactorCheck(unittest.TestCase):
                 encoding="utf-8",
             )
             proc_alias = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
-            self.assertEqual(proc_alias.returncode, 1)
-            self.assertIn("TEST_SEMANTICS_CHANGED", proc_alias.stderr)
+            self.assertEqual(proc_alias.returncode, 0, proc_alias.stderr)
+            self.assertNotIn("REFACTOR_CHECK_FAILED", proc_alias.stderr)
 
             # Syntax error in test file
             (repo / "tests" / "test_calc.py").write_text("def broken(:\n", encoding="utf-8")
