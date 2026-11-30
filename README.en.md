@@ -219,6 +219,8 @@ auto-dev teams status
 
 When combining Auto Developer with an external skill collection, do not use its entry point as a whole. Instead, select individual skills and assign them in `teams.json` either for the team (`skills`) or per role (`maker.skills` and `checker.skills`). Do not pass entry points, workflow rules, or commit/PR playbooks, as they conflict with Auto Developer's rules. See [docs/skill_collections.md](docs/skill_collections.md) for details.
 
+For projects written in Python, Auto Developer ships design guidelines learned from splitting its own modules (v0.12) as the skill [skills/agent-friendly-python](skills/agent-friendly-python/SKILL.md). They help keep code easy for AI agents (Maker, Checker, auditor) to read, change and verify: thin entry modules, branches that always return, environment-specific code in its own functions, and patch targets that match where names are looked up. Copy it into your repository and pass it in `teams.json` under `maker.skills` and `checker.skills`.
+
 ## Command reference
 
 All commands and options are listed in [docs/cli.md](docs/cli.md) (generated from the CLI definition). You can also use `auto-dev <command> --help`.

@@ -220,6 +220,8 @@ auto-dev teams status
 
 外部のスキル集と組み合わせるときは、入口ごと使わず、個々のスキルを選んで `teams.json` のチーム共通（`skills`）や役ごと（`maker.skills`・`checker.skills`）に渡します。入口・働き方の規則・コミットや PR を扱うプレイブックは Auto Developer の規則とぶつかるため渡しません。詳しくは [docs/skill_collections.md](docs/skill_collections.md) を参照してください。
 
+Python で開発するプロジェクトには、Auto Developer 自身のモジュールの分割（v0.12）から得た設計の指針を、スキル [skills/agent-friendly-python](skills/agent-friendly-python/SKILL.md) として同梱しています。AI のエージェント（Maker・Checker・監査役）が読み、変え、確かめやすいコードにするための指針です。たとえば、入口のモジュールは薄く保つ、分岐は必ず値を返す、環境ごとの処理は関数に分ける、テストの差し替え先を名前を引く場所に合わせる、といったことを扱います。リポジトリに写し、`teams.json` の `maker.skills`・`checker.skills` に渡して使います。
+
 ## コマンドの一覧
 
 すべてのコマンドと引数は [docs/cli.md](docs/cli.md) にあります（CLI の定義から生成しています）。`auto-dev <コマンド> --help` でも確かめられます。
