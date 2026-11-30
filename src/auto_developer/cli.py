@@ -16,8 +16,14 @@ from typing import Any, cast
 from auto_developer.audit import resolve_model_family_safe, verify_model_independence
 from auto_developer.boundary import BoundaryGuard
 from auto_developer.bundler import EvidenceBundler
-from auto_developer.commands.context import CommandContext
-from auto_developer.commands.reporting import run_dashboard, run_status
+from auto_developer.commands.context import CommandContext, _resolve_cli_team_context
+from auto_developer.commands.reporting import (
+    run_brief,
+    run_dashboard,
+    run_metrics,
+    run_report,
+    run_status,
+)
 from auto_developer.demo import run_demo
 from auto_developer.dispatcher import TaskDispatcher
 from auto_developer.evidence import EvidenceStore, compute_canonical_diff
@@ -30,7 +36,6 @@ from auto_developer.manifest import (
     check_team_declared_models,
     collect_checker_skill_targets,
     load_teams_manifest,
-    resolve_team_context,
     verify_copied_checker_skills_sha256,
 )
 from auto_developer.metrics import MetricsLog
@@ -41,7 +46,6 @@ from auto_developer.multi_team import (
     format_teams_recover_text,
     format_teams_run_text,
     format_teams_status_text,
-    get_multi_team_report_summary,
     get_teams_status,
     integrate_teams_job,
     parse_team_cmd_overrides,
@@ -426,30 +430,6 @@ def _write_verify_attempt_log(
     )
     log_path.write_text(f"{header}{body}\n" if body and not body.endswith("\n") else f"{header}{body}", encoding="utf-8")
     return log_path
-
-
-def _resolve_cli_team_context(
-    work_dir: Path,
-    *,
-    ref: str = "HEAD",
-    explicit_team_id: str | None = None,
-    explicit_owns: list[str] | None = None,
-    explicit_plan: Path | None = None,
-    allow_explicit_without_manifest: bool = False,
-) -> tuple[TeamContext | None, int]:
-    try:
-        ctx = resolve_team_context(
-            work_dir,
-            ref=ref,
-            explicit_team_id=explicit_team_id,
-            explicit_owns=explicit_owns,
-            explicit_plan=explicit_plan,
-            allow_explicit_without_manifest=allow_explicit_without_manifest,
-        )
-    except ManifestValidationError as err:
-        print(f"TEAMS_CONFIG_ERROR: {err}", file=sys.stderr)
-        return None, 2
-    return ctx, 0
 
 
 def _check_team_declared_models(
@@ -3010,150 +2990,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     elif args.subcommand == "metrics":
-        metrics = MetricsLog(repo_dir=work_dir, plan_path=plan_path)
-        target_phase = args.phase or metrics.get_current_phase()
-        result = metrics.compute_phase_metrics(target_phase)
-        if getattr(args, "append_to", None):
-            target_file: Path = args.append_to
-            target_phase_name = str(result.get("phase", ""))
-            m_num = re.search(r"\d+", target_phase_name)
-            if m_num:
-                p_num_str = re.escape(m_num.group(0))
-                section_pattern = re.compile(rf"^##\s+Phase\s+{p_num_str}\b", re.MULTILINE)
-                err_label = f"## Phase {m_num.group(0)}"
-            else:
-                escaped_name = re.escape(target_phase_name)
-                section_pattern = re.compile(rf"^##\s+{escaped_name}\b", re.MULTILINE)
-                err_label = f"## {target_phase_name}"
-
-            if target_file.exists():
-                existing_text = target_file.read_text(encoding="utf-8")
-                if section_pattern.search(existing_text):
-                    print(
-                        f"ERROR: Section '{err_label}' already exists in {target_file}",
-                        file=sys.stderr,
-                    )
-                    return 1
-            report_text = metrics.format_metrics_report(result)
-            with open(target_file, "a", encoding="utf-8") as f:
-                f.write(f"\n{report_text}\n")
-            return 0
-        if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-        else:
-            print(metrics.format_metrics_report(result))
-        return 0
+        return run_metrics(ctx)
 
     elif args.subcommand == "report":
-        team_ctx, ctx_err = _resolve_cli_team_context(
-            work_dir,
-            ref="HEAD",
-            explicit_plan=args.plan,
-        )
-        if ctx_err != 0:
-            return ctx_err
-        effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
-        out_p = args.out or report_path
-        gen_p = reporter.generate_standalone_report(
-            report_path=out_p,
-            repo_dir=work_dir,
-            plan_path=effective_plan_path,
-        )
-        print(f"REPORT GENERATED: {gen_p}")
-        return 0
+        return run_report(ctx)
 
     elif args.subcommand in ("brief", "morning-brief"):
-        team_ctx, ctx_err = _resolve_cli_team_context(
-            work_dir,
-            ref="HEAD",
-            explicit_plan=args.plan,
-        )
-        if ctx_err != 0:
-            return ctx_err
-        effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
-        mt_summary: dict[str, Any] | None = None
-        try:
-            mt_summary = get_multi_team_report_summary(work_dir)
-        except Exception as e:  # noqa: BLE001
-            print(f"REPORT_WARNING: Failed to summarize multi-team job: {e}", file=sys.stderr)
-
-        if mt_summary is not None:
-            try:
-                gen_p = reporter.generate_standalone_report(
-                    report_path=report_path,
-                    repo_dir=work_dir,
-                    plan_path=effective_plan_path,
-                )
-                if gen_p.exists():
-                    print(gen_p.read_text(encoding="utf-8"))
-                    return 0
-            except Exception as e:  # noqa: BLE001
-                print(f"REPORT_WARNING: Failed to generate standalone report: {e}", file=sys.stderr)
-
-        if state_file.exists():
-            from auto_developer.evidence import resolve_evidence_records_dir
-
-            state = JobState.load(state_file)
-            total_tasks = len(state.completed_tasks) + (1 if state.quarantined_task else 0)
-            if total_tasks == 0 and effective_plan_path.is_file():
-                try:
-                    total_tasks = len(TaskDispatcher().parse_plan(effective_plan_path))
-                except OSError:
-                    total_tasks = 0
-            summary: dict[str, Any] = {
-                "status": state.status,
-                "total_tasks": total_tasks,
-                "succeeded_count": len(state.completed_tasks),
-                "quarantined_count": 1 if state.quarantined_task else 0,
-                "checkpoint": state.checkpoint_hash,
-                "completed_tasks": state.completed_tasks,
-                "quarantined_task": state.quarantined_task,
-            }
-            if mt_summary is not None:
-                summary["multi_team"] = mt_summary
-            else:
-                for cand_audit in [
-                    resolve_evidence_records_dir(work_dir) / "audit_stage.json",
-                    work_dir / ".dev" / "evidence" / "records" / "audit_stage.json",
-                    work_dir / ".git" / "nightly_evidence" / "audit_stage.json",
-                    work_dir / ".dev" / "audit_stage.json",
-                ]:
-                    if cand_audit.is_file():
-                        try:
-                            summary["audit_stage"] = json.loads(cand_audit.read_text(encoding="utf-8"))
-                            break
-                        except (json.JSONDecodeError, OSError):
-                            pass
-            try:
-                reporter.write_report(
-                    report_path,
-                    summary,
-                    repo_dir=work_dir,
-                    plan_path=effective_plan_path,
-                )
-            except Exception as e:  # noqa: BLE001
-                print(f"REPORT_WARNING: Failed to write report from job_state: {e}", file=sys.stderr)
-            print(reporter.format_console_brief(summary))
-            return 0
-        else:
-            try:
-                gen_p = reporter.generate_standalone_report(
-                    report_path=report_path,
-                    repo_dir=work_dir,
-                    plan_path=effective_plan_path,
-                )
-                if gen_p.exists():
-                    print(gen_p.read_text(encoding="utf-8"))
-                    return 0
-            except Exception as e:  # noqa: BLE001
-                print(f"REPORT_WARNING: Failed to generate standalone report: {e}", file=sys.stderr)
-
-            if report_path.exists():
-                print(report_path.read_text(encoding="utf-8"))
-                return 0
-            else:
-                print("No execution state or report found. Have you run the orchestrator yet?", file=sys.stderr)
-                return 1
+        return run_brief(ctx)
 
     elif args.subcommand == "recover":
         from auto_developer.recovery import RecoveryEngine

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from auto_developer.dispatcher import TaskDispatcher
 from auto_developer.evidence import EvidenceStore
 from auto_developer.guard import GitGuard
+from auto_developer.manifest import ManifestValidationError, TeamContext, resolve_team_context
 from auto_developer.reporter import MorningReporter
 from auto_developer.verifier import DeterministicVerifier
 
@@ -28,3 +30,27 @@ class CommandContext:
     verifier: DeterministicVerifier
     reporter: MorningReporter
     evidence_store: EvidenceStore
+
+
+def _resolve_cli_team_context(
+    work_dir: Path,
+    *,
+    ref: str = "HEAD",
+    explicit_team_id: str | None = None,
+    explicit_owns: list[str] | None = None,
+    explicit_plan: Path | None = None,
+    allow_explicit_without_manifest: bool = False,
+) -> tuple[TeamContext | None, int]:
+    try:
+        ctx = resolve_team_context(
+            work_dir,
+            ref=ref,
+            explicit_team_id=explicit_team_id,
+            explicit_owns=explicit_owns,
+            explicit_plan=explicit_plan,
+            allow_explicit_without_manifest=allow_explicit_without_manifest,
+        )
+    except ManifestValidationError as err:
+        print(f"TEAMS_CONFIG_ERROR: {err}", file=sys.stderr)
+        return None, 2
+    return ctx, 0
