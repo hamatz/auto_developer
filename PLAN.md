@@ -66,7 +66,7 @@
 
 ## ステップ
 - [x] 1. 振る舞いを保つステップ（題名に、Refactor の後にコロンを付けた印を持つステップ）で、`verify-step` が、テストのファイルの追加・削除・意味の変更、`.py` でないファイルの変更、Red-First との重ねての宣言を、検証スクリプトの前に `REFACTOR_CHECK_FAILED:` で止め、結果をイベント `refactor_check` と Evidence の `refactor` に残す（Red: 振る舞いを保つステップで新しいテストのファイルを足しても、`verify-step` が検証を通す）（GATE-27）
-- [ ] 2. 振る舞いを保つステップで、変わった `.py` のファイルの定義ごとの対応表（`unchanged` の数・`moved`・`modified`・`added`・`removed`・`module_level_changed`）を作って Evidence とイベントに入れ、`review-input` が `refactor.json` を書く。スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、`refactor.json` の使い方を加える（Red: `review-input` の出力に `refactor.json` がない）（GATE-28）
+- [x] 2. 振る舞いを保つステップで、変わった `.py` のファイルの定義ごとの対応表（`unchanged` の数・`moved`・`modified`・`added`・`removed`・`module_level_changed`）を作って Evidence とイベントに入れ、`review-input` が `refactor.json` を書く。スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、`refactor.json` の使い方を加える（Red: `review-input` の出力に `refactor.json` がない）（GATE-28）
 - [ ] 3. `scripts/check_patch_targets.py` で、テストの `mock.patch` の差し替え先のうち、モジュールの名前を1つだけ差し替えるものが、そのモジュールの中で読まれていることを確かめ、このリポジトリに対して終了コード 0 になることをテストで確かめる（Red: `scripts/check_patch_targets.py` がない）（DX-22）
 
 ## 止まっていること・判断待ち

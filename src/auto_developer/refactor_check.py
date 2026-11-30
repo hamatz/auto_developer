@@ -3,20 +3,13 @@
 from __future__ import annotations
 
 import ast
+import copy
+import hashlib
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from auto_developer.verifier import is_red_first_task, is_target_python_test_file
-
-_EMPTY_COUNTS: dict[str, int] = {
-    "unchanged": 0,
-    "modified": 0,
-    "moved": 0,
-    "added": 0,
-    "removed": 0,
-    "module_level_changed": 0,
-}
 
 
 def is_refactor_task(title: str) -> bool:
@@ -163,6 +156,126 @@ def _read_working_text(repo_dir: Path, rel_path: str) -> str | None:
         return None
 
 
+def _hash_ast_node(node: ast.AST) -> str:
+    """位置情報を除いた AST ノードの SHA-256 ハッシュを返す。"""
+    dumped = ast.dump(node, include_attributes=False)
+    return hashlib.sha256(dumped.encode("utf-8")).hexdigest()
+
+
+def _extract_module_info(
+    source: str | None,
+    rel_path: str,
+) -> tuple[dict[str, tuple[str, str]], list[str] | None]:
+    """モジュールから定義（最上位関数・クラス・クラス直下メソッド）と非定義最上位文を抽出する。"""
+    if source is None:
+        return {}, []
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return {}, None
+
+    defs: dict[str, tuple[str, str]] = {}
+    module_level: list[str] = []
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            qname = f"{rel_path}::{stmt.name}"
+            defs[qname] = (stmt.name, _hash_ast_node(stmt))
+        elif isinstance(stmt, ast.ClassDef):
+            cls_qname = f"{rel_path}::{stmt.name}"
+            cls_copy = copy.copy(stmt)
+            cls_copy.body = [
+                member
+                for member in stmt.body
+                if not isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef))
+            ]
+            defs[cls_qname] = (stmt.name, _hash_ast_node(cls_copy))
+            for member in stmt.body:
+                if isinstance(member, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    m_qname = f"{rel_path}::{stmt.name}.{member.name}"
+                    defs[m_qname] = (member.name, _hash_ast_node(member))
+        else:
+            module_level.append(ast.dump(stmt, include_attributes=False))
+    return defs, module_level
+
+
+def _build_correspondence_table(
+    repo_dir: Path,
+    checkpoint: str,
+    changes: dict[str, str],
+) -> dict[str, Any]:
+    """GATE-28: `tests/` 外の変更された `.py` ファイルの定義ごとの対応表を構築する。"""
+    all_before: dict[str, tuple[str, str]] = {}
+    all_after: dict[str, tuple[str, str]] = {}
+    module_level_changed: list[str] = []
+
+    for rel_path, status in sorted(changes.items()):
+        if not rel_path.endswith(".py") or rel_path.startswith("tests/"):
+            continue
+        before_src = None if status == "A" else _read_checkpoint_text(repo_dir, checkpoint, rel_path)
+        after_src = None if status == "D" else _read_working_text(repo_dir, rel_path)
+        before_defs, before_mod = _extract_module_info(before_src, rel_path)
+        after_defs, after_mod = _extract_module_info(after_src, rel_path)
+        if before_mod is None or after_mod is None or before_mod != after_mod:
+            module_level_changed.append(rel_path)
+        all_before.update(before_defs)
+        all_after.update(after_defs)
+
+    unchanged_count = 0
+    modified: list[str] = []
+    disappeared: dict[tuple[str, str], list[str]] = {}
+    appeared: dict[tuple[str, str], list[str]] = {}
+
+    for qname, (def_name, h) in sorted(all_before.items()):
+        if qname in all_after:
+            _, after_h = all_after[qname]
+            if h == after_h:
+                unchanged_count += 1
+            else:
+                modified.append(qname)
+        else:
+            disappeared.setdefault((def_name, h), []).append(qname)
+
+    for qname, (def_name, h) in sorted(all_after.items()):
+        if qname not in all_before:
+            appeared.setdefault((def_name, h), []).append(qname)
+
+    moved: list[dict[str, str]] = []
+    removed: list[str] = []
+    added: list[str] = []
+
+    for key in sorted(set(disappeared) | set(appeared)):
+        from_list = disappeared.get(key, [])
+        to_list = appeared.get(key, [])
+        pair_count = min(len(from_list), len(to_list))
+        for i in range(pair_count):
+            moved.append({"from": from_list[i], "to": to_list[i]})
+        removed.extend(from_list[pair_count:])
+        added.extend(to_list[pair_count:])
+
+    moved.sort(key=lambda item: (item["from"], item["to"]))
+    modified.sort()
+    added.sort()
+    removed.sort()
+    module_level_changed.sort()
+
+    counts = {
+        "unchanged": unchanged_count,
+        "modified": len(modified),
+        "moved": len(moved),
+        "added": len(added),
+        "removed": len(removed),
+        "module_level_changed": len(module_level_changed),
+    }
+    return {
+        "counts": counts,
+        "modified": modified,
+        "moved": moved,
+        "added": added,
+        "removed": removed,
+        "module_level_changed": module_level_changed,
+    }
+
+
 def run_refactor_check(
     repo_dir: Path,
     checkpoint: str,
@@ -197,15 +310,16 @@ def run_refactor_check(
             if rel_path != plan_rel_path and rel_path != "LESSONS.md" and not rel_path.endswith(".py"):
                 violations.append({"file": rel_path, "kind": "OTHER_FILE_CHANGED"})
 
+    correspondence = _build_correspondence_table(repo_dir, checkpoint, changes)
     result = "PRESERVED" if not violations else "VIOLATION"
     return {
         "result": result,
         "violations": violations,
         "changed_test_files": changed_test_files,
-        "counts": dict(_EMPTY_COUNTS),
-        "modified": [],
-        "moved": [],
-        "added": [],
-        "removed": [],
-        "module_level_changed": [],
+        "counts": correspondence["counts"],
+        "modified": correspondence["modified"],
+        "moved": correspondence["moved"],
+        "added": correspondence["added"],
+        "removed": correspondence["removed"],
+        "module_level_changed": correspondence["module_level_changed"],
     }

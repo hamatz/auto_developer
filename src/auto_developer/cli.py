@@ -2808,6 +2808,12 @@ def main(argv: list[str] | None = None) -> int:
         red_first_out = out_dir / "red_first.json"
         red_first_out.write_text(json.dumps(red_first_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
+        refactor_data = review_evidence.get("refactor")
+        if not isinstance(refactor_data, dict):
+            refactor_data = {"result": "SKIPPED"}
+        refactor_out = out_dir / "refactor.json"
+        refactor_out.write_text(json.dumps(refactor_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
         if team_profile_payload is not None:
             team_profile_out = out_dir / "team_profile.json"
             team_profile_out.write_text(
