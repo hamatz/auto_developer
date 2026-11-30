@@ -77,7 +77,7 @@
 - [x] 1. 振る舞いを保つステップの検査で、テストの比べ方を、製品のモジュールをどこから引くか（import・そのモジュールを束ねた名前・文字列の先頭のモジュールの部分）だけを書き換えとして認める形にし、差し替え先の名前など残りの部分は比べる（Red: `mock.patch` の差し替え先の名前だけを変えたテストのファイルで、検査が `PRESERVED` になる）（GATE-29）
 - [x] 2. Refactor: `commands/context.py` に `CommandContext` を置いて `cli.main` がこれを作るようにし、status と dashboard の処理を `commands/reporting.py` へ移す（DX-23）
 - [x] 3. Refactor: metrics・report・brief（morning-brief）の処理を `commands/reporting.py` へ移す（DX-23）
-- [ ] 4. Refactor: pre-flight と rollback-step の処理を `commands/step.py` へ移す（DX-23）
+- [x] 4. Refactor: pre-flight と rollback-step の処理を `commands/step.py` へ移す（DX-23）
 - [ ] 5. Refactor: verify-step の処理と、それだけが使う補助の関数を `commands/verify_step.py` へ移し、テストの差し替え先を移した先に向け直す（DX-23）
 
 ## 止まっていること・判断待ち
