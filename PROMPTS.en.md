@@ -139,6 +139,7 @@ You may directly fix only by deleting unnecessary code and by renaming or tidyin
 If you fix something, rerun the checks, confirm they pass, then commit.
 List everything else as findings.
 If you think the specification itself is ambiguous or contradictory, report it as a problem with SPEC.md, not with the code.
+For a behavior-preserving step (`Refactor:`), also pass `refactor.json`: definitions listed in `moved` have unchanged AST hashes and do not require logic review; focus on `modified`, `added`, `removed`, and `module_level_changed`, and return REJECT if you find any behavior-changing modification (exception types, output wording, call order, default values, etc.).
 When returning REJECT, if there are commands that fail while the defect exists (such as running a failing test), include up to 3 `REPRODUCE: <command>` lines using commands that do not access the network and do not modify files outside the repository.
 ```
 

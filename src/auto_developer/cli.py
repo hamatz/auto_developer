@@ -49,6 +49,7 @@ from auto_developer.multi_team import (
     run_teams_job,
 )
 from auto_developer.orchestrator import NightlyOrchestrator
+from auto_developer.refactor_check import is_refactor_task, run_refactor_check
 from auto_developer.reporter import MorningReporter
 from auto_developer.runner import (
     CommandRunnerAdapter,
@@ -1913,7 +1914,7 @@ def main(argv: list[str] | None = None) -> int:
 
         red_first_payload: dict[str, Any] | None = None
         if red_first_mode != "off":
-            if is_red_first_task(target.title):
+            if is_red_first_task(target.title) and not is_refactor_task(target.title):
                 try:
                     target_test_files = find_changed_test_files(work_dir, args.checkpoint)
                 except RuntimeError as rf_err:
@@ -1994,6 +1995,54 @@ def main(argv: list[str] | None = None) -> int:
                     "test_files": [],
                     "file_results": [],
                 }
+
+        refactor_payload: dict[str, Any] | None = None
+        if is_refactor_task(target.title):
+            try:
+                plan_rel_path = effective_plan_path.resolve().relative_to(work_dir.resolve()).as_posix()
+            except ValueError:
+                plan_rel_path = "PLAN.md"
+            try:
+                refactor_payload = run_refactor_check(
+                    work_dir,
+                    args.checkpoint,
+                    target.title,
+                    plan_rel_path=plan_rel_path,
+                )
+            except RuntimeError as rc_err:
+                effective_plan_path.write_text(original_plan_content, encoding="utf-8")
+                print(f"REFACTOR_CHECK_ERROR: {rc_err}", file=sys.stderr)
+                return 2
+            rc_attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
+            metrics.record_event(
+                "refactor_check",
+                task_id=args.task_id,
+                checkpoint=args.checkpoint,
+                result=refactor_payload["result"],
+                violations=refactor_payload["violations"],
+                counts=refactor_payload["counts"],
+                attempt=rc_attempt,
+                phase=phase,
+            )
+            if refactor_payload["result"] != "PRESERVED":
+                effective_plan_path.write_text(original_plan_content, encoding="utf-8")
+                violation_summary = ", ".join(
+                    f"{v['file']}={v['kind']}" for v in refactor_payload["violations"]
+                )
+                print(f"REFACTOR_CHECK_FAILED: {violation_summary}", file=sys.stderr)
+                duration_sec = round(time.time() - start_time, 2)
+                attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
+                metrics.record_event(
+                    "verify_step",
+                    task_id=args.task_id,
+                    checkpoint=args.checkpoint,
+                    result="REFACTOR_CHECK_FAILED",
+                    exit_code=1,
+                    duration_sec=duration_sec,
+                    attempt=attempt,
+                    phase=phase,
+                )
+                return 1
 
         verify_started_at = time.time()
         code, out = verifier.run_verification(
@@ -2105,6 +2154,7 @@ def main(argv: list[str] | None = None) -> int:
                 }
             },
             red_first=red_first_payload,
+            refactor=refactor_payload,
         )
         metrics.record_event(
             "verify_step",
@@ -2757,6 +2807,12 @@ def main(argv: list[str] | None = None) -> int:
             }
         red_first_out = out_dir / "red_first.json"
         red_first_out.write_text(json.dumps(red_first_data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        refactor_data = review_evidence.get("refactor")
+        if not isinstance(refactor_data, dict):
+            refactor_data = {"result": "SKIPPED"}
+        refactor_out = out_dir / "refactor.json"
+        refactor_out.write_text(json.dumps(refactor_data, ensure_ascii=False, indent=2), encoding="utf-8")
 
         if team_profile_payload is not None:
             team_profile_out = out_dir / "team_profile.json"
