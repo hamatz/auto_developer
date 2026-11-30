@@ -411,7 +411,7 @@ class TestAudit7Chunking(unittest.TestCase):
 
     def test_cli_audit_max_diff_bytes_option_and_validation(self) -> None:
         """CLI が --audit-max-diff-bytes を受け取り、0以下を拒否すること。"""
-        with patch("auto_developer.cli.NightlyOrchestrator") as mock_orch:
+        with patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch:
             mock_orch.return_value.run.return_value = 0
             rc = cli_main([
                 "--work-dir", str(self.repo_dir),

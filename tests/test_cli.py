@@ -41,7 +41,7 @@ class TestCliAuditOptions(unittest.TestCase):
 
     def test_cli_audit_enabled_passes_options_to_orchestrator(self) -> None:
         """--enable-audit および監査オプションが NightlyOrchestrator に安全に渡されること。"""
-        with patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls:
+        with patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls:
             mock_orch_instance = MagicMock()
             mock_orch_instance.run.return_value = 0
             mock_orch_cls.return_value = mock_orch_instance

@@ -103,7 +103,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
             stderr_buf = io.StringIO()
             with (
                 patch("sys.stderr", stderr_buf),
-                patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls,
+                patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls,
             ):
                 ret = main(
                     [
@@ -128,7 +128,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
             stderr_buf = io.StringIO()
             with (
                 patch("sys.stderr", stderr_buf),
-                patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls,
+                patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls,
             ):
                 ret = main(
                     [
@@ -155,7 +155,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
             stderr_buf = io.StringIO()
             with (
                 patch("sys.stderr", stderr_buf),
-                patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls,
+                patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls,
             ):
                 ret = main(
                     [
@@ -182,7 +182,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
             stderr_buf = io.StringIO()
             with (
                 patch("sys.stderr", stderr_buf),
-                patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls,
+                patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls,
             ):
                 ret = main(
                     [
@@ -210,7 +210,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
     def test_run_does_not_pass_implicit_vendor_auditor_model_when_audit_disabled(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            with patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls:
+            with patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls:
                 mock_inst = MagicMock()
                 mock_inst.run.return_value = 0
                 mock_orch_cls.return_value = mock_inst
@@ -239,7 +239,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
     def test_run_preserves_top_level_model_flags_before_subcommand(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            with patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls:
+            with patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls:
                 mock_inst = MagicMock()
                 mock_inst.run.return_value = 0
                 mock_orch_cls.return_value = mock_inst
@@ -267,7 +267,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
     def test_run_mock_uses_traditional_default_models(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            with patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls:
+            with patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls:
                 mock_inst = MagicMock()
                 mock_inst.run.return_value = 0
                 mock_orch_cls.return_value = mock_inst
@@ -291,7 +291,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
             stderr_buf = io.StringIO()
             with (
                 patch("sys.stderr", stderr_buf),
-                patch("auto_developer.cli.run_teams_job") as mock_run_teams,
+                patch("auto_developer.commands.teams.run_teams_job") as mock_run_teams,
             ):
                 ret = main(
                     [
@@ -317,7 +317,7 @@ class TestCliModelDefaultsUnit(unittest.TestCase):
             with (
                 patch("sys.stdout", io.StringIO()),
                 patch(
-                    "auto_developer.cli.run_teams_job",
+                    "auto_developer.commands.teams.run_teams_job",
                     return_value=({"job_id": "j1", "rc_tag": "rc/j1", "rc_commit": "abc", "teams": []}, 0, ""),
                 ) as mock_run_teams,
             ):

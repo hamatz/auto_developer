@@ -222,7 +222,7 @@ class TestAudit6Scope(unittest.TestCase):
 
     def test_cli_parses_audit_paths_and_passes_to_orchestrator(self) -> None:
         """CLI の --audit-paths がカンマ区切りで解釈され NightlyOrchestrator に渡ること。"""
-        with patch("auto_developer.cli.NightlyOrchestrator") as mock_orch_cls:
+        with patch("auto_developer.commands.run.NightlyOrchestrator") as mock_orch_cls:
             mock_orch_cls.return_value.run.return_value = 0
             rc = cli_main([
                 "--work-dir",
