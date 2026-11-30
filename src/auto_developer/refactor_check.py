@@ -80,54 +80,147 @@ def _collect_changes(repo_dir: Path, checkpoint: str) -> dict[str, str]:
     return changes
 
 
-class _TestAstNormalizer(ast.NodeTransformer):
-    """製品パッケージの import パスと `pkg.` 文字列定数を共通プレースホルダーへ正規化する。"""
+_PROD_MARKER = "__PROD_MOD__"
 
-    def __init__(self, packages: set[str]) -> None:
-        self.packages = sorted(packages, key=len, reverse=True)
 
-    def _match_pkg(self, name: str) -> str | None:
-        for pkg in self.packages:
-            if name == pkg or name.startswith(pkg + "."):
-                return pkg
-        return None
+def _modules_from_py_paths(py_paths: list[str], has_src: bool) -> tuple[set[str], set[str]]:
+    """`.py` の相対パス一覧から `(製品パッケージ集合, 製品モジュール集合)` を求める。"""
+    prefix = "src/" if has_src else ""
+    packages: set[str] = set()
+    for path in py_paths:
+        if prefix and not path.startswith(prefix):
+            continue
+        rel = path[len(prefix):] if prefix else path
+        parts = rel.split("/")
+        if len(parts) == 2 and parts[1] == "__init__.py":
+            packages.add(parts[0])
 
-    def visit_Import(self, node: ast.Import) -> ast.AST:
-        new_names: list[ast.alias] = []
-        for alias in node.names:
-            pkg = self._match_pkg(alias.name)
-            if pkg is not None:
-                new_names.append(ast.alias(name=f"__PKG__{pkg}__", asname=alias.asname))
+    modules: set[str] = set()
+    for path in py_paths:
+        if prefix and not path.startswith(prefix):
+            continue
+        rel = path[len(prefix):] if prefix else path
+        parts = rel.split("/")
+        if not parts or parts[0] not in packages or not parts[-1].endswith(".py"):
+            continue
+        if parts[-1] == "__init__.py":
+            modules.add(".".join(parts[:-1]))
+        else:
+            modules.add(".".join([*parts[:-1], parts[-1][:-3]]))
+    return packages, modules
+
+
+def _discover_checkpoint_modules(repo_dir: Path, checkpoint: str) -> tuple[set[str], set[str]]:
+    """チェックポイントのコミットから製品パッケージと製品モジュールの一覧を求める。"""
+    proc = subprocess.run(
+        ["git", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", checkpoint],
+        cwd=repo_dir,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"git ls-tree failed during refactor check: {err}")
+    all_paths = [tok.decode("utf-8", errors="replace") for tok in proc.stdout.split(b"\x00") if tok]
+    has_src = any(p.startswith("src/") for p in all_paths)
+    py_paths = [p for p in all_paths if p.endswith(".py")]
+    return _modules_from_py_paths(py_paths, has_src)
+
+
+def _discover_working_modules(repo_dir: Path) -> tuple[set[str], set[str]]:
+    """作業ツリーから製品パッケージと製品モジュールの一覧を求める。"""
+    src_dir = repo_dir / "src"
+    has_src = src_dir.is_dir()
+    search_root = src_dir if has_src else repo_dir
+    if not search_root.is_dir():
+        return set(), set()
+    packages = discover_product_packages(repo_dir)
+    modules: set[str] = set()
+    for pkg in packages:
+        for py_file in (search_root / pkg).rglob("*.py"):
+            rel_parts = py_file.relative_to(search_root).parts
+            if "__pycache__" in rel_parts:
+                continue
+            if rel_parts[-1] == "__init__.py":
+                modules.add(".".join(rel_parts[:-1]))
             else:
-                new_names.append(alias)
-        return ast.Import(names=new_names)
+                modules.add(".".join([*rel_parts[:-1], rel_parts[-1][:-3]]))
+    return packages, modules
 
-    def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST:
-        if node.level == 0 and node.module is not None:
-            pkg = self._match_pkg(node.module)
-            if pkg is not None:
-                return ast.ImportFrom(
-                    module=f"__PKG__{pkg}__",
-                    names=node.names,
-                    level=node.level,
-                )
+
+class _TestAstNormalizer(ast.NodeTransformer):
+    """製品モジュールの import・束縛名・先頭モジュール文字列を共通プレースホルダーへ正規化する。"""
+
+    def __init__(self, packages: set[str], modules: set[str]) -> None:
+        self.packages = sorted(packages, key=len, reverse=True)
+        self.modules = modules
+        self.modules_desc = sorted(modules, key=len, reverse=True)
+        self.bound_module_names: set[str] = set()
+
+    def visit_Import(self, node: ast.Import) -> ast.AST | None:
+        kept: list[ast.alias] = []
+        for alias in node.names:
+            if alias.name in self.modules:
+                bound = alias.asname if alias.asname is not None else alias.name.split(".")[0]
+                self.bound_module_names.add(bound)
+            else:
+                kept.append(alias)
+        if not kept:
+            return None
+        return ast.Import(names=kept)
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST | None:
+        if node.level == 0 and node.module is not None and node.module in self.modules:
+            kept: list[ast.alias] = []
+            for alias in node.names:
+                candidate = f"{node.module}.{alias.name}"
+                if alias.name != "*" and candidate in self.modules:
+                    bound = alias.asname if alias.asname is not None else alias.name
+                    self.bound_module_names.add(bound)
+                else:
+                    kept.append(alias)
+            if not kept:
+                return None
+            return ast.ImportFrom(
+                module=_PROD_MARKER,
+                names=kept,
+                level=node.level,
+            )
         return node
 
     def visit_Constant(self, node: ast.Constant) -> ast.AST:
-        if isinstance(node.value, str):
-            for pkg in self.packages:
-                if node.value.startswith(pkg + "."):
-                    return ast.Constant(value=f"__PKG_STR__{pkg}__", kind=node.kind)
+        if isinstance(node.value, str) and any(
+            node.value.startswith(pkg + ".") for pkg in self.packages
+        ):
+            for mod in self.modules_desc:
+                if node.value == mod or node.value.startswith(mod + "."):
+                    remainder = node.value[len(mod):]
+                    return ast.Constant(value=f"{_PROD_MARKER}{remainder}", kind=node.kind)
         return node
 
 
-def _normalized_ast_dump(source: str, packages: set[str]) -> str | None:
+class _ReplaceBoundModuleNames(ast.NodeTransformer):
+    """製品のモジュールに束ねられた名前（`Name`）を共通プレースホルダーへ置き換える。"""
+
+    def __init__(self, bound_names: set[str]) -> None:
+        self.bound_names = bound_names
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if node.id in self.bound_names:
+            return ast.Name(id=_PROD_MARKER, ctx=node.ctx)
+        return node
+
+
+def _normalized_ast_dump(source: str, packages: set[str], modules: set[str]) -> str | None:
     """Python ソースを正規化 AST ダンプに変換する。構文エラー時は None を返す。"""
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
         return None
-    normalized = _TestAstNormalizer(packages).visit(tree)
+    normalizer = _TestAstNormalizer(packages, modules)
+    normalized = normalizer.visit(tree)
+    if normalizer.bound_module_names:
+        normalized = _ReplaceBoundModuleNames(normalizer.bound_module_names).visit(normalized)
     return ast.dump(normalized, include_attributes=False)
 
 
@@ -290,7 +383,8 @@ def run_refactor_check(
         violations.append({"file": plan_rel_path, "kind": "MIXED_DECLARATION"})
 
     changes = _collect_changes(repo_dir, checkpoint)
-    packages = discover_product_packages(repo_dir)
+    chk_packages, chk_modules = _discover_checkpoint_modules(repo_dir, checkpoint)
+    wrk_packages, wrk_modules = _discover_working_modules(repo_dir)
 
     for rel_path, status in sorted(changes.items()):
         if is_target_python_test_file(rel_path):
@@ -302,8 +396,16 @@ def run_refactor_check(
                 changed_test_files.append(rel_path)
                 before_src = _read_checkpoint_text(repo_dir, checkpoint, rel_path)
                 after_src = _read_working_text(repo_dir, rel_path)
-                before_dump = _normalized_ast_dump(before_src, packages) if before_src is not None else None
-                after_dump = _normalized_ast_dump(after_src, packages) if after_src is not None else None
+                before_dump = (
+                    _normalized_ast_dump(before_src, chk_packages, chk_modules)
+                    if before_src is not None
+                    else None
+                )
+                after_dump = (
+                    _normalized_ast_dump(after_src, wrk_packages, wrk_modules)
+                    if after_src is not None
+                    else None
+                )
                 if before_dump is None or after_dump is None or before_dump != after_dump:
                     violations.append({"file": rel_path, "kind": "TEST_SEMANTICS_CHANGED"})
         else:

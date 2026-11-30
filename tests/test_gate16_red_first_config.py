@@ -289,13 +289,14 @@ class TestGate16RedFirstConfig(unittest.TestCase):
 
     def test_verify_step_handles_find_changed_test_files_runtime_error(self) -> None:
         from auto_developer import cli
+        from auto_developer.commands import verify_step
 
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             plan_text = "# PLAN.md\n\n## ステップ\n- [ ] 1. Task (Red-First)\n"
             checkpoint = _init_repo(repo, plan_text=plan_text)
             with (
-                patch.object(cli, "find_changed_test_files", side_effect=RuntimeError("git diff failed")),
+                patch.object(verify_step, "find_changed_test_files", side_effect=RuntimeError("git diff failed")),
                 patch.object(
                     sys,
                     "argv",

@@ -4,18 +4,29 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
-import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
 from auto_developer.audit import resolve_model_family_safe, verify_model_independence
 from auto_developer.boundary import BoundaryGuard
 from auto_developer.bundler import EvidenceBundler
+from auto_developer.commands.context import (
+    CommandContext,
+    _format_inv4_fail_fast_message,
+    _resolve_cli_team_context,
+)
+from auto_developer.commands.reporting import (
+    run_brief,
+    run_dashboard,
+    run_metrics,
+    run_report,
+    run_status,
+)
+from auto_developer.commands.step import run_pre_flight, run_rollback_step
+from auto_developer.commands.verify_step import run_verify_step
 from auto_developer.demo import run_demo
 from auto_developer.dispatcher import TaskDispatcher
 from auto_developer.evidence import EvidenceStore, compute_canonical_diff
@@ -28,28 +39,23 @@ from auto_developer.manifest import (
     check_team_declared_models,
     collect_checker_skill_targets,
     load_teams_manifest,
-    resolve_team_context,
     verify_copied_checker_skills_sha256,
 )
 from auto_developer.metrics import MetricsLog
-from auto_developer.models import JobState
 from auto_developer.multi_team import (
     cleanup_teams_job,
     format_teams_integrate_text,
     format_teams_recover_text,
     format_teams_run_text,
     format_teams_status_text,
-    get_multi_team_report_summary,
     get_teams_status,
     integrate_teams_job,
     parse_team_cmd_overrides,
     prepare_teams_job,
     recover_teams_job,
-    resolve_active_team_job_id,
     run_teams_job,
 )
 from auto_developer.orchestrator import NightlyOrchestrator
-from auto_developer.refactor_check import is_refactor_task, run_refactor_check
 from auto_developer.reporter import MorningReporter
 from auto_developer.runner import (
     CommandRunnerAdapter,
@@ -59,13 +65,8 @@ from auto_developer.runner import (
     parse_reproduce_commands,
 )
 from auto_developer.verifier import (
-    RED_FIRST_FILE_TIMEOUT_SEC,
     DeterministicVerifier,
-    find_changed_test_files,
-    is_red_first_task,
-    resolve_red_first_mode,
     resolve_verify_timeout,
-    verify_red_first_tests,
     verify_reproduce_commands,
 )
 
@@ -342,112 +343,6 @@ def _verify_evidence_matches_working_tree(work_dir: Path, evidence: dict[str, An
         )
         return False
     return True
-
-
-def _format_inv4_fail_fast_message(
-    task_id: str,
-    checkpoint: str,
-    fail_counts: dict[str, int],
-) -> str:
-    """GATE-15: INV-4 Fail-Fast 停止メッセージを生成する。"""
-    return (
-        f"INV4_FAIL_FAST: Task {task_id} has {fail_counts['total']} failures "
-        f"(verify_failures={fail_counts['verify_failures']}, "
-        f"checker_rejects={fail_counts['checker_rejects']}) since last commit/rollback. "
-        f"Run `auto-dev rollback-step --checkpoint {checkpoint} --task-id {task_id} "
-        f'--reason "INV-4 fail-fast"` to quarantine and halt.'
-    )
-
-
-VERIFY_LOG_MAX_BYTES = 1024 * 1024
-_VERIFY_ATTEMPT_FILE_RE = re.compile(r"^attempt_(\d+)\.txt$")
-
-
-def _format_verify_script_label(work_dir: Path, verify_script: Path) -> str:
-    """Return verify_script path relative to work_dir when inside it, else str(verify_script)."""
-    resolved_work_dir = work_dir.resolve()
-    resolved_script = verify_script.resolve()
-    try:
-        return resolved_script.relative_to(resolved_work_dir).as_posix()
-    except ValueError:
-        return str(verify_script)
-
-
-def _write_verify_attempt_log(
-    *,
-    evidence_dir: Path,
-    task_id: str,
-    checkpoint: str,
-    started_at: float,
-    finished_at: float,
-    exit_code: int,
-    verify_script: str,
-    output: str,
-) -> Path:
-    """Write per-attempt verification output under <evidence_dir>/verify_logs/task_<id>/attempt_<n>.txt."""
-    task_log_dir = evidence_dir / "verify_logs" / f"task_{task_id}"
-    task_log_dir.mkdir(parents=True, exist_ok=True)
-    max_attempt = 0
-    for entry in task_log_dir.iterdir():
-        if not entry.is_file():
-            continue
-        match = _VERIFY_ATTEMPT_FILE_RE.match(entry.name)
-        if match:
-            max_attempt = max(max_attempt, int(match.group(1)))
-    attempt_num = max_attempt + 1
-    log_path = task_log_dir / f"attempt_{attempt_num}.txt"
-
-    started_iso = datetime.fromtimestamp(started_at, tz=timezone.utc).isoformat()
-    finished_iso = datetime.fromtimestamp(finished_at, tz=timezone.utc).isoformat()
-    exit_code_desc = f"{exit_code} (timed out / 打ち切り)" if exit_code == 124 else str(exit_code)
-
-    out_bytes = output.encode("utf-8", errors="replace")
-    truncated_note = ""
-    if len(out_bytes) > VERIFY_LOG_MAX_BYTES:
-        body = out_bytes[-VERIFY_LOG_MAX_BYTES:].decode("utf-8", errors="replace")
-        truncated_note = (
-            f"truncated: output exceeded 1 MiB ({len(out_bytes)} bytes); "
-            "head discarded, keeping trailing 1 MiB\n"
-        )
-    else:
-        body = output
-
-    header = (
-        f"task_id: {task_id}\n"
-        f"checkpoint: {checkpoint}\n"
-        f"started_at: {started_iso}\n"
-        f"finished_at: {finished_iso}\n"
-        f"exit_code: {exit_code_desc}\n"
-        f"verify_script: {verify_script}\n"
-        f"{truncated_note}"
-        "---\n"
-    )
-    log_path.write_text(f"{header}{body}\n" if body and not body.endswith("\n") else f"{header}{body}", encoding="utf-8")
-    return log_path
-
-
-def _resolve_cli_team_context(
-    work_dir: Path,
-    *,
-    ref: str = "HEAD",
-    explicit_team_id: str | None = None,
-    explicit_owns: list[str] | None = None,
-    explicit_plan: Path | None = None,
-    allow_explicit_without_manifest: bool = False,
-) -> tuple[TeamContext | None, int]:
-    try:
-        ctx = resolve_team_context(
-            work_dir,
-            ref=ref,
-            explicit_team_id=explicit_team_id,
-            explicit_owns=explicit_owns,
-            explicit_plan=explicit_plan,
-            allow_explicit_without_manifest=allow_explicit_without_manifest,
-        )
-    except ManifestValidationError as err:
-        print(f"TEAMS_CONFIG_ERROR: {err}", file=sys.stderr)
-        return None, 2
-    return ctx, 0
 
 
 def _check_team_declared_models(
@@ -1437,6 +1332,21 @@ def main(argv: list[str] | None = None) -> int:
     verifier = DeterministicVerifier()
     reporter = MorningReporter()
     evidence_store = EvidenceStore(repo_dir=work_dir)
+    ctx = CommandContext(
+        args=args,
+        parser=parser,
+        work_dir=work_dir,
+        plan_path=plan_path,
+        spec_path=spec_path,
+        verify_script=verify_script,
+        report_path=report_path,
+        state_file=state_file,
+        git_guard=git_guard,
+        dispatcher=dispatcher,
+        verifier=verifier,
+        reporter=reporter,
+        evidence_store=evidence_store,
+    )
 
     # Subcommand: init
     if args.subcommand == "init":
@@ -1444,68 +1354,10 @@ def main(argv: list[str] | None = None) -> int:
 
     # Subcommand: teams
     if args.subcommand == "status":
-        from auto_developer.status import collect_status_snapshot, format_status_text
-
-        snapshot = collect_status_snapshot(work_dir, plan_path=args.plan)
-        if args.json:
-            print(json.dumps(snapshot, ensure_ascii=False, indent=2))
-        else:
-            print(format_status_text(snapshot))
-        return 0
+        return run_status(ctx)
 
     if args.subcommand == "dashboard":
-        from auto_developer.dashboard import (
-            DEFAULT_DASHBOARD_REFRESH_SECONDS,
-            resolve_dashboard_output_path,
-            resolve_main_repo_dir,
-            save_dashboard_config,
-            watch_dashboard,
-            write_dashboard,
-        )
-
-        if args.enable and args.disable:
-            print("ERROR: --enable and --disable cannot be used together.", file=sys.stderr)
-            return 2
-        if args.watch is not None and (args.enable or args.disable):
-            print("ERROR: --watch cannot be combined with --enable or --disable.", file=sys.stderr)
-            return 2
-        if args.enable:
-            cfg_path = save_dashboard_config(work_dir, enabled=True, out_path=args.out)
-            main_repo = resolve_main_repo_dir(work_dir)
-            resolved_out = (
-                (work_dir.resolve() / args.out).resolve()
-                if args.out is not None and not args.out.is_absolute()
-                else (args.out.resolve() if args.out is not None else resolve_dashboard_output_path(main_repo))
-            )
-            print(f"DASHBOARD AUTO-UPDATE ENABLED: {cfg_path}")
-            try:
-                out_file = write_dashboard(
-                    main_repo,
-                    out_path=resolved_out,
-                    plan_path=args.plan,
-                    refresh_seconds=DEFAULT_DASHBOARD_REFRESH_SECONDS,
-                )
-                print(f"DASHBOARD WRITTEN: {out_file}")
-            except Exception as e:  # noqa: BLE001
-                print(f"DASHBOARD_WARNING: Failed to write initial dashboard: {e}", file=sys.stderr)
-            return 0
-        if args.disable:
-            cfg_path = save_dashboard_config(work_dir, enabled=False)
-            print(f"DASHBOARD AUTO-UPDATE DISABLED: {cfg_path}")
-            return 0
-        if args.watch is not None:
-            if args.watch < 1:
-                print("ERROR: --watch interval must be >= 1 second.", file=sys.stderr)
-                return 2
-            return watch_dashboard(
-                work_dir,
-                out_path=args.out,
-                plan_path=args.plan,
-                interval_sec=args.watch,
-            )
-        out_file = write_dashboard(work_dir, out_path=args.out, plan_path=args.plan)
-        print(f"DASHBOARD WRITTEN: {out_file}")
-        return 0
+        return run_dashboard(ctx)
 
     if args.subcommand == "teams":
         if args.teams_subcommand == "init":
@@ -1739,436 +1591,10 @@ def main(argv: list[str] | None = None) -> int:
 
     # Subcommand: pre-flight
     if args.subcommand == "pre-flight":
-        team_ctx, ctx_err = _resolve_cli_team_context(
-            work_dir,
-            ref="HEAD",
-            explicit_plan=args.plan,
-        )
-        if ctx_err != 0:
-            return ctx_err
-        effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
-        try:
-            git_guard.assert_clean_working_tree()
-            tasks = dispatcher.parse_plan(effective_plan_path)
-        except (RuntimeError, FileNotFoundError) as e:
-            print(f"PRE-FLIGHT ERROR: {e}", file=sys.stderr)
-            return 2
-        next_task = dispatcher.get_next_pending_task(tasks)
-        checkpoint = git_guard.get_current_checkpoint()
-        result: dict[str, Any] = {
-            "clean": True,
-            "checkpoint": checkpoint,
-            "next_task": {
-                "id": next_task.task_id,
-                "title": next_task.title,
-            }
-            if next_task
-            else None,
-        }
-        if team_ctx is not None:
-            result["team_id"] = team_ctx.team_id
-            result["plan"] = team_ctx.plan_rel_path
-            result["owns"] = team_ctx.owns_patterns
-        if next_task is not None:
-            try:
-                metrics = MetricsLog(
-                    repo_dir=work_dir,
-                    plan_path=effective_plan_path,
-                    team_id=team_ctx.team_id if team_ctx else None,
-                )
-                pf_phase = metrics.get_current_phase()
-                pf_attempt = metrics.count_verify_attempts(next_task.task_id, checkpoint, phase=pf_phase) + 1
-                metrics.record_event(
-                    "task_start",
-                    task_id=next_task.task_id,
-                    checkpoint=checkpoint,
-                    attempt=pf_attempt,
-                    phase=pf_phase,
-                )
-            except Exception as e:  # noqa: BLE001
-                print(f"METRICS_WARNING: Failed to record task_start event: {e}", file=sys.stderr)
-        print(json.dumps(result, ensure_ascii=False))
-        return 0
+        return run_pre_flight(ctx)
 
     elif args.subcommand == "verify-step":
-        raw_chk = args.checkpoint or "HEAD"
-        rev_proc = subprocess.run(
-            ["git", "rev-parse", "--verify", f"{raw_chk}^{{commit}}"],
-            cwd=work_dir,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if rev_proc.returncode != 0 or not rev_proc.stdout.strip():
-            print(
-                f"ERROR: Cannot resolve checkpoint ref '{raw_chk}' to a commit SHA.",
-                file=sys.stderr,
-            )
-            return 1
-        args.checkpoint = rev_proc.stdout.strip()
-        team_ctx, ctx_err = _resolve_cli_team_context(
-            work_dir,
-            ref=args.checkpoint or "HEAD",
-            explicit_plan=args.plan,
-        )
-        if ctx_err != 0:
-            return ctx_err
-        effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
-        effective_verify_script = (
-            args.verify_script
-            if args.verify_script is not None
-            else (
-                (work_dir / team_ctx.verify_script)
-                if (team_ctx is not None and team_ctx.verify_script)
-                else verify_script
-            )
-        )
-        metrics = MetricsLog(
-            repo_dir=work_dir,
-            plan_path=effective_plan_path,
-            team_id=team_ctx.team_id if team_ctx else None,
-        )
-        start_time = time.time()
-        phase = metrics.get_current_phase()
-        tasks = dispatcher.parse_plan(effective_plan_path)
-        target = next((t for t in tasks if t.task_id == args.task_id), None)
-        if not target:
-            print(f"ERROR: Task {args.task_id} not found in {effective_plan_path}", file=sys.stderr)
-            return 1
-
-        try:
-            verify_timeout, verify_timeout_source = resolve_verify_timeout(args.timeout, effective_verify_script)
-            red_first_mode = resolve_red_first_mode(effective_verify_script)
-        except ValueError as timeout_err:
-            print(f"CONFIG ERROR: {timeout_err}", file=sys.stderr)
-            return 2
-
-        fail_counts = metrics.count_task_failures_since_reset(
-            args.task_id,
-            phase=phase,
-            team_id=team_ctx.team_id if team_ctx else None,
-        )
-        if fail_counts["total"] >= 2:
-            print(
-                _format_inv4_fail_fast_message(args.task_id, args.checkpoint, fail_counts),
-                file=sys.stderr,
-            )
-            attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-            metrics.record_event(
-                "verify_step",
-                task_id=args.task_id,
-                checkpoint=args.checkpoint,
-                result="FAIL_FAST_STOPPED",
-                exit_code=1,
-                duration_sec=round(time.time() - start_time, 2),
-                attempt=attempt,
-                phase=phase,
-            )
-            return 1
-
-        original_plan_content = effective_plan_path.read_text(encoding="utf-8")
-        # 検証対象の最終ツリーに PLAN.md の完了反映を含める
-        dispatcher.mark_task_status(effective_plan_path, target, status="completed")
-
-        if not git_guard.check_protected_files_untouched(args.checkpoint):
-            effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-            print(f"CIRCUIT BREAKER: Protected file modified since {args.checkpoint}", file=sys.stderr)
-            attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-            metrics.record_event(
-                "verify_step",
-                task_id=args.task_id,
-                checkpoint=args.checkpoint,
-                result="CIRCUIT_BREAKER",
-                exit_code=10,
-                duration_sec=round(time.time() - start_time, 2),
-                attempt=attempt,
-                phase=phase,
-            )
-            return 10
-
-        if team_ctx is not None:
-            boundary_res = BoundaryGuard(
-                repo_dir=work_dir,
-                owns_patterns=team_ctx.owns_patterns,
-                base_checkpoint=args.checkpoint,
-            ).inspect_changes()
-            if not boundary_res.allowed:
-                effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-                print(
-                    f"BOUNDARY VIOLATION: Unauthorized modifications outside team '{team_ctx.team_id}' owns: "
-                    f"{boundary_res.violations}",
-                    file=sys.stderr,
-                )
-                attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-                metrics.record_event(
-                    "verify_step",
-                    task_id=args.task_id,
-                    checkpoint=args.checkpoint,
-                    result="BOUNDARY_VIOLATION",
-                    exit_code=11,
-                    duration_sec=round(time.time() - start_time, 2),
-                    attempt=attempt,
-                    phase=phase,
-                )
-                return 11
-
-        red_first_payload: dict[str, Any] | None = None
-        if red_first_mode != "off":
-            if is_red_first_task(target.title) and not is_refactor_task(target.title):
-                try:
-                    target_test_files = find_changed_test_files(work_dir, args.checkpoint)
-                except RuntimeError as rf_err:
-                    effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-                    print(f"RED_FIRST_ERROR: {rf_err}", file=sys.stderr)
-                    return 2
-                if not target_test_files:
-                    rf_result = "NO_TEST_CHANGES"
-                    rf_runner = "clone"
-                    rf_file_results: list[dict[str, Any]] = []
-                else:
-                    rf_check = verify_red_first_tests(
-                        work_dir,
-                        args.checkpoint,
-                        target_test_files,
-                        timeout_sec=RED_FIRST_FILE_TIMEOUT_SEC,
-                    )
-                    rf_result = str(rf_check["result"])
-                    rf_runner = str(rf_check.get("runner", "clone"))
-                    rf_file_results = list(rf_check["file_results"])
-                red_first_payload = {
-                    "mode": red_first_mode,
-                    "runner": rf_runner,
-                    "result": rf_result,
-                    "test_files": target_test_files,
-                    "file_results": rf_file_results,
-                }
-                rf_attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-                metrics.record_event(
-                    "red_first",
-                    task_id=args.task_id,
-                    checkpoint=args.checkpoint,
-                    mode=red_first_mode,
-                    runner=rf_runner,
-                    result=rf_result,
-                    test_files=target_test_files,
-                    file_results=rf_file_results,
-                    attempt=rf_attempt,
-                    phase=phase,
-                )
-                if rf_result != "CONFIRMED":
-                    rf_summary = (
-                        ", ".join(
-                            f"{r['file']}={r['result']}(checkpoint={r['reason']}, current={r.get('current_result', 'SKIPPED')}:{r.get('current_reason', 'SKIPPED')})"
-                            for r in rf_file_results
-                        )
-                        if rf_file_results
-                        else "no changed test files"
-                    )
-                    if red_first_mode == "warn":
-                        print(
-                            f"RED_FIRST_WARNING: result={rf_result} files={target_test_files} ({rf_summary})",
-                            file=sys.stderr,
-                        )
-                    elif red_first_mode == "enforce":
-                        effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-                        print(
-                            f"RED_FIRST_NOT_CONFIRMED: result={rf_result} files={target_test_files} ({rf_summary})",
-                            file=sys.stderr,
-                        )
-                        duration_sec = round(time.time() - start_time, 2)
-                        attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-                        metrics.record_event(
-                            "verify_step",
-                            task_id=args.task_id,
-                            checkpoint=args.checkpoint,
-                            result="RED_FIRST_NOT_CONFIRMED",
-                            exit_code=1,
-                            duration_sec=duration_sec,
-                            attempt=attempt,
-                            phase=phase,
-                        )
-                        return 1
-            else:
-                red_first_payload = {
-                    "mode": red_first_mode,
-                    "result": "SKIPPED",
-                    "test_files": [],
-                    "file_results": [],
-                }
-
-        refactor_payload: dict[str, Any] | None = None
-        if is_refactor_task(target.title):
-            try:
-                plan_rel_path = effective_plan_path.resolve().relative_to(work_dir.resolve()).as_posix()
-            except ValueError:
-                plan_rel_path = "PLAN.md"
-            try:
-                refactor_payload = run_refactor_check(
-                    work_dir,
-                    args.checkpoint,
-                    target.title,
-                    plan_rel_path=plan_rel_path,
-                )
-            except RuntimeError as rc_err:
-                effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-                print(f"REFACTOR_CHECK_ERROR: {rc_err}", file=sys.stderr)
-                return 2
-            rc_attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-            metrics.record_event(
-                "refactor_check",
-                task_id=args.task_id,
-                checkpoint=args.checkpoint,
-                result=refactor_payload["result"],
-                violations=refactor_payload["violations"],
-                counts=refactor_payload["counts"],
-                attempt=rc_attempt,
-                phase=phase,
-            )
-            if refactor_payload["result"] != "PRESERVED":
-                effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-                violation_summary = ", ".join(
-                    f"{v['file']}={v['kind']}" for v in refactor_payload["violations"]
-                )
-                print(f"REFACTOR_CHECK_FAILED: {violation_summary}", file=sys.stderr)
-                duration_sec = round(time.time() - start_time, 2)
-                attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-                metrics.record_event(
-                    "verify_step",
-                    task_id=args.task_id,
-                    checkpoint=args.checkpoint,
-                    result="REFACTOR_CHECK_FAILED",
-                    exit_code=1,
-                    duration_sec=duration_sec,
-                    attempt=attempt,
-                    phase=phase,
-                )
-                return 1
-
-        verify_started_at = time.time()
-        code, out = verifier.run_verification(
-            effective_verify_script,
-            timeout_sec=verify_timeout,
-            cwd=work_dir,
-            timeout_source=verify_timeout_source,
-        )
-        verify_finished_at = time.time()
-        duration_sec = round(verify_finished_at - start_time, 2)
-        attempt = metrics.count_verify_attempts(args.task_id, args.checkpoint, phase=phase) + 1
-        verify_script_label = _format_verify_script_label(work_dir, effective_verify_script)
-        try:
-            verify_log_path = _write_verify_attempt_log(
-                evidence_dir=evidence_store.evidence_dir,
-                task_id=args.task_id,
-                checkpoint=args.checkpoint,
-                started_at=verify_started_at,
-                finished_at=verify_finished_at,
-                exit_code=code,
-                verify_script=verify_script_label,
-                output=out,
-            )
-            verify_log_notice = f"VERIFY_LOG: {verify_log_path}"
-        except Exception as log_err:  # noqa: BLE001
-            verify_log_notice = f"VERIFY_LOG_WARNING: Failed to write verification log: {log_err}"
-        if code != 0:
-            effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-            print(f"VERIFICATION FAILED (Exit {code}):\n{out}", file=sys.stderr)
-            print(verify_log_notice, file=sys.stderr)
-            metrics.record_event(
-                "verify_step",
-                task_id=args.task_id,
-                checkpoint=args.checkpoint,
-                result="FAILED",
-                exit_code=code,
-                duration_sec=duration_sec,
-                attempt=attempt,
-                phase=phase,
-            )
-            return code
-        if team_ctx is not None:
-            post_boundary_res = BoundaryGuard(
-                repo_dir=work_dir,
-                owns_patterns=team_ctx.owns_patterns,
-                base_checkpoint=args.checkpoint,
-            ).inspect_changes()
-            if not post_boundary_res.allowed:
-                effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-                evidence_store.clear_evidence(task_id=args.task_id)
-                violated_list = "\n".join(f"  - {f}" for f in post_boundary_res.violations)
-                print(
-                    f"BOUNDARY VIOLATION: Unauthorized modifications outside team '{team_ctx.team_id}' owns "
-                    f"detected after verification:\n{violated_list}\n"
-                    "検証で生成されたファイルなら .gitignore に追加してください。",
-                    file=sys.stderr,
-                )
-                print(verify_log_notice, file=sys.stderr)
-                metrics.record_event(
-                    "verify_step",
-                    task_id=args.task_id,
-                    checkpoint=args.checkpoint,
-                    result="BOUNDARY_VIOLATION",
-                    exit_code=1,
-                    duration_sec=duration_sec,
-                    attempt=attempt,
-                    phase=phase,
-                )
-                return 1
-        tree_sha = git_guard.get_working_tree_sha()
-        secret_files = git_guard.find_secret_files_in_tree(args.checkpoint, tree_sha)
-        if secret_files:
-            effective_plan_path.write_text(original_plan_content, encoding="utf-8")
-            print(
-                f"SECRET_FILE_IN_COMMIT: {', '.join(secret_files)} — remove or add to .gitignore before verifying.",
-                file=sys.stderr,
-            )
-            print(verify_log_notice, file=sys.stderr)
-            metrics.record_event(
-                "verify_step",
-                task_id=args.task_id,
-                checkpoint=args.checkpoint,
-                result="FAILED",
-                exit_code=1,
-                duration_sec=duration_sec,
-                attempt=attempt,
-                phase=phase,
-            )
-            return 1
-        spec_sha = git_guard.get_spec_sha(spec_path)
-        out_lines = [line.strip() for line in out.strip().splitlines() if line.strip()]
-        resolved_script = effective_verify_script.resolve()
-        verify_script_sha256 = (
-            hashlib.sha256(resolved_script.read_bytes()).hexdigest()
-            if resolved_script.is_file()
-            else ""
-        )
-        evidence = evidence_store.issue_evidence(
-            task_id=args.task_id,
-            checkpoint=args.checkpoint,
-            tree_sha=tree_sha,
-            spec_sha=spec_sha,
-            details={
-                "verification": {
-                    "exit_code": code,
-                    "output_summary": out_lines[-10:] if out_lines else [],
-                    "verify_script": verify_script_label,
-                    "verify_script_sha256": verify_script_sha256,
-                }
-            },
-            red_first=red_first_payload,
-            refactor=refactor_payload,
-        )
-        metrics.record_event(
-            "verify_step",
-            task_id=args.task_id,
-            checkpoint=args.checkpoint,
-            result="PASSED",
-            exit_code=0,
-            duration_sec=duration_sec,
-            attempt=attempt,
-            phase=phase,
-        )
-        print(f"VERIFICATION PASSED (Evidence Token: {evidence['token']})")
-        print(verify_log_notice, file=sys.stderr)
-        return 0
+        return run_verify_step(ctx)
 
     elif args.subcommand == "commit-step":
         raw_chk = args.checkpoint or "HEAD"
@@ -2658,102 +2084,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     elif args.subcommand == "rollback-step":
-        team_ctx, ctx_err = _resolve_cli_team_context(
-            work_dir,
-            ref=args.checkpoint or "HEAD",
-            explicit_plan=args.plan,
-        )
-        if ctx_err != 0:
-            return ctx_err
-        effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
-        metrics = MetricsLog(
-            repo_dir=work_dir,
-            plan_path=effective_plan_path,
-            team_id=team_ctx.team_id if team_ctx else None,
-        )
-        tasks = dispatcher.parse_plan(effective_plan_path)
-        target = next((t for t in tasks if t.task_id == args.task_id), None)
-        task_id = target.task_id if target else args.task_id
-        evidence_store.clear_evidence(task_id=task_id)
-        if target:
-            dispatcher.mark_task_status(effective_plan_path, target, status="failed")
-        rollback_job_id = ""
-        if team_ctx:
-            rollback_job_id = resolve_active_team_job_id(work_dir, team_id=team_ctx.team_id) or ""
-        if not rollback_job_id and state_file.is_file():
-            try:
-                rollback_job_id = JobState.load(state_file).job_id
-            except (OSError, json.JSONDecodeError, ValueError):
-                rollback_job_id = ""
-        from auto_developer.guard import QuarantineObjectError, format_snapshot_only_files_lines
-
-        try:
-            quarantine_branch = git_guard.quarantine_and_restore(
-                args.checkpoint,
-                task_id=task_id,
-                job_id=rollback_job_id,
-                team_id=team_ctx.team_id if team_ctx else "",
-            )
-        except QuarantineObjectError as exc:
-            if target:
-                log_path = work_dir / "logs" / "nightly" / f"task_{target.task_id}_failure.log"
-                base_reason = args.reason or "Verification failed"
-                reporter.write_failure_log(
-                    log_path,
-                    {
-                        "task_id": target.task_id,
-                        "title": target.title,
-                        "checkpoint": args.checkpoint,
-                        "quarantined_branch": "",
-                        "snapshot_path": None,
-                        "snapshot_only_files": [],
-                        "snapshot_only_error": str(exc),
-                        "failure_phase": "ROLLBACK",
-                        "reason": f"{base_reason} ({exc})",
-                        "attempt_1_log": str(exc),
-                    },
-                )
-            print(f"ROLLBACK FAILED: {exc}", file=sys.stderr)
-            return 1
-        snapshot_path = git_guard.last_quarantine_snapshot
-        snapshot_only_files = list(git_guard.last_snapshot_only_files)
-        snapshot_only_error = git_guard.last_snapshot_only_error
-        git_object_files = list(git_guard.last_git_object_files)
-        if target:
-            log_path = work_dir / "logs" / "nightly" / f"task_{target.task_id}_failure.log"
-            reporter.write_failure_log(
-                log_path,
-                {
-                    "task_id": target.task_id,
-                    "title": target.title,
-                    "checkpoint": args.checkpoint,
-                    "quarantined_branch": quarantine_branch,
-                    "snapshot_path": str(snapshot_path) if snapshot_path else None,
-                    "snapshot_only_files": snapshot_only_files,
-                    "snapshot_only_error": snapshot_only_error,
-                    "git_object_files": git_object_files,
-                    "failure_phase": "ROLLBACK",
-                    "reason": args.reason or "Verification failed",
-                    "attempt_1_log": args.reason,
-                },
-            )
-        metrics.record_event(
-            "rollback_step",
-            task_id=task_id,
-            checkpoint=args.checkpoint,
-            quarantine_branch=quarantine_branch or None,
-            reason=args.reason or "",
-        )
-        print(f"ROLLED BACK TO {args.checkpoint} (Work quarantined to: {quarantine_branch or 'none'})")
-        for snap_line in format_snapshot_only_files_lines(
-            snapshot_path,
-            snapshot_only_files,
-            repo_dir=work_dir,
-            error_reason=snapshot_only_error,
-            git_object_files=git_object_files,
-        ):
-            print(snap_line)
-        return 0
+        return run_rollback_step(ctx)
 
     elif args.subcommand == "review-input":
         team_ctx, ctx_err = _resolve_cli_team_context(
@@ -3051,150 +2382,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     elif args.subcommand == "metrics":
-        metrics = MetricsLog(repo_dir=work_dir, plan_path=plan_path)
-        target_phase = args.phase or metrics.get_current_phase()
-        result = metrics.compute_phase_metrics(target_phase)
-        if getattr(args, "append_to", None):
-            target_file: Path = args.append_to
-            target_phase_name = str(result.get("phase", ""))
-            m_num = re.search(r"\d+", target_phase_name)
-            if m_num:
-                p_num_str = re.escape(m_num.group(0))
-                section_pattern = re.compile(rf"^##\s+Phase\s+{p_num_str}\b", re.MULTILINE)
-                err_label = f"## Phase {m_num.group(0)}"
-            else:
-                escaped_name = re.escape(target_phase_name)
-                section_pattern = re.compile(rf"^##\s+{escaped_name}\b", re.MULTILINE)
-                err_label = f"## {target_phase_name}"
-
-            if target_file.exists():
-                existing_text = target_file.read_text(encoding="utf-8")
-                if section_pattern.search(existing_text):
-                    print(
-                        f"ERROR: Section '{err_label}' already exists in {target_file}",
-                        file=sys.stderr,
-                    )
-                    return 1
-            report_text = metrics.format_metrics_report(result)
-            with open(target_file, "a", encoding="utf-8") as f:
-                f.write(f"\n{report_text}\n")
-            return 0
-        if args.json:
-            print(json.dumps(result, ensure_ascii=False, indent=2))
-        else:
-            print(metrics.format_metrics_report(result))
-        return 0
+        return run_metrics(ctx)
 
     elif args.subcommand == "report":
-        team_ctx, ctx_err = _resolve_cli_team_context(
-            work_dir,
-            ref="HEAD",
-            explicit_plan=args.plan,
-        )
-        if ctx_err != 0:
-            return ctx_err
-        effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
-        out_p = args.out or report_path
-        gen_p = reporter.generate_standalone_report(
-            report_path=out_p,
-            repo_dir=work_dir,
-            plan_path=effective_plan_path,
-        )
-        print(f"REPORT GENERATED: {gen_p}")
-        return 0
+        return run_report(ctx)
 
     elif args.subcommand in ("brief", "morning-brief"):
-        team_ctx, ctx_err = _resolve_cli_team_context(
-            work_dir,
-            ref="HEAD",
-            explicit_plan=args.plan,
-        )
-        if ctx_err != 0:
-            return ctx_err
-        effective_plan_path = team_ctx.plan_path if team_ctx else plan_path
-        mt_summary: dict[str, Any] | None = None
-        try:
-            mt_summary = get_multi_team_report_summary(work_dir)
-        except Exception as e:  # noqa: BLE001
-            print(f"REPORT_WARNING: Failed to summarize multi-team job: {e}", file=sys.stderr)
-
-        if mt_summary is not None:
-            try:
-                gen_p = reporter.generate_standalone_report(
-                    report_path=report_path,
-                    repo_dir=work_dir,
-                    plan_path=effective_plan_path,
-                )
-                if gen_p.exists():
-                    print(gen_p.read_text(encoding="utf-8"))
-                    return 0
-            except Exception as e:  # noqa: BLE001
-                print(f"REPORT_WARNING: Failed to generate standalone report: {e}", file=sys.stderr)
-
-        if state_file.exists():
-            from auto_developer.evidence import resolve_evidence_records_dir
-
-            state = JobState.load(state_file)
-            total_tasks = len(state.completed_tasks) + (1 if state.quarantined_task else 0)
-            if total_tasks == 0 and effective_plan_path.is_file():
-                try:
-                    total_tasks = len(TaskDispatcher().parse_plan(effective_plan_path))
-                except OSError:
-                    total_tasks = 0
-            summary: dict[str, Any] = {
-                "status": state.status,
-                "total_tasks": total_tasks,
-                "succeeded_count": len(state.completed_tasks),
-                "quarantined_count": 1 if state.quarantined_task else 0,
-                "checkpoint": state.checkpoint_hash,
-                "completed_tasks": state.completed_tasks,
-                "quarantined_task": state.quarantined_task,
-            }
-            if mt_summary is not None:
-                summary["multi_team"] = mt_summary
-            else:
-                for cand_audit in [
-                    resolve_evidence_records_dir(work_dir) / "audit_stage.json",
-                    work_dir / ".dev" / "evidence" / "records" / "audit_stage.json",
-                    work_dir / ".git" / "nightly_evidence" / "audit_stage.json",
-                    work_dir / ".dev" / "audit_stage.json",
-                ]:
-                    if cand_audit.is_file():
-                        try:
-                            summary["audit_stage"] = json.loads(cand_audit.read_text(encoding="utf-8"))
-                            break
-                        except (json.JSONDecodeError, OSError):
-                            pass
-            try:
-                reporter.write_report(
-                    report_path,
-                    summary,
-                    repo_dir=work_dir,
-                    plan_path=effective_plan_path,
-                )
-            except Exception as e:  # noqa: BLE001
-                print(f"REPORT_WARNING: Failed to write report from job_state: {e}", file=sys.stderr)
-            print(reporter.format_console_brief(summary))
-            return 0
-        else:
-            try:
-                gen_p = reporter.generate_standalone_report(
-                    report_path=report_path,
-                    repo_dir=work_dir,
-                    plan_path=effective_plan_path,
-                )
-                if gen_p.exists():
-                    print(gen_p.read_text(encoding="utf-8"))
-                    return 0
-            except Exception as e:  # noqa: BLE001
-                print(f"REPORT_WARNING: Failed to generate standalone report: {e}", file=sys.stderr)
-
-            if report_path.exists():
-                print(report_path.read_text(encoding="utf-8"))
-                return 0
-            else:
-                print("No execution state or report found. Have you run the orchestrator yet?", file=sys.stderr)
-                return 1
+        return run_brief(ctx)
 
     elif args.subcommand == "recover":
         from auto_developer.recovery import RecoveryEngine

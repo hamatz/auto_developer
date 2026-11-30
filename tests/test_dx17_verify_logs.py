@@ -174,7 +174,7 @@ class TestDx17VerifyLogs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
             checkpoint = self._init_repo(repo)
-            with mock.patch("auto_developer.cli._write_verify_attempt_log", side_effect=OSError("disk full")):
+            with mock.patch("auto_developer.commands.verify_step._write_verify_attempt_log", side_effect=OSError("disk full")):
                 rc, stdout, stderr = self._run_verify_step(repo, checkpoint, "1")
             self.assertEqual(rc, 0)
             self.assertIn("VERIFICATION PASSED (Evidence Token:", stdout)
