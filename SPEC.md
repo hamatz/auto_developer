@@ -223,7 +223,21 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 査読の記録と、その履歴（GATE-12）に `reproduction`（各要素は `command`・`result`・`exit_code`・出力の末尾の 4000 文字）を残す。イベント `checker_review` に、結果の一覧（`reproduction_results`）を加える。`record-review` は、コマンドごとに `REPRODUCTION: <結果> <コマンド>` の1行を表示する。
   - 判定と終了コードは変えない（REJECT は REJECT のまま。まずは記録だけ）。判定が `APPROVE` か、判定が1つに決まらない出力では、`REPRODUCE:` の行を実行せず、記録もしない。`REPRODUCE:` の行がない REJECT の記録には、`reproduction` を加えない。
   - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、REJECT のときは、欠陥がある間は失敗するコマンド（失敗するテストの実行など）を `REPRODUCE: <コマンド>` の行で3つまで書くこと、そのコマンドはネットワークを使わず、リポジトリの外のファイルを変えないことを書く。
-
+- [x] **GATE-27 振る舞いを保つステップの検査**: `verify-step` は、計画ファイルのステップの題名に `Refactor:` を含むステップ（振る舞いを保つステップ）では、検証スクリプトの前に、チェックポイントから今の作業ツリーまでの変更（追跡されていない新しいファイルを含み、`.gitignore` で無視されたものは含まない）が、次の規則を守っているかを確かめる。Red-First の設定（GATE-16）によらず、`off` のときも行う。
+  - テストのファイル（GATE-16 の対象のテストのファイルの判定と同じ）を追加したら `NEW_TEST_FILE`、削除したら `DELETED_TEST_FILE`。
+  - 変更したテストのファイルは、チェックポイントの内容と今の内容を、それぞれ Python の構文木にして比べる。製品のパッケージ（`src/` の直下の、`__init__.py` のあるディレクトリの名前。`src/` がなければ、リポジトリの最上位の同じもの）の名前で始まる `import`・`from … import` のモジュール名と、製品のパッケージの名前に `.` を付けたもので始まる文字列の定数（`mock.patch` の差し替え先など）を、同じ印に置き換えてから比べ（行番号などの位置は比べない）、違えば `TEST_SEMANTICS_CHANGED`。どちらかが構文の誤りで読めないときも `TEST_SEMANTICS_CHANGED`。認めるのはモジュールのパスの書き換えだけで、import の別名や `patch.object` の第1引数の名前を変えることは含めない。
+  - 計画ファイルとリポジトリの最上位の `LESSONS.md` のほかに、拡張子が `.py` でないファイルを追加・変更・削除したら `OTHER_FILE_CHANGED`。`docs/cli.md`・README なども変えない（CLI の引数を変えると DX-4 で `docs/cli.md` も変わるので、CLI の外から見える形も固定される）。
+  - 題名に `Red-First` か `Red:` も含むときは `MIXED_DECLARATION`（振る舞いを保つステップは、Red-First の対象にしない）。
+  - 結果は、違反が1つもなければ `PRESERVED`、あれば `VIOLATION`。イベント `refactor_check`（タスク・チェックポイント・結果・違反の一覧（各要素は `file` と `kind`）・GATE-28 の数）と、発行する Evidence の記録（`refactor`。結果・違反の一覧・変えたテストのファイル・GATE-28 の対応表）に残す。イベントの書き込みに失敗しても、結果は変えない（INV-8）。
+  - `VIOLATION` なら、検証スクリプトを実行せず、Evidence も発行せず、`REFACTOR_CHECK_FAILED:` で始まるメッセージ（違反ごとの `file` と `kind`）を標準エラーに出して終了コード 1 とする。イベント `verify_step` の結果は `REFACTOR_CHECK_FAILED` とし、検証の失敗として数える（GATE-15 の INV-4 の数え方の対象）。
+  - 題名に `Refactor:` を含まないステップの動きは変えない。`run` / `teams run` の経路では、この検査を行わない（Red-First と同じ）。
+  - 検査の処理は `src/auto_developer/refactor_check.py` にある。
+- [x] **GATE-28 移動の対応表を Checker に渡す**: 振る舞いを保つステップ（GATE-27）では、チェックポイントから変わった `.py` のファイルのうち、`tests/` の下にないものについて、定義ごとの対応表を作る。
+  - 定義: モジュールの最上位の関数とクラス、クラスの直下のメソッド。名前は `<パス>::<関数名>`・`<パス>::<クラス名>`・`<パス>::<クラス名>.<メソッド名>`。中身は、構文木（行番号などの位置を除く）のハッシュで比べる。クラスは、メソッドを除いた部分（基底クラス・デコレーター・クラスの属性など）を比べる。
+  - 分け方: 同じ名前で同じハッシュのもの（数だけ。`unchanged`）、同じ名前でハッシュが変わったもの（`modified`）、ある場所から消えて、別の場所に同じ定義の名前（関数・クラス・メソッドそのものの名前）と同じハッシュで現れたもの（`moved`。`from` と `to`）、それ以外に新しく現れたもの（`added`）と消えたもの（`removed`）。定義でない最上位の文（import・定数など）が変わったファイルは `module_level_changed` に挙げる。
+  - 対応表（数の `counts` と各一覧）を、GATE-27 の Evidence の記録に入れ、数をイベント `refactor_check` に入れる。`review-input` は、出力先に `refactor.json`（Evidence の `refactor`。振る舞いを保つステップでないときは `{"result": "SKIPPED"}`）を書く。
+  - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、振る舞いを保つステップでは `refactor.json` も渡すこと、`moved` の定義は中身が変わっていないのでロジックの査読は要らないこと、`modified`・`added`・`removed`・`module_level_changed` を重点的に見ること、振る舞いが変わる変更（例外の型、出力の文言、呼び出しの順序、既定値など）を見つけたら REJECT することを書く。
+  - 対応表は判定に使わない（記録と査読の材料だけ）。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -642,7 +656,10 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 入口、働き方の規則、コミットや PR を扱うプレイブックは渡さない。Auto Developer の規則（検証と査読を通ってからコミットする、止まって人間に聞く、壊れた検証を自分で直さない、など）とぶつかるため。ぶつかる例を、特定のスキル集の名前を出さずに書く。
   - Auto Developer は、特定のスキル集の互換の一覧を持たない（v0.11-draft の 3 章）。
   - 文書に書いた `auto-dev` のコマンドは、`scripts/check_doc_commands.py`（DX-14）を通ること。
-
+- [x] **DX-22 テストの差し替え先の検査**: `scripts/check_patch_targets.py` を置く。`tests/` の下の Python のファイルで、`patch("<製品のパッケージ>.…")`（`mock.patch`・`unittest.mock.patch` などの形を含む）の第1引数の文字列と、`patch.object(<製品のモジュールを import した名前>, "<名前>")` を読む。差し替え先が、モジュールの名前を1つだけ差し替えるもの（`<モジュール>.<名前>`）のときは、そのモジュールのファイルの中で、その名前が読まれている（構文木の `Name` の読み取りがある）ことを確かめる。
+  - モジュールのファイルが見つからなければ `MODULE_NOT_FOUND`、名前が読まれていなければ `NOT_LOOKED_UP` として、`PATCH_TARGET: <テストのファイル>:<行>: <差し替え先>: <理由>` の行を出し、終了コード 1 とする。問題がなければ `OK: <数> patch target(s) checked.` を出して終了コード 0 とする。
+  - `<モジュール>.<名前>.<属性>` の形（クラスの属性や、ほかのモジュールの属性の差し替え）は、オブジェクトそのものを書き換えるので、コードを別のモジュールに移しても効く。検査の対象にしない。
+  - このリポジトリのテストで、スクリプトがこのリポジトリに対して終了コード 0 になることを確かめる。`mock.patch` はモジュールの名前空間の名前を差し替えるので、関数を別のモジュールに移すと、古いモジュールへの差し替えは移した先のコードに効かず、テストが落ちずに何も確かめなくなる。それを全テストで止める。
 
 ### 4.11 STAT — 状態の表示
 
@@ -834,32 +851,28 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 92 は、v0.12 の前半（分割）の下準備。影響分析と設計の判断は docs/contracts/phase92.md を参照。 -->
+     Phase 93 は、v0.12 の前半（分割）の最初のフェーズ。影響分析と設計の判断は docs/contracts/phase93.md を参照。 -->
 
-### 5.1 Phase 92 — 振る舞いを保つステップ（分割の下準備）
+### 5.1 Phase 93 — 比べ方の修正と、`cli.py` の分割（前半）
 
-<!-- v0.12 の前半は、大きくなったモジュールの分割（リファクタリング）。分割の前に、「振る舞いを変えていない」ことをツールで確かめる仕組みを入れる（v0.12-draft の 2 章）。
-     影響分析と設計の判断は docs/contracts/phase92.md を参照。 -->
+<!-- v0.12 の前半（分割）の最初のフェーズ。Phase 92 の独立監査の指摘（AUD-1021）を先に直し、その後で `cli.main` のコマンドの処理を新しいパッケージに移す。
+     影響分析と設計の判断は docs/contracts/phase93.md を参照。 -->
 
-- [ ] **GATE-27 振る舞いを保つステップの検査**: `verify-step` は、計画ファイルのステップの題名に `Refactor:` を含むステップ（振る舞いを保つステップ）では、検証スクリプトの前に、チェックポイントから今の作業ツリーまでの変更（追跡されていない新しいファイルを含み、`.gitignore` で無視されたものは含まない）が、次の規則を守っているかを確かめる。Red-First の設定（GATE-16）によらず、`off` のときも行う。
-  - テストのファイル（GATE-16 の対象のテストのファイルの判定と同じ）を追加したら `NEW_TEST_FILE`、削除したら `DELETED_TEST_FILE`。
-  - 変更したテストのファイルは、チェックポイントの内容と今の内容を、それぞれ Python の構文木にして比べる。製品のパッケージ（`src/` の直下の、`__init__.py` のあるディレクトリの名前。`src/` がなければ、リポジトリの最上位の同じもの）の名前で始まる `import`・`from … import` のモジュール名と、製品のパッケージの名前に `.` を付けたもので始まる文字列の定数（`mock.patch` の差し替え先など）を、同じ印に置き換えてから比べ（行番号などの位置は比べない）、違えば `TEST_SEMANTICS_CHANGED`。どちらかが構文の誤りで読めないときも `TEST_SEMANTICS_CHANGED`。認めるのはモジュールのパスの書き換えだけで、import の別名や `patch.object` の第1引数の名前を変えることは含めない。
-  - 計画ファイルとリポジトリの最上位の `LESSONS.md` のほかに、拡張子が `.py` でないファイルを追加・変更・削除したら `OTHER_FILE_CHANGED`。`docs/cli.md`・README なども変えない（CLI の引数を変えると DX-4 で `docs/cli.md` も変わるので、CLI の外から見える形も固定される）。
-  - 題名に `Red-First` か `Red:` も含むときは `MIXED_DECLARATION`（振る舞いを保つステップは、Red-First の対象にしない）。
-  - 結果は、違反が1つもなければ `PRESERVED`、あれば `VIOLATION`。イベント `refactor_check`（タスク・チェックポイント・結果・違反の一覧（各要素は `file` と `kind`）・GATE-28 の数）と、発行する Evidence の記録（`refactor`。結果・違反の一覧・変えたテストのファイル・GATE-28 の対応表）に残す。イベントの書き込みに失敗しても、結果は変えない（INV-8）。
-  - `VIOLATION` なら、検証スクリプトを実行せず、Evidence も発行せず、`REFACTOR_CHECK_FAILED:` で始まるメッセージ（違反ごとの `file` と `kind`）を標準エラーに出して終了コード 1 とする。イベント `verify_step` の結果は `REFACTOR_CHECK_FAILED` とし、検証の失敗として数える（GATE-15 の INV-4 の数え方の対象）。
-  - 題名に `Refactor:` を含まないステップの動きは変えない。`run` / `teams run` の経路では、この検査を行わない（Red-First と同じ）。
-  - 検査の処理は新しいモジュール `src/auto_developer/refactor_check.py` に置き、`cli.py` からは呼ぶだけにする（Phase 93 の `cli.py` の分割で動かすものを増やさない）。
-- [ ] **GATE-28 移動の対応表を Checker に渡す**: 振る舞いを保つステップ（GATE-27）では、チェックポイントから変わった `.py` のファイルのうち、`tests/` の下にないものについて、定義ごとの対応表を作る。
-  - 定義: モジュールの最上位の関数とクラス、クラスの直下のメソッド。名前は `<パス>::<関数名>`・`<パス>::<クラス名>`・`<パス>::<クラス名>.<メソッド名>`。中身は、構文木（行番号などの位置を除く）のハッシュで比べる。クラスは、メソッドを除いた部分（基底クラス・デコレーター・クラスの属性など）を比べる。
-  - 分け方: 同じ名前で同じハッシュのもの（数だけ。`unchanged`）、同じ名前でハッシュが変わったもの（`modified`）、ある場所から消えて、別の場所に同じ定義の名前（関数・クラス・メソッドそのものの名前）と同じハッシュで現れたもの（`moved`。`from` と `to`）、それ以外に新しく現れたもの（`added`）と消えたもの（`removed`）。定義でない最上位の文（import・定数など）が変わったファイルは `module_level_changed` に挙げる。
-  - 対応表（数の `counts` と各一覧）を、GATE-27 の Evidence の記録に入れ、数をイベント `refactor_check` に入れる。`review-input` は、出力先に `refactor.json`（Evidence の `refactor`。振る舞いを保つステップでないときは `{"result": "SKIPPED"}`）を書く。
-  - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、振る舞いを保つステップでは `refactor.json` も渡すこと、`moved` の定義は中身が変わっていないのでロジックの査読は要らないこと、`modified`・`added`・`removed`・`module_level_changed` を重点的に見ること、振る舞いが変わる変更（例外の型、出力の文言、呼び出しの順序、既定値など）を見つけたら REJECT することを書く。
-  - 対応表は判定に使わない（記録と査読の材料だけ）。
-- [ ] **DX-22 テストの差し替え先の検査**: `scripts/check_patch_targets.py` を置く。`tests/` の下の Python のファイルで、`patch("<製品のパッケージ>.…")`（`mock.patch`・`unittest.mock.patch` などの形を含む）の第1引数の文字列と、`patch.object(<製品のモジュールを import した名前>, "<名前>")` を読む。差し替え先が、モジュールの名前を1つだけ差し替えるもの（`<モジュール>.<名前>`）のときは、そのモジュールのファイルの中で、その名前が読まれている（構文木の `Name` の読み取りがある）ことを確かめる。
-  - モジュールのファイルが見つからなければ `MODULE_NOT_FOUND`、名前が読まれていなければ `NOT_LOOKED_UP` として、`PATCH_TARGET: <テストのファイル>:<行>: <差し替え先>: <理由>` の行を出し、終了コード 1 とする。問題がなければ `OK: <数> patch target(s) checked.` を出して終了コード 0 とする。
-  - `<モジュール>.<名前>.<属性>` の形（クラスの属性や、ほかのモジュールの属性の差し替え）は、オブジェクトそのものを書き換えるので、コードを別のモジュールに移しても効く。検査の対象にしない。
-  - このリポジトリのテストで、スクリプトがこのリポジトリに対して終了コード 0 になることを確かめる。`mock.patch` はモジュールの名前空間の名前を差し替えるので、関数を別のモジュールに移すと、古いモジュールへの差し替えは移した先のコードに効かず、テストが落ちずに何も確かめなくなる。それを全テストで止める。
+- [ ] **GATE-29 振る舞いを保つステップのテストの比べ方（AUD-1021）**: GATE-27 で、変更したテストのファイルを比べるときは、「製品のモジュールをどこから引くか」だけを書き換えとして認め、「何を使うか」は比べる。次のように置き換えてから構文木を比べる（GATE-27 の「import の別名や `patch.object` の第1引数の名前を変えることは含めない」は、この規則に置き換える）。
+  - 製品のモジュール: 製品のパッケージの下の `.py` のファイルから求めたモジュールとパッケージの名前（`src/auto_developer/commands/verify_step.py` は `auto_developer.commands.verify_step`、`__init__.py` はそのパッケージの名前）。チェックポイントの側はチェックポイントのコミットのファイルから、今の側は今の作業ツリーのファイルから求める。
+  - 製品のモジュールを名前に束ねる import（`import <製品のモジュール>`。`as` の有無によらない。`from <製品のパッケージ> import <製品のモジュール>`）は取り除き、そのファイルの中でその名前を読み書きするところ（構文木の `Name`）を、すべて同じ印に置き換える。
+  - 製品のモジュールから、モジュールでないもの（関数・クラス・定数）を引く `from … import` は、モジュール名だけを同じ印に置き換える。引く名前と `as` の名前は比べる。
+  - 製品のパッケージの名前に `.` を付けたもので始まる文字列の定数は、先頭から、製品のモジュールに当たる最も長い部分だけを同じ印に置き換え、残り（`.NightlyOrchestrator` など）は比べる。どのモジュールにも当たらない文字列は、そのまま比べる。
+  - これにより、`mock.patch` の差し替え先の名前を変える変更（`pkg.mod.func_a` を `pkg.mod.func_b` に）と、`pkg.` で始まる期待の文字列の変更は、`TEST_SEMANTICS_CHANGED` になる（AUD-1021）。一方、処理を移したモジュールへ差し替え先を向け直すために、製品のモジュールの import を足したり、`patch.object` の第1引数を、別の製品のモジュールを束ねた名前に変えたりする変更は、書き換えとして認める。
+  - GATE-27 のほかの規則と、GATE-28 の対応表は変えない。
+- [ ] **DX-23 `cli.py` のコマンドの処理を分ける（前半）**: `cli.main` の、サブコマンドごとの処理（`if args.subcommand == …` のブロック）のうち、status・dashboard・metrics・report・brief（morning-brief）・pre-flight・rollback-step・verify-step を、新しいパッケージ `src/auto_developer/commands/` の関数に移す。外から見える動き（引数、出力、終了コード、イベント、記録、Evidence）は変えない。各ステップは振る舞いを保つステップ（GATE-27）として行う。
+  - `commands/context.py` に `CommandContext`（`cli.main` が引数を読んだ後に作る文脈。`args`・`parser`・`work_dir`・`plan_path`・`spec_path`・`verify_script`・`report_path`・`state_file`・`git_guard`・`dispatcher`・`verifier`・`reporter`・`evidence_store`）を置く。`cli.main` はこれを作り、移したブロックには `return run_<名前>(ctx)` だけを残す。
+  - 処理の関数は `run_<サブコマンドの名前の - を _ にしたもの>(ctx: CommandContext) -> int`（brief と morning-brief は `run_brief`）。本体は、main のブロックを、インデントだけ変えてそのまま移し、先頭で、使う名前だけを `ctx` から取り出す（`work_dir = ctx.work_dir`）。移すときに、ついでに直したり、書き換えたりしない（見つけた問題は「止まっていること・判断待ち」に書く）。
+  - 置き場所: status・dashboard・metrics・report・brief は `commands/reporting.py`、pre-flight・rollback-step は `commands/step.py`、verify-step は `commands/verify_step.py`。
+  - 補助の関数と定数は、1つのモジュールだけが使うならそのモジュールへ、2つ以上（`cli.py` を含む）が使うなら `commands/context.py` へ移す。`init` の雛形（`DEFAULT_VERIFY_SH` など）と `VERSION` は `cli.py` に残す（GATE-19 の許可の一覧と、テストの import が `cli.py` を指す）。
+  - `from auto_developer.cli import main`、`python -m auto_developer.cli`、`pyproject.toml` の入口 `auto_developer.cli:main` は、そのまま使えるようにする。
+  - テストの差し替え先（`mock.patch`）は、処理を移した先のモジュールに向け直す。DX-22 が全テストで差し替え先を確かめ、GATE-27・GATE-29 が、テストの変更がモジュールの書き換えだけであることを確かめる。
+  - 残り（commit-step、review-input・record-review、teams、run・recover・bundle・verify-bundle・compile・demo）は次のフェーズで移す。
 
 ## 6. スコープ外
 
