@@ -87,8 +87,8 @@ class TestSandboxPreflight(unittest.TestCase):
     def test_linux_missing_bwrap_returns_none_and_install_guidance(self) -> None:
         """Linux で bwrap がない場合、None を返し bubblewrap のインストール対処を含む SANDBOX_UNAVAILABLE を返すこと。"""
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
-            patch("auto_developer.verifier.shutil.which", return_value=None),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
+            patch("auto_developer.verifier.candidate.shutil.which", return_value=None),
         ):
             self.assertIsNone(self.verifier._get_sandbox_backend())
             result = self.verifier.verify_candidate_test(self.sample_test)
@@ -108,9 +108,9 @@ class TestSandboxPreflight(unittest.TestCase):
             stderr="bwrap: setting up uid map: Permission denied",
         )
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
-            patch("auto_developer.verifier.shutil.which", side_effect=lambda name: "/usr/bin/bwrap" if name == "bwrap" else None),
-            patch("auto_developer.verifier.subprocess.run", side_effect=router),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
+            patch("auto_developer.verifier.candidate.shutil.which", side_effect=lambda name: "/usr/bin/bwrap" if name == "bwrap" else None),
+            patch("auto_developer.verifier.candidate.subprocess.run", side_effect=router),
             patch.object(
                 self.verifier,
                 "_compute_nproc_limit",
@@ -133,9 +133,9 @@ class TestSandboxPreflight(unittest.TestCase):
         """Linux で bwrap が実際に起動できる場合、最小コマンドで確認し 'bwrap' を返し、別インスタンスでもキャッシュを使うこと。"""
         router, captured = _probe_router("bwrap", returncode=0)
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
-            patch("auto_developer.verifier.shutil.which", side_effect=lambda name: "/usr/bin/bwrap" if name == "bwrap" else None),
-            patch("auto_developer.verifier.subprocess.run", side_effect=router),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
+            patch("auto_developer.verifier.candidate.shutil.which", side_effect=lambda name: "/usr/bin/bwrap" if name == "bwrap" else None),
+            patch("auto_developer.verifier.candidate.subprocess.run", side_effect=router),
         ):
             other_verifier = RedTestVerifier(repo_dir=self.repo_dir)
             self.assertEqual(self.verifier._get_sandbox_backend(), "bwrap")
@@ -148,8 +148,8 @@ class TestSandboxPreflight(unittest.TestCase):
     def test_macos_missing_sandbox_exec_returns_none_and_guidance(self) -> None:
         """macOS で sandbox-exec がない場合、None を返し macOS 向けの SANDBOX_UNAVAILABLE メッセージを返すこと。"""
         with (
-            patch("auto_developer.verifier.sys.platform", "darwin"),
-            patch("auto_developer.verifier.shutil.which", return_value=None),
+            patch("auto_developer.verifier.candidate.sys.platform", "darwin"),
+            patch("auto_developer.verifier.candidate.shutil.which", return_value=None),
         ):
             self.assertIsNone(self.verifier._get_sandbox_backend())
             result = self.verifier.verify_candidate_test(self.sample_test)
@@ -170,12 +170,12 @@ class TestSandboxPreflight(unittest.TestCase):
             stderr="sandbox-exec: sandbox_apply: Operation not permitted",
         )
         with (
-            patch("auto_developer.verifier.sys.platform", "darwin"),
+            patch("auto_developer.verifier.candidate.sys.platform", "darwin"),
             patch(
-                "auto_developer.verifier.shutil.which",
+                "auto_developer.verifier.candidate.shutil.which",
                 side_effect=lambda name: "/usr/bin/sandbox-exec" if name == "sandbox-exec" else None,
             ),
-            patch("auto_developer.verifier.subprocess.run", side_effect=router),
+            patch("auto_developer.verifier.candidate.subprocess.run", side_effect=router),
             patch.object(
                 self.verifier,
                 "_compute_nproc_limit",
@@ -198,12 +198,12 @@ class TestSandboxPreflight(unittest.TestCase):
         """macOS で sandbox-exec が実際に起動できる場合、最小コマンドで確認し 'sandbox-exec' を返しキャッシュすること。"""
         router, captured = _probe_router("sandbox-exec", returncode=0)
         with (
-            patch("auto_developer.verifier.sys.platform", "darwin"),
+            patch("auto_developer.verifier.candidate.sys.platform", "darwin"),
             patch(
-                "auto_developer.verifier.shutil.which",
+                "auto_developer.verifier.candidate.shutil.which",
                 side_effect=lambda name: "/usr/bin/sandbox-exec" if name == "sandbox-exec" else None,
             ),
-            patch("auto_developer.verifier.subprocess.run", side_effect=router),
+            patch("auto_developer.verifier.candidate.subprocess.run", side_effect=router),
         ):
             other_verifier = RedTestVerifier(repo_dir=self.repo_dir)
             self.assertEqual(self.verifier._get_sandbox_backend(), "sandbox-exec")
@@ -230,7 +230,7 @@ class TestSandboxPreflight(unittest.TestCase):
                 probe_calls.append([str(c) for c in cmd])
             return orig_run(*args, **kwargs)
 
-        with patch("auto_developer.verifier.subprocess.run", side_effect=_counting_run):
+        with patch("auto_developer.verifier.candidate.subprocess.run", side_effect=_counting_run):
             self.assertEqual(self.verifier._get_sandbox_backend(), "sandbox-exec")
             other_verifier = RedTestVerifier(repo_dir=self.repo_dir)
             self.assertEqual(other_verifier._get_sandbox_backend(), "sandbox-exec")

@@ -107,9 +107,9 @@ class TestSbx6SandboxLimitsAndClassification(unittest.TestCase):
             (p3 / "task" / str(tid)).mkdir()
 
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
-            patch("auto_developer.verifier._LINUX_PROC_DIR", fake_proc),
-            patch("auto_developer.verifier.resource.getrlimit", return_value=(1024, 4096)),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
+            patch("auto_developer.verifier.sandbox._LINUX_PROC_DIR", fake_proc),
+            patch("auto_developer.verifier.candidate.resource.getrlimit", return_value=(1024, 4096)),
         ):
             limits, status = self.verifier._compute_nproc_limit(margin=50)
 
@@ -128,10 +128,10 @@ class TestSbx6SandboxLimitsAndClassification(unittest.TestCase):
             return subprocess.CompletedProcess(args=cmd, returncode=0, stdout=lwp_lines, stderr="")
 
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
-            patch("auto_developer.verifier._LINUX_PROC_DIR", missing_proc),
-            patch("auto_developer.verifier.resource.getrlimit", return_value=(1024, 4096)),
-            patch("auto_developer.verifier.subprocess.run", side_effect=fake_ps),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
+            patch("auto_developer.verifier.sandbox._LINUX_PROC_DIR", missing_proc),
+            patch("auto_developer.verifier.candidate.resource.getrlimit", return_value=(1024, 4096)),
+            patch("auto_developer.verifier.candidate.subprocess.run", side_effect=fake_ps),
         ):
             limits, status = self.verifier._compute_nproc_limit(margin=50)
 
@@ -166,13 +166,13 @@ class TestSbx6SandboxLimitsAndClassification(unittest.TestCase):
             rlimit_calls.append((kind, limits))
 
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
             patch(
-                "auto_developer.verifier.shutil.which",
+                "auto_developer.verifier.candidate.shutil.which",
                 side_effect=lambda name: "/usr/bin/bwrap" if name == "bwrap" else None,
             ),
-            patch("auto_developer.verifier.subprocess.run", side_effect=fake_run),
-            patch("auto_developer.verifier.resource.setrlimit", side_effect=recording_setrlimit),
+            patch("auto_developer.verifier.candidate.subprocess.run", side_effect=fake_run),
+            patch("auto_developer.verifier.candidate.resource.setrlimit", side_effect=recording_setrlimit),
             patch.object(self.verifier, "_compute_nproc_limit", side_effect=AssertionError("must not recompute")) as mock_compute,
         ):
             # 1) nproc_limits=None, timeout_sec=12: _compute_nproc_limit は呼ばれず、RLIMIT_NPROC も設定されない
@@ -235,7 +235,7 @@ class TestSbx6SandboxLimitsAndClassification(unittest.TestCase):
         router = _popen_router("bwrap", returncode=-11, stdout="", stderr="Segmentation fault (core dumped)")
 
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
             patch.object(self.verifier, "_get_sandbox_backend", return_value="bwrap"),
             patch("subprocess.Popen", side_effect=router),
         ):
@@ -258,7 +258,7 @@ class TestSbx6SandboxLimitsAndClassification(unittest.TestCase):
             )
 
             with (
-                patch("auto_developer.verifier.sys.platform", "linux"),
+                patch("auto_developer.verifier.candidate.sys.platform", "linux"),
                 patch.object(self.verifier, "_get_sandbox_backend", return_value="bwrap"),
                 patch("subprocess.Popen", side_effect=router),
             ):
@@ -286,7 +286,7 @@ class TestSbx6SandboxLimitsAndClassification(unittest.TestCase):
         )
 
         with (
-            patch("auto_developer.verifier.sys.platform", "linux"),
+            patch("auto_developer.verifier.candidate.sys.platform", "linux"),
             patch.object(self.verifier, "_get_sandbox_backend", return_value="bwrap"),
             patch("subprocess.Popen", side_effect=router),
         ):

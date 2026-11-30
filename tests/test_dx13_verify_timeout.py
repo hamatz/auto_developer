@@ -169,7 +169,7 @@ class TestDX13VerifyTimeout(unittest.TestCase):
             )
             stderr_buf = io.StringIO()
             with (
-                mock.patch("auto_developer.verifier.DEFAULT_VERIFY_TIMEOUT_SEC", 1),
+                mock.patch("auto_developer.verifier.config.DEFAULT_VERIFY_TIMEOUT_SEC", 1),
                 contextlib.redirect_stderr(stderr_buf),
             ):
                 code = cli_mod.main(
@@ -527,7 +527,7 @@ class TestDX13VerifyTimeout(unittest.TestCase):
                     "audit_team_inputs",
                     return_value=(True, {"core": {"verified_commit": team_head}}, []),
                 ),
-                mock.patch("auto_developer.verifier.DEFAULT_VERIFY_TIMEOUT_SEC", 1),
+                mock.patch("auto_developer.verifier.config.DEFAULT_VERIFY_TIMEOUT_SEC", 1),
             ):
                 res_def = orch.integrate_team_results(cfg_default, team_results, timeout_sec=None)
             self.assertFalse(res_def.success)
