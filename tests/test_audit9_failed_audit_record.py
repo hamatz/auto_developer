@@ -243,7 +243,7 @@ class TestAudit9FailedAuditRecord(unittest.TestCase):
                 audit_paths=["src/"],
                 audit_max_diff_bytes=max_bytes,
             )
-            with patch("auto_developer.audit.verify_audit_chunks_match_full_diff", return_value=["src/a.py"]):
+            with patch("auto_developer.audit.runner.verify_audit_chunks_match_full_diff", return_value=["src/a.py"]):
                 rc = orch.run()
             self.assertEqual(rc, 0)
 
