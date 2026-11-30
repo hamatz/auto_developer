@@ -326,7 +326,7 @@ sys.path.insert(0, start_dir)
 loader = unittest.defaultTestLoader
 try:
     suite = loader.loadTestsFromName(module_name)
-except Exception as e:
+except BaseException as e:
     data = {
         "tests_run": 1,
         "failures": [],
