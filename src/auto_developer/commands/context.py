@@ -54,3 +54,18 @@ def _resolve_cli_team_context(
         print(f"TEAMS_CONFIG_ERROR: {err}", file=sys.stderr)
         return None, 2
     return ctx, 0
+
+
+def _format_inv4_fail_fast_message(
+    task_id: str,
+    checkpoint: str,
+    fail_counts: dict[str, int],
+) -> str:
+    """GATE-15: INV-4 Fail-Fast 停止メッセージを生成する。"""
+    return (
+        f"INV4_FAIL_FAST: Task {task_id} has {fail_counts['total']} failures "
+        f"(verify_failures={fail_counts['verify_failures']}, "
+        f"checker_rejects={fail_counts['checker_rejects']}) since last commit/rollback. "
+        f"Run `auto-dev rollback-step --checkpoint {checkpoint} --task-id {task_id} "
+        f'--reason "INV-4 fail-fast"` to quarantine and halt.'
+    )
