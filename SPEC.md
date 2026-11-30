@@ -33,6 +33,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - **Auditor**: リリース前などにリポジトリ全体を監査する独立 LLM。Maker と異なる系統のモデルを使う。
 - **検証スクリプト**: `scripts/verify_local.sh`（チームの worktree では、そのチームが宣言した検証スクリプト。TEAM-31）。リンター・型検査・テストを実行し、終了コード 0 のときだけ合格とする。先頭の設定の行で、制限時間（DX-13）と Red-First の強さ（GATE-16）を決める。
 - **Red-First の確認**: 題名に `Red-First` か `Red:` を含むステップで、`verify-step` が、そのステップで変えたテストが、チェックポイントのコードでは失敗し、今のコードでは通ることを、一時クローンの中で確かめること（GATE-16〜18・GATE-20・GATE-22〜24）。強さは `off`・`warn`・`enforce`。
+- **振る舞いを保つステップ**: 計画ファイルのステップの題名に `Refactor:` を含むステップ。リファクタリングのように、外から見える動きを変えないステップで、`verify-step` が、テストの追加・削除・意味の変更と、`.py` でないファイルの変更を止め、関数・クラスごとの移動の対応表を Checker に渡す（GATE-27〜29）。Red-First の対象にしない。
 - **検証のログ**: `verify-step` が試行ごとに残す、検証スクリプトの出力（DX-17）。Evidence の記録と同じ場所（通常のリポジトリでは `.git/nightly_evidence/`）に書き、作業ツリーを変えない。
 - **Evidence（証跡）**: 検証合格時に発行され、作業ツリーの Git Tree SHA と SPEC.md のハッシュに拘束された一回限りの記録。コミット時に照合・消費され、監査レコードとして残る。
 - **Quarantine（隔離）**: 失敗した作業を捨てずに `quarantine/*` ブランチへ退避し、本線を直前の正常状態に戻すこと。
@@ -225,7 +226,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、REJECT のときは、欠陥がある間は失敗するコマンド（失敗するテストの実行など）を `REPRODUCE: <コマンド>` の行で3つまで書くこと、そのコマンドはネットワークを使わず、リポジトリの外のファイルを変えないことを書く。
 - [x] **GATE-27 振る舞いを保つステップの検査**: `verify-step` は、計画ファイルのステップの題名に `Refactor:` を含むステップ（振る舞いを保つステップ）では、検証スクリプトの前に、チェックポイントから今の作業ツリーまでの変更（追跡されていない新しいファイルを含み、`.gitignore` で無視されたものは含まない）が、次の規則を守っているかを確かめる。Red-First の設定（GATE-16）によらず、`off` のときも行う。
   - テストのファイル（GATE-16 の対象のテストのファイルの判定と同じ）を追加したら `NEW_TEST_FILE`、削除したら `DELETED_TEST_FILE`。
-  - 変更したテストのファイルは、チェックポイントの内容と今の内容を、それぞれ Python の構文木にして比べる。製品のパッケージ（`src/` の直下の、`__init__.py` のあるディレクトリの名前。`src/` がなければ、リポジトリの最上位の同じもの）の名前で始まる `import`・`from … import` のモジュール名と、製品のパッケージの名前に `.` を付けたもので始まる文字列の定数（`mock.patch` の差し替え先など）を、同じ印に置き換えてから比べ（行番号などの位置は比べない）、違えば `TEST_SEMANTICS_CHANGED`。どちらかが構文の誤りで読めないときも `TEST_SEMANTICS_CHANGED`。認めるのはモジュールのパスの書き換えだけで、import の別名や `patch.object` の第1引数の名前を変えることは含めない。
+  - 変更したテストのファイルは、チェックポイントの内容と今の内容を、それぞれ Python の構文木にして比べる。製品のパッケージ（`src/` の直下の、`__init__.py` のあるディレクトリの名前。`src/` がなければ、リポジトリの最上位の同じもの）の名前で始まる `import`・`from … import` のモジュール名と、製品のパッケージの名前に `.` を付けたもので始まる文字列の定数（`mock.patch` の差し替え先など）を、同じ印に置き換えてから比べ（行番号などの位置は比べない）、違えば `TEST_SEMANTICS_CHANGED`。どちらかが構文の誤りで読めないときも `TEST_SEMANTICS_CHANGED`。比べる前の置き換えの細かい規則（製品のモジュールをどこから引くかだけを書き換えとして認める）は GATE-29 による。
   - 計画ファイルとリポジトリの最上位の `LESSONS.md` のほかに、拡張子が `.py` でないファイルを追加・変更・削除したら `OTHER_FILE_CHANGED`。`docs/cli.md`・README なども変えない（CLI の引数を変えると DX-4 で `docs/cli.md` も変わるので、CLI の外から見える形も固定される）。
   - 題名に `Red-First` か `Red:` も含むときは `MIXED_DECLARATION`（振る舞いを保つステップは、Red-First の対象にしない）。
   - 結果は、違反が1つもなければ `PRESERVED`、あれば `VIOLATION`。イベント `refactor_check`（タスク・チェックポイント・結果・違反の一覧（各要素は `file` と `kind`）・GATE-28 の数）と、発行する Evidence の記録（`refactor`。結果・違反の一覧・変えたテストのファイル・GATE-28 の対応表）に残す。イベントの書き込みに失敗しても、結果は変えない（INV-8）。
@@ -238,6 +239,13 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 対応表（数の `counts` と各一覧）を、GATE-27 の Evidence の記録に入れ、数をイベント `refactor_check` に入れる。`review-input` は、出力先に `refactor.json`（Evidence の `refactor`。振る舞いを保つステップでないときは `{"result": "SKIPPED"}`）を書く。
   - スキル `/nightly-run` と `PROMPTS.md`・`PROMPTS.en.md` の Checker の指示に、振る舞いを保つステップでは `refactor.json` も渡すこと、`moved` の定義は中身が変わっていないのでロジックの査読は要らないこと、`modified`・`added`・`removed`・`module_level_changed` を重点的に見ること、振る舞いが変わる変更（例外の型、出力の文言、呼び出しの順序、既定値など）を見つけたら REJECT することを書く。
   - 対応表は判定に使わない（記録と査読の材料だけ）。
+- [x] **GATE-29 振る舞いを保つステップのテストの比べ方（AUD-1021）**: GATE-27 で、変更したテストのファイルを比べるときは、「製品のモジュールをどこから引くか」だけを書き換えとして認め、「何を使うか」は比べる。次のように置き換えてから構文木を比べる。
+  - 製品のモジュール: 製品のパッケージの下の `.py` のファイルから求めたモジュールとパッケージの名前（`src/auto_developer/commands/verify_step.py` は `auto_developer.commands.verify_step`、`__init__.py` はそのパッケージの名前）。チェックポイントの側はチェックポイントのコミットのファイルから、今の側は今の作業ツリーのファイルから求める。
+  - 製品のモジュールを名前に束ねる import（`import <製品のモジュール>`。`as` の有無によらない。`from <製品のパッケージ> import <製品のモジュール>`）は取り除き、そのファイルの中でその名前を読み書きするところ（構文木の `Name`）を、すべて同じ印に置き換える。
+  - 製品のモジュールから、モジュールでないもの（関数・クラス・定数）を引く `from … import` は、モジュール名だけを同じ印に置き換える。引く名前と `as` の名前は比べる。
+  - 製品のパッケージの名前に `.` を付けたもので始まる文字列の定数は、先頭から、製品のモジュールに当たる最も長い部分だけを同じ印に置き換え、残り（`.NightlyOrchestrator` など）は比べる。どのモジュールにも当たらない文字列は、そのまま比べる。
+  - これにより、`mock.patch` の差し替え先の名前を変える変更（`pkg.mod.func_a` を `pkg.mod.func_b` に）と、`pkg.` で始まる期待の文字列の変更は、`TEST_SEMANTICS_CHANGED` になる（AUD-1021）。一方、処理を移したモジュールへ差し替え先を向け直すために、製品のモジュールの import を足したり、`patch.object` の第1引数を、別の製品のモジュールを束ねた名前に変えたりする変更は、書き換えとして認める。
+  - GATE-27 のほかの規則と、GATE-28 の対応表は変えない。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -660,6 +668,9 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - モジュールのファイルが見つからなければ `MODULE_NOT_FOUND`、名前が読まれていなければ `NOT_LOOKED_UP` として、`PATCH_TARGET: <テストのファイル>:<行>: <差し替え先>: <理由>` の行を出し、終了コード 1 とする。問題がなければ `OK: <数> patch target(s) checked.` を出して終了コード 0 とする。
   - `<モジュール>.<名前>.<属性>` の形（クラスの属性や、ほかのモジュールの属性の差し替え）は、オブジェクトそのものを書き換えるので、コードを別のモジュールに移しても効く。検査の対象にしない。
   - このリポジトリのテストで、スクリプトがこのリポジトリに対して終了コード 0 になることを確かめる。`mock.patch` はモジュールの名前空間の名前を差し替えるので、関数を別のモジュールに移すと、古いモジュールへの差し替えは移した先のコードに効かず、テストが落ちずに何も確かめなくなる。それを全テストで止める。
+- [x] **DX-23 `cli.py` のコマンドの処理の置き場所**: `cli.main` は、引数を読み、`CommandContext`（`src/auto_developer/commands/context.py`。`args`・`parser`・`work_dir`・`plan_path`・`spec_path`・`verify_script`・`report_path`・`state_file`・`git_guard`・`dispatcher`・`verifier`・`reporter`・`evidence_store`）を作り、サブコマンドごとの処理の関数 `run_<名前>(ctx: CommandContext) -> int`（`src/auto_developer/commands/` の下）を呼ぶだけにする。compile は文脈を作る前に処理するので `run_compile(args)` とする。外から見える動き（引数、出力、終了コード、イベント、記録、Evidence）は、分ける前と同じ。
+  - 置き場所: status・dashboard・metrics・report・brief は `commands/reporting.py`、pre-flight・rollback-step は `commands/step.py`、verify-step は `commands/verify_step.py`、commit-step は `commands/commit_step.py`、review-input・record-review は `commands/review.py`、teams は `commands/teams.py`、recover は `commands/recovery.py`、bundle・verify-bundle は `commands/bundle.py`、run（サブコマンドなしを含む）は `commands/run.py`、compile は `commands/compile.py`。複数のコマンドで使う補助は `commands/context.py`。
+  - `init` の雛形（`DEFAULT_VERIFY_SH` など）、`VERSION`、`build_parser`、`init_project` は `cli.py` に置く。`from auto_developer.cli import main`（と `__all__` に挙げた名前）、`python -m auto_developer.cli`、`pyproject.toml` の入口 `auto_developer.cli:main` は使える。
 
 ### 4.11 STAT — 状態の表示
 
@@ -851,28 +862,19 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 93 は、v0.12 の前半（分割）の最初のフェーズ。影響分析と設計の判断は docs/contracts/phase93.md を参照。 -->
+     Phase 94 は、v0.12 の前半（分割）の後の独立監査の指摘の修正。影響分析と設計の判断は docs/contracts/phase94.md を参照。 -->
 
-### 5.1 Phase 93 — 比べ方の修正と、`cli.py` の分割（前半）
+### 5.1 Phase 94 — Red-First の確認の一時クローンの修正
 
-<!-- v0.12 の前半（分割）の最初のフェーズ。Phase 92 の独立監査の指摘（AUD-1021）を先に直し、その後で `cli.main` のコマンドの処理を新しいパッケージに移す。
-     影響分析と設計の判断は docs/contracts/phase93.md を参照。 -->
+<!-- v0.12 の前半（分割）の後の独立監査の指摘（AUD-1022・AUD-1023）を直す。どちらも分割の前からある不具合で、分割で差分に入って見つかった。
+     v0.12 の後半（L・E・S）の中身は、このフェーズの間に人間が決める。影響分析と設計の判断は docs/contracts/phase94.md を参照。 -->
 
-- [ ] **GATE-29 振る舞いを保つステップのテストの比べ方（AUD-1021）**: GATE-27 で、変更したテストのファイルを比べるときは、「製品のモジュールをどこから引くか」だけを書き換えとして認め、「何を使うか」は比べる。次のように置き換えてから構文木を比べる（GATE-27 の「import の別名や `patch.object` の第1引数の名前を変えることは含めない」は、この規則に置き換える）。
-  - 製品のモジュール: 製品のパッケージの下の `.py` のファイルから求めたモジュールとパッケージの名前（`src/auto_developer/commands/verify_step.py` は `auto_developer.commands.verify_step`、`__init__.py` はそのパッケージの名前）。チェックポイントの側はチェックポイントのコミットのファイルから、今の側は今の作業ツリーのファイルから求める。
-  - 製品のモジュールを名前に束ねる import（`import <製品のモジュール>`。`as` の有無によらない。`from <製品のパッケージ> import <製品のモジュール>`）は取り除き、そのファイルの中でその名前を読み書きするところ（構文木の `Name`）を、すべて同じ印に置き換える。
-  - 製品のモジュールから、モジュールでないもの（関数・クラス・定数）を引く `from … import` は、モジュール名だけを同じ印に置き換える。引く名前と `as` の名前は比べる。
-  - 製品のパッケージの名前に `.` を付けたもので始まる文字列の定数は、先頭から、製品のモジュールに当たる最も長い部分だけを同じ印に置き換え、残り（`.NightlyOrchestrator` など）は比べる。どのモジュールにも当たらない文字列は、そのまま比べる。
-  - これにより、`mock.patch` の差し替え先の名前を変える変更（`pkg.mod.func_a` を `pkg.mod.func_b` に）と、`pkg.` で始まる期待の文字列の変更は、`TEST_SEMANTICS_CHANGED` になる（AUD-1021）。一方、処理を移したモジュールへ差し替え先を向け直すために、製品のモジュールの import を足したり、`patch.object` の第1引数を、別の製品のモジュールを束ねた名前に変えたりする変更は、書き換えとして認める。
-  - GATE-27 のほかの規則と、GATE-28 の対応表は変えない。
-- [ ] **DX-23 `cli.py` のコマンドの処理を分ける（前半）**: `cli.main` の、サブコマンドごとの処理（`if args.subcommand == …` のブロック）のうち、status・dashboard・metrics・report・brief（morning-brief）・pre-flight・rollback-step・verify-step を、新しいパッケージ `src/auto_developer/commands/` の関数に移す。外から見える動き（引数、出力、終了コード、イベント、記録、Evidence）は変えない。各ステップは振る舞いを保つステップ（GATE-27）として行う。
-  - `commands/context.py` に `CommandContext`（`cli.main` が引数を読んだ後に作る文脈。`args`・`parser`・`work_dir`・`plan_path`・`spec_path`・`verify_script`・`report_path`・`state_file`・`git_guard`・`dispatcher`・`verifier`・`reporter`・`evidence_store`）を置く。`cli.main` はこれを作り、移したブロックには `return run_<名前>(ctx)` だけを残す。
-  - 処理の関数は `run_<サブコマンドの名前の - を _ にしたもの>(ctx: CommandContext) -> int`（brief と morning-brief は `run_brief`）。本体は、main のブロックを、インデントだけ変えてそのまま移し、先頭で、使う名前だけを `ctx` から取り出す（`work_dir = ctx.work_dir`）。移すときに、ついでに直したり、書き換えたりしない（見つけた問題は「止まっていること・判断待ち」に書く）。
-  - 置き場所: status・dashboard・metrics・report・brief は `commands/reporting.py`、pre-flight・rollback-step は `commands/step.py`、verify-step は `commands/verify_step.py`。
-  - 補助の関数と定数は、1つのモジュールだけが使うならそのモジュールへ、2つ以上（`cli.py` を含む）が使うなら `commands/context.py` へ移す。`init` の雛形（`DEFAULT_VERIFY_SH` など）と `VERSION` は `cli.py` に残す（GATE-19 の許可の一覧と、テストの import が `cli.py` を指す）。
-  - `from auto_developer.cli import main`、`python -m auto_developer.cli`、`pyproject.toml` の入口 `auto_developer.cli:main` は、そのまま使えるようにする。
-  - テストの差し替え先（`mock.patch`）は、処理を移した先のモジュールに向け直す。DX-22 が全テストで差し替え先を確かめ、GATE-27・GATE-29 が、テストの変更がモジュールの書き換えだけであることを確かめる。
-  - 残り（commit-step、review-input・record-review、teams、run・recover・bundle・verify-bundle・compile・demo）は次のフェーズで移す。
+- [ ] **SBX-12 一時クローンへの、削除と名前の変更の写し（AUD-1023）**: 一時クローンに、作業ツリーの未コミットの変更を写すとき（SBX-11）、作業ツリーで削除したファイルと、名前を変えたファイルの元のパスを、一時クローンからも消す。消したことで空になったディレクトリは、リポジトリの最上位の手前まで、上にたどって消す（中身のないディレクトリが名前空間パッケージとして読み込めて、「モジュールがない」失敗が隠れることを防ぐ）。
+  - 対象は `git status --porcelain -z --untracked-files=all` に出る項目。ステージした削除・ステージしていない削除・名前の変更（元のパス）のどれも同じに扱う。名前の変更の新しいパスは、これまでどおり写す。
+  - 作業ツリーにあるファイルの写し方（SBX-11）と、写さないファイルの規則は変えない。チェックポイントを指定した一時クローン（未コミットの変更を写さない）の動きも変えない。
+  - Red-First の確認の「今のコードでの成功の確認」（GATE-18・GATE-22）、REJECT の再現のコマンド（GATE-26）、監査の再現テストの実行（SBX-1）が、同じ写し方を使う。モジュールを消したり移したりしたステップで、今の作業ツリーにない古いファイルが一時クローンに残り、判定（`NOT_GREEN`・`CONFIRMED`）を誤ることはない。
+- [ ] **GATE-30 Red-First の確認で、読み込みのときの BaseException もエラーとして数える（AUD-1022）**: GATE-20 の一時クローンでの実行で、対象のテストのファイルを読み込むときに起きた `BaseException`（`SystemExit`・`KeyboardInterrupt` など、`Exception` の下にないもの）も、GATE-23 と同じく、そのファイルのエラーとして数え、結果の印（`===AUTO_DEV_TEST_RESULT===`）を出してから終わる。読み込みのときの `SystemExit` で、結果の印がないまま `EXECUTION_ERROR` になり、`NOT_RED` と判定されること（`enforce` で正しいステップを誤って止めること）はない。
+  - テストの実行の中で起きた例外の扱い（unittest が数えるもの）は変えない。
 
 ## 6. スコープ外
 
