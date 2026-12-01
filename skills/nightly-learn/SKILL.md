@@ -20,16 +20,20 @@ When the user runs `/nightly-learn`:
    - `LESSONS.md`
    - The plan file's workflow procedure section (`PLAN.md` or `plans/*.md` `## 作業手順`, especially `【手順】` lines)
    - `BACKLOG.md`
+   - `docs/history/LESSONS-mechanized.md` (lessons now enforced mechanically; skip if missing)
+   - `docs/history/BACKLOG-done.md` (completed backlog items; skip if missing)
 
 2. **Group Recurring Failures**:
    - Identify failure patterns of the same kind occurring across **two or more (2つ以上)** distinct tasks or phases.
    - For each group, cite concrete evidence:
-     - Phase(s)
+     - Phase(s), including the **latest phase** (`phase` of the most recent record in the ledger for this group)
      - Task(s)
      - Record path(s) / location(s) (e.g., review history, verify logs, events, or `LESSONS.md` entries)
+     - **Existing countermeasures** already in place (completed `[x]` requirements in `SPEC.md`, `【機械】` lines in plan files, or items in `docs/history/LESSONS-mechanized.md` / `docs/history/BACKLOG-done.md`)
 
 3. **Select One Countermeasure per Group (Strict Priority Order)**:
-   Choose **one** countermeasure per group in the following priority order:
+   - If a group already has an existing countermeasure **and** its latest phase is **10 or more phases older** than the current phase, **do not emit a proposal** for it; instead list it as one line per group (group name, latest phase, existing countermeasure) under the `解決済みと見られるもの` section in `.dev/learn/proposals.md`.
+   - For all remaining groups, choose **one** countermeasure per group in the following priority order:
    1. **Structure** (構造): Eliminate the failure mode by design.
    2. **Types** (型): Prevent invalid states through types or schemas.
    3. **Mechanical checks** (機械の検査): Enforce via linters, static tests, verification scripts (`scripts/verify_local.sh`), or `auto-dev` checks.
@@ -39,6 +43,6 @@ When the user runs `/nightly-learn`:
    - When proposing to promote a `【手順】` line to `【機械】`, explicitly quote the `【手順】` line and describe how to verify that the proposed mechanical check fails on an actual recorded deviation.
 
 4. **Write Proposals & Do Not Modify Existing Files**:
-   - Write the resulting proposals to `.dev/learn/proposals.md`.
-   - **Never modify** `SPEC.md`, plan files (`PLAN.md`, `plans/*.md`), `LESSONS.md`, `BACKLOG.md`, protected files (`.github/**`, `scripts/verify_local.sh`, `tests/immunity/**`, `teams.json`, `docs/designs/*.ir.json`), or any tests.
+   - Write the resulting proposals to `.dev/learn/proposals.md`, ordered **newest-first** by each group's latest phase.
+   - **Never modify** `SPEC.md`, plan files (`PLAN.md`, `plans/*.md`), `LESSONS.md`, `BACKLOG.md`, `docs/history/`, protected files (`.github/**`, `scripts/verify_local.sh`, `tests/immunity/**`, `teams.json`, `docs/designs/*.ir.json`), or any tests.
    - This skill only drafts proposals; a human decides which proposals to adopt and turns them into requirements when preparing a later phase.
