@@ -138,8 +138,7 @@ class TestGate5ReviewEvidence(unittest.TestCase):
         self._verify_ok()
         self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io)).returncode, 0)
         diff_file = self.io / "diff.patch"
-        spec_file = self.io / "spec.md"
-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
+        spec_file = self.io / "spec_excerpt.md"
 
         for body in ("No decision here\n", "DECISION: APPROVE\nDECISION: REJECT\n", "APPROVE: inline\n"):
             out = self.io / "bad_review.txt"
@@ -242,8 +241,7 @@ class TestGate5ReviewEvidence(unittest.TestCase):
         self._verify_ok()
         self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io)).returncode, 0)
         diff_file = self.io / "diff.patch"
-        spec_file = self.io / "spec.md"
-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
+        spec_file = self.io / "spec_excerpt.md"
         out = self.io / "review.txt"
         out.write_text("Needs work.\nDECISION: REJECT\n", encoding="utf-8")
 

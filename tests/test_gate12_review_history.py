@@ -84,8 +84,7 @@ class TestGate12ReviewHistory(unittest.TestCase):
         io1.mkdir()
         self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(io1)).returncode, 0)
         diff1 = io1 / "diff.patch"
-        spec1 = io1 / "spec.md"
-        spec1.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
+        spec1 = io1 / "spec_excerpt.md"
         out1 = io1 / "review.txt"
         out1.write_text("Returns False instead of True.\nDECISION: REJECT\n", encoding="utf-8")
 

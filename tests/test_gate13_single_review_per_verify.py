@@ -79,9 +79,7 @@ class TestGate13SingleReviewPerVerify(unittest.TestCase):
         out_dir.mkdir(parents=True, exist_ok=True)
         res = self._orch("review-input", "--task-id", "1", "--out-dir", str(out_dir))
         self.assertEqual(res.returncode, 0, res.stderr)
-        spec_file = out_dir / "spec.md"
-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
-        return out_dir / "diff.patch", spec_file
+        return out_dir / "diff.patch", out_dir / "spec_excerpt.md"
 
     def _record_review(
         self,

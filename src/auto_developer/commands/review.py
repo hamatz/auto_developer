@@ -30,11 +30,30 @@ from auto_developer.runner import parse_checker_decision, parse_reproduce_comman
 from auto_developer.verifier import verify_reproduce_commands
 
 
+def extract_spec_excerpt(spec_text: str) -> str:
+    """SPEC.md から ### 5.1 〜 ## 6. の節を切り出す（なければ全体、終端がなければ最後まで）。"""
+    lines = spec_text.splitlines(keepends=True)
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if line.startswith("### 5.1"):
+            start_idx = idx
+            break
+    if start_idx is None:
+        return spec_text
+    end_idx = len(lines)
+    for idx in range(start_idx + 1, len(lines)):
+        if lines[idx].startswith("## 6."):
+            end_idx = idx + 1
+            break
+    return "".join(lines[start_idx:end_idx])
+
+
 def run_review_input(ctx: CommandContext) -> int:
     """review-input サブコマンド の処理。"""
     args = ctx.args
     work_dir = ctx.work_dir
     plan_path = ctx.plan_path
+    spec_path = ctx.spec_path
     evidence_store = ctx.evidence_store
 
     team_ctx, ctx_err = _resolve_cli_team_context(
@@ -77,6 +96,10 @@ def run_review_input(ctx: CommandContext) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     diff_out = out_dir / "diff.patch"
     diff_out.write_bytes(diff_bytes)
+
+    full_spec = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
+    spec_excerpt_out = out_dir / "spec_excerpt.md"
+    spec_excerpt_out.write_text(extract_spec_excerpt(full_spec), encoding="utf-8")
 
     red_first_data = review_evidence.get("red_first")
     if not isinstance(red_first_data, dict):
@@ -251,9 +274,15 @@ def run_record_review(ctx: CommandContext) -> int:
         return 4
     spec_excerpt = spec_excerpt_file.read_text(encoding="utf-8")
     full_spec = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
-    if not spec_excerpt.strip() or spec_excerpt not in full_spec:
+    expected_excerpt = extract_spec_excerpt(full_spec)
+    stripped_excerpt = spec_excerpt.strip()
+    if not stripped_excerpt or stripped_excerpt not in (
+        expected_excerpt.strip(),
+        full_spec.strip(),
+    ):
         print(
-            "CHECKER_POLICY_VIOLATION: --spec-file must be a non-empty contiguous excerpt of SPEC.md",
+            "CHECKER_POLICY_VIOLATION: --spec-file must match SPEC.md or the "
+            "spec_excerpt.md section written by review-input",
             file=sys.stderr,
         )
         return 4

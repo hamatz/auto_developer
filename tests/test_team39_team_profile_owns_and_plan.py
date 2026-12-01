@@ -95,7 +95,6 @@ class TestTeam39TeamProfileOwnsAndPlan(unittest.TestCase):
             checker_out = review_dir / "checker_output.txt"
             checker_out.write_text("Looks good.\nDECISION: APPROVE\n", encoding="utf-8")
             spec_excerpt = review_dir / "spec_excerpt.md"
-            spec_excerpt.write_text("# SPEC\n", encoding="utf-8")
 
             self.assertEqual(
                 main(

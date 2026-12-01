@@ -4,18 +4,18 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 93 は 83d0fa5 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 94 は 0b5f8be 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 94: Red-First の確認の一時クローンの修正（SPEC.md 5.1: SBX-12、GATE-30）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase94.md を参照する。
-  - v0.12 の前半（分割）は、Phase 93 の後を工場の外で行い、独立監査まで終えた（docs/contracts/v0.12-draft.md の 2.5）。このフェーズは、その監査の指摘（AUD-1022・AUD-1023。どちらも分割の前からある不具合）を直す。
+- Phase 95: Checker に渡す SPEC の節をツールが書く（SPEC.md 5.1: GATE-31）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase95.md を参照する。
+  - v0.12 の後半は G → L → E → T・S の順（2026-12-01 に人間が決めた）。このフェーズは G（硬い関門）の最初で、Phase 92〜94 で3回続いた手順の逸脱（Checker に SPEC の 5.1 の一部だけを渡す）を、ツールで止める。
 - 主な使い方は、エージェントが auto-dev を呼ぶ経路。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: v0.12 の後半の内容（L・E・S。v0.12-draft の 3 章。人間がこのフェーズの間に決める）、orchestrator・multi_team の分割。
+- スコープ外: 検証の待ち時間の短縮（IDEA-058 の残り。Mac での計測の後に決める）、v0.12 の後半の L・E・T・S、orchestrator・multi_team の分割。
 
-## 作業手順（Phase 94・LESSONS.md に基づく）
+## 作業手順（Phase 95・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -28,12 +28,12 @@
 - 【機械: GATE-27・GATE-28】 **振る舞いを保つステップ**: 題名に `Refactor:` を含むステップでは（このフェーズにはない）、`verify-step` が検証スクリプトの前に、テストのファイルの追加・削除・意味の変更、`.py` でないファイル（PLAN.md と LESSONS.md を除く）の変更を `REFACTOR_CHECK_FAILED:` で止める。テストで変えてよいのは、製品のモジュールをどこから引くか（import と、差し替え先のモジュールの部分）だけ（GATE-29）。`review-input` の出力の `refactor.json` を Checker に渡す。
 - 【機械: DX-22】 テストの `mock.patch` の差し替え先は、処理を移した先のモジュールに向け直す。`python scripts/check_patch_targets.py` が `NOT_LOOKED_UP` を出したら、その差し替え先を直す（全テストの中でも確かめる）。
 - 【手順】 振る舞いを保つステップの Checker には、`refactor.json` に加えて、差分の中の「main から消えたブロック」と「新しい `run_<名前>` の本体」が、インデントと `ctx` からの取り出しのほかに違わないことを確かめるよう求める（GATE-28 の対応表は、関数の中のブロックから新しい関数への移動を `added` と数えるため）。
-- 【手順】 Checker への SPEC の切り出しは、そのステップの要件だけでなく、下の 1 のとおり 5.1 の全体を渡す（Phase 92 では、ステップの要件だけを渡していた）。Checker の入出力は下の 2・3 の場所に置く。
+- 【手順】 Checker への SPEC の切り出しは、そのステップの要件だけでなく、下の 1 のとおり 5.1 の全体を渡す（Phase 92〜94 では、ステップの要件だけを渡していた。スキル `/nightly-run` の「関係する節」と食い違っていたため。ステップ 1 の GATE-31 の後は `record-review` が機械で確かめる）。Checker の入出力は下の 2・3 の場所に置く。
 - 【手順】 **設計の指針**: 新しいモジュール・クラス・関数を書くとき、大きな関数に書き足すときは、`skills/agent-friendly-python/SKILL.md` に従う（入口を薄く保つ、分岐はすべての道で値を返す、環境ごとの処理は関数に分ける、テストの差し替えは名前を引く場所に向ける、など）。Checker には、このスキルの最後のチェックリストでも差分を見るよう求める。指針から外れる書き方が要るときは、理由を「止まっていること・判断待ち」に書く。
 - 【機械: GATE-13】 Checker への入力は、要約・再構成しない。
-  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase94.md`
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p94_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p94_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  1. SPEC の該当節: `awk '/^### 5\.1/,/^## 6\./' SPEC.md > .dev/checker/spec_phase95.md`
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p95_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p95_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -63,29 +63,32 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase94.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase95.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- 準備の試しの実装（2 つの要件をまとめたもの）では、既存テストの変更は要らなかった。失敗した既存テストがあれば、変えずに止まって報告する。
+- ステップ 1（GATE-31）: 次のテストは、テストの中で作った SPEC.md の一部（1 行など）を `record-review` の `--spec-file` に渡している。GATE-31 ではこれが拒まれるので、渡す中身を、そのテストの SPEC.md の全体か、`review-input` が書く `spec_excerpt.md` に変えてよい（テストのデータだけを変え、アサーションは変えない）。
+  - `tests/test_gate5_review_evidence.py`（2 か所。`test_record_review_rejects_invalid_checker_output_and_decision_mismatch` と `test_record_review_records_hashes_copies_reject_and_same_family_without_consuming_evidence`）。前者は、変えないと SPEC の検査が先に同じ終了コード 4 で止め、Checker の出力の検査を確かめなくなる。
+  - `tests/test_gate12_review_history.py`（`spec1`）、`tests/test_gate13_single_review_per_verify.py`、`tests/test_phase90_step3_gate26.py`、`tests/test_team34_maker_delegates.py`、`tests/test_team36_role_skills_and_sha256.py`、`tests/test_team39_team_profile_owns_and_plan.py`（`review-input` が書いた `spec_excerpt.md` を上書きしている行を消す）。
+  - SPEC の要約を拒むことを確かめるテスト（`tests/test_gate5_review_evidence.py` の `test_record_review_rejects_diff_mismatch_and_spec_summary`、免疫テストの `test_summarized_spec_is_rejected`）は、そのままで通る。変えない。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. 一時クローンに作業ツリーの変更を写すとき、作業ツリーで削除したファイルと、名前を変えたファイルの元のパスを一時クローンからも消し、空になったディレクトリも消す（Red: 作業ツリーで削除したファイルと、名前を変えたファイルの元のパスが、一時クローンに残る）（SBX-12）
-- [x] 2. Red-First の確認の一時クローンでの実行で、テストのファイルを読み込むときの `BaseException`（`SystemExit` など）も、そのファイルのエラーとして数える（Red: チェックポイントの製品のモジュールが読み込みのときに `SystemExit` を起こすテストのファイルで、Red-First の確認が `NOT_RED` になる）（GATE-30）
+- [x] 1. `review-input` が、SPEC.md の 5.1 の節（`awk '/^### 5\.1/,/^## 6\./'` と同じ切り出し。なければ全体）を出力先の `spec_excerpt.md` に書き、`record-review` は `--spec-file` がそれか SPEC.md の全体と同じでなければ拒む。スキル `/nightly-run` の手順を、それを変えずに渡す形に直す（Red: `review-input` の出力に `spec_excerpt.md` がなく、`record-review` が 5.1 の一部だけの `--spec-file` を受け付ける）（GATE-31）
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 94 の準備コミット: SPEC.md（Phase 93 の要件を 4 章へ移す。DX-23 は工場の外で分けた分を含めた今の置き場所に書き直す。用語に「振る舞いを保つステップ」。5.1 に Phase 94 の要件）、PLAN.md、docs/contracts/v0.12-draft.md、docs/contracts/phase94.md。
-- [ ] 準備のコミットの前に: Phase 93 の Evidence の記録・査読の記録・検証のログを `.git/nightly_evidence/archive/phase93/` に退かせる（監査の記録 `records/audit_stage.json` は残す）。
-- [ ] ステップ 2 の完了後:
+- [ ] Phase 95 の準備コミット: SPEC.md（Phase 94 の要件を 4 章へ移す。5.1 に Phase 95 の要件）、PLAN.md、docs/contracts/v0.12-draft.md、docs/contracts/phase95.md。
+- [ ] 準備のコミットの前に: Phase 94 の Evidence の記録・査読の記録・検証のログを `.git/nightly_evidence/archive/phase94/` に退かせる（監査の記録 `records/audit_stage.json` は残す）。
+- [ ] Mac で `bash ../auto_developer_notes/tools/mac_perf.sh` を実行し、検証の待ち時間の原因を調べる（IDEA-058 の残り。結果を見て、次のフェーズで直し方を決める）。
+- [ ] ステップ 1 の完了後:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
   - Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
-  - 独立監査は `--audit-baseline <Phase 94 の準備のコミット>` で行う。
-- [ ] このフェーズの間に: v0.12 の後半（L・E・S）で何をするかを決める（v0.12-draft の 3 章）。
+  - 独立監査は `--audit-baseline <Phase 95 の準備のコミット>` で行う。
 
 ## 記録
+- 2026-12-01: Phase 95（Checker に渡す SPEC の節をツールが書く）の準備。Phase 94 は2ステップとも1回で通り、監査は指摘0件。ただ Maker は Phase 92〜94 の3回とも、Checker に SPEC の 5.1 の一部だけを渡していた。スキル `/nightly-run` の「関係する節を切り出す」と、PLAN の「5.1 の全体」が食い違い、`record-review` も一部分を受け付けていたため。v0.12 の後半の順を G → L → E → T・S と人間が決め、その G の最初として GATE-31 を入れる。準備の試しの実装で、テストのデータの書き換え（7 ファイル 8 か所。アサーションは変えない）で全テストが通った。SPEC の不一致のときだけ終了コードを変える試しで、データを直さないと Checker の出力の検査を確かめなくなるテストが1つあると分かった（gate5）。
 - 2026-11-30: Phase 94（Red-First の確認の一時クローンの修正）の準備。Phase 93 の後、`cli.py` の残りと、audit・verifier・compiler のパッケージへの分割、reporter の長いメソッドの分割を、工場の外で行った（`scripts/refactor_gate.py` で確かめ、全範囲 83d0fa5..28d02f4 の独立監査は SUCCESS）。その監査の指摘 AUD-1022・AUD-1023 を直す。準備の試しの実装で、直す前は2つとも再現し（一時クローンに消したファイルが残る、`SystemExit` で `NOT_RED`）、直した後は正しく、全テスト（1445 件）が既存テストの変更なしで通った。分割で得た設計の指針をスキル `skills/agent-friendly-python` にし（46d8f44）、作業手順に、それに従う行を足した。
 - 2026-11-30: Phase 93（比べ方の修正と、`cli.py` の分割の前半）の準備。Phase 92 の独立監査は `SUCCESS` で、指摘は AUD-1021（GATE-27 が `pkg.` で始まる文字列をまるごと印に置き換えるので、差し替え先の名前の変更を見逃す。P2）。本物の不具合で、原因は準備の SPEC の決め方。分割の前に GATE-29 で直す。準備の試しの分割（`CommandContext`、status・dashboard・metrics・report・brief・pre-flight・rollback-step・verify-step の移動）で、GATE-29 の比べ方の試しの実装と合わせて、全テスト（1440 件）が、期待どおりの3件（GATE-27 の別名のテストと、verify-step を差し替える2件）の変更だけで通り、差し替え先の検査も OK だった。`cli.py` は 3,474 行から 2,677 行になった。Phase 92 で、Maker が Checker に SPEC の 5.1 の一部だけを渡し、入出力を `.dev/review_task<n>/` に置いていたので、作業手順に1行足した。
 - 2026-11-30: Phase 92（振る舞いを保つステップ）の準備。v0.11.0 のリリースの後、コードの大きさ（`cli.main` 2,108 行、`NightlyOrchestrator` 1,732 行、`RedTestVerifier` 1,711 行など）を見て、v0.12 の前半を分割に充てると人間が決めた（v0.12-draft の 2 章）。分割の前に、振る舞いを変えていないことを確かめる仕組み（GATE-27・28）と、テストの差し替え先の検査（DX-22）を入れる。準備の試しの実装（3 つの要件をまとめたもの）で、全テスト（1420 件）が既存テストの変更なしで通り、このリポジトリの差し替え先の違反は0件（97 件を検査）だった。分割の前後の比べる実験（`../ad_lab`）は、Maker の費用が分からないため止めた。
