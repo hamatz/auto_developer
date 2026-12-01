@@ -248,6 +248,10 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - GATE-27 のほかの規則と、GATE-28 の対応表は変えない。
 - [x] **GATE-30 Red-First の確認で、読み込みのときの BaseException もエラーとして数える（AUD-1022）**: GATE-20 の一時クローンでの実行で、対象のテストのファイルを読み込むときに起きた `BaseException`（`SystemExit`・`KeyboardInterrupt` など、`Exception` の下にないもの）も、GATE-23 と同じく、そのファイルのエラーとして数え、結果の印（`===AUTO_DEV_TEST_RESULT===`）を出してから終わる。読み込みのときの `SystemExit` で、結果の印がないまま `EXECUTION_ERROR` になり、`NOT_RED` と判定されること（`enforce` で正しいステップを誤って止めること）はない。
   - テストの実行の中で起きた例外の扱い（unittest が数えるもの）は変えない。
+- [x] **GATE-31 Checker に渡す SPEC の節をツールが書く**: `review-input` は、出力先に `spec_excerpt.md` を書く。中身は SPEC.md の、`### 5.1` で始まる最初の行から、その後の最初の `## 6.` で始まる行まで（両端を含む。`awk '/^### 5\.1/,/^## 6\./' SPEC.md` と同じ）。`### 5.1` で始まる行がなければ SPEC.md の全体、`## 6.` で始まる行がなければ最後まで。
+  - `record-review` は、`--spec-file` の中身が、今の SPEC.md から同じ規則で切り出したもの、または SPEC.md の全体と同じであること（前後の空白は比べない）を確かめ、違えば、`CHECKER_POLICY_VIOLATION:` で始まり `spec_excerpt.md` に触れるメッセージを出して終了コード 4 とする。これまでの「SPEC.md の中の、空でない連続した一部分であればよい」を置き換える。要約や書き換えを拒むこと（GATE-13）は変えない。
+  - チームの worktree でも同じ（その worktree の SPEC.md から切り出す）。`run` の経路（GATE-7）は変えない。
+  - スキル `/nightly-run` の手順（単一チームとチームの両方）の「`SPEC.md` の関係する節を、そのまま `<review_dir>/spec_excerpt.md` に書き出す」を、「`review-input` が書いた `<review_dir>/spec_excerpt.md` を、変えずに Checker と `record-review` に渡す」に直す。`review-input` が書くファイルの一覧にも `spec_excerpt.md` を加える。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -868,18 +872,26 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 95 は、v0.12 の後半の G（硬い関門）の最初。影響分析と設計の判断は docs/contracts/phase95.md を参照。 -->
+     Phase 96 は、v0.12 の後半の L（経験を規則に）の最初。影響分析と設計の判断は docs/contracts/phase96.md を参照。 -->
 
-### 5.1 Phase 95 — Checker に渡す SPEC の節をツールが書く
+### 5.1 Phase 96 — 失敗の台帳と、規則の案を出すスキル（L）
 
-<!-- v0.12 の後半は G → L → E → T・S の順（2026-12-01 に人間が決めた）。G（硬い関門）の最初。Phase 92〜94 で3回続いた手順の逸脱（Checker に SPEC の一部だけを渡す）を、ツールで止める。
-     検証の待ち時間（IDEA-058 の残り）は、Mac での計測の結果を見てから決める。影響分析と設計の判断は docs/contracts/phase95.md を参照。 -->
+<!-- v0.12 の後半の L（直した経験を規則に変える輪。IDEA-035、v0.11-draft の 2.3）の最初。集めるのはツール（決まった規則だけ）、まとめて規則の案を書くのはエージェントのスキル、決めるのは人間（Spec Compiler と同じ分担）。
+     影響分析と設計の判断は docs/contracts/phase96.md を参照。 -->
 
-- [ ] **GATE-31 Checker に渡す SPEC の節をツールが書く**: `review-input` は、出力先に `spec_excerpt.md` を書く。中身は SPEC.md の、`### 5.1` で始まる最初の行から、その後の最初の `## 6.` で始まる行まで（両端を含む。`awk '/^### 5\.1/,/^## 6\./' SPEC.md` と同じ）。`### 5.1` で始まる行がなければ SPEC.md の全体、`## 6.` で始まる行がなければ最後まで。
-  - `record-review` は、`--spec-file` の中身が、今の SPEC.md から同じ規則で切り出したもの、または SPEC.md の全体と同じであること（前後の空白は比べない）を確かめ、違えば、`CHECKER_POLICY_VIOLATION:` で始まり `spec_excerpt.md` に触れるメッセージを出して終了コード 4 とする。これまでの「SPEC.md の中の、空でない連続した一部分であればよい」を置き換える。要約や書き換えを拒むこと（GATE-13）は変えない。
-  - チームの worktree でも同じ（その worktree の SPEC.md から切り出す）。`run` の経路（GATE-7）は変えない。
-  - スキル `/nightly-run` の手順（単一チームとチームの両方）の「`SPEC.md` の関係する節を、そのまま `<review_dir>/spec_excerpt.md` に書き出す」を、「`review-input` が書いた `<review_dir>/spec_excerpt.md` を、変えずに Checker と `record-review` に渡す」に直す。`review-input` が書くファイルの一覧にも `spec_excerpt.md` を加える。
-  - 理由: Phase 92〜94 で、Maker は Checker に 5.1 のうちステップの要件だけを渡した。スキルの「関係する節」と、PLAN の「5.1 の全体」が食い違い、`record-review` も一部分を受け付けていた。
+- [ ] **RPT-9 失敗の台帳**: `auto-dev failures` を加える。フェーズをまたいで、次のものを、記録のファイルを読むだけで集める（git を呼ばず、`--out` を指定したときのほかは何も書かない）。
+  - イベント（RPT-3）から: Checker の REJECT（`checker_review` の判定が `REJECT` のもの。理由と、あれば再現の結果の一覧 `reproduction_results`）、`PASSED` でない検証（`verify_step` の結果が `FAILED`・`RED_FIRST_NOT_CONFIRMED`・`REFACTOR_CHECK_FAILED`・`CIRCUIT_BREAKER` などのもの。試行の回数と終了コード）、隔離（`rollback_step`。理由）。どれも、フェーズ・タスク・時刻を持つ。
+  - 査読の履歴（GATE-12）から: 判定が `REJECT` の記録ごとに、記録の場所、タスク、理由、Checker の出力のうち最後の判定の行より前の部分（末尾の 1500 文字まで）。Evidence の場所（通常のリポジトリでは `.git/nightly_evidence/`）の直下と、その `archive/` の下のディレクトリの両方を読む。
+  - 検証のログ（DX-17）から: 終了コードが 0 でない試行のログに出る、失敗したテストのモジュール（並列の実行の `FAIL test_<名前> (` の行と、unittest の `FAIL:`・`ERROR:` の行から読む）と、そのログの場所。2つ以上の別のタスク（ディレクトリとタスクの組）で失敗したモジュールを `repeated_failing_test_modules` に挙げる。
+  - 計画ファイルの `## 作業手順` の節の、`【機械` で始まる印の行と `【手順` で始まる印の行の数（`procedure_lines`。【手順】の行を減らしていく目安）。
+  - 出力: 既定は人が読む要約（種類ごとの数、フェーズごとの数、繰り返し失敗したテストのモジュール、最近の REJECT の理由 10 件、作業手順の行の数）。`--json` で全部を JSON で出す。`--out <ファイル>` で JSON をそのファイルに書く（親のディレクトリがなければ作る）。`--phase <N>` で、そのフェーズに絞る（イベントはフェーズ、査読の履歴と検証のログは `archive/phase<N>` と、N が計画ファイルの今のフェーズなら直下）。
+  - 記録がない、または読めないファイルは飛ばす（誤りにしない）。終了コードは 0。処理は `src/auto_developer/learning.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。
+- [ ] **RPT-10 規則の案を出すスキル `/nightly-learn`**: `skills/nightly-learn/SKILL.md` を置き、`plugin.json` の `suggestedPrompts` と、README.md・README.en.md のスキルの表に加える。スキルに書く手順:
+  - `auto-dev failures --json --out .dev/learn/failures.json` で台帳を作り、LESSONS.md、計画ファイルの作業手順（とくに【手順】の行）、BACKLOG.md と合わせて読む。
+  - 同じ種類の失敗が、2つ以上の別のタスクかフェーズで起きているものをまとめる。根拠として、フェーズ・タスク・記録の場所を挙げる。
+  - まとめごとに、対策の案を1つ、次の優先順位で選ぶ: 構造（設計で起きなくする）→ 型 → 機械の検査（lint・静的なテスト・検証スクリプト・auto-dev の検査）→ テスト（免疫テストの案）→ 文書（LESSONS.md・計画ファイルの【手順】）。文書は、判断が要って機械にできないものだけにする。【手順】の行を【機械】に移す案のときは、その行を挙げ、記録にある実際の逸脱でその検査が失敗することの確かめ方を書く。
+  - 結果を `.dev/learn/proposals.md` に書く。SPEC.md・計画ファイル・LESSONS.md・BACKLOG.md・保護ファイル・テストは変えない（案を出すだけ。決めるのは人間で、採った案は後のフェーズの準備で要件にする）。
+  - スキルの存在と、上の手順の要点（コマンド、出力の場所、優先順位、変えないもの）をテストで確かめる。
 
 ## 6. スコープ外
 

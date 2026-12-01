@@ -13,6 +13,7 @@ from auto_developer.commands.context import (
     _ensure_gitignore_entries,
     load_teams_manifest_or_error,
 )
+from auto_developer.commands.learning import run_failures
 from auto_developer.commands.recovery import run_recover
 from auto_developer.commands.reporting import (
     run_brief,
@@ -502,6 +503,15 @@ def build_parser() -> argparse.ArgumentParser:
     metrics_parser.add_argument("--json", action="store_true", help="Output metrics as JSON")
     metrics_parser.add_argument("--append-to", type=Path, default=None, help="Append phase section to file")
 
+    # Subcommand: failures (RPT-9)
+    failures_parser = subparsers.add_parser(
+        "failures",
+        help="Collect failure ledger across phases from events, review history, verify logs, and PLAN.md",
+    )
+    failures_parser.add_argument("--phase", type=str, default=None, help="Filter to target phase (e.g. 95 or 'Phase 95')")
+    failures_parser.add_argument("--json", action="store_true", help="Output full failure ledger as JSON")
+    failures_parser.add_argument("--out", type=Path, default=None, help="Write full failure ledger JSON to file")
+
     # Subcommand: recover
     recover_parser = subparsers.add_parser("recover", help="Crash recovery and consistency tools")
     recover_parser.add_argument(
@@ -870,6 +880,9 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.subcommand == "metrics":
         return run_metrics(ctx)
+
+    elif args.subcommand == "failures":
+        return run_failures(ctx)
 
     elif args.subcommand == "report":
         return run_report(ctx)

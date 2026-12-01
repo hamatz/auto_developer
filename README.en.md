@@ -24,6 +24,13 @@ Auto Developer lets an AI agent work through your tasks one at a time while you 
   - On Linux, install `bubblewrap` (for example `sudo apt-get install -y bubblewrap`). On Ubuntu 23.10 and later, AppArmor may need configuring; the error message shows how.
 - No runtime dependencies (standard library only).
 
+### Faster verification on macOS (optional)
+
+On macOS, verification (the full test suite) can be several times slower than on Linux. The tests start git and newly created scripts tens of thousands of times, and macOS adds work to each start. For this repository's full test suite, step 1 below made it about 40% faster (193 s to 119 s on an Apple M1).
+
+1. **Use a git that is not the `/usr/bin/git` shim.** `/usr/bin/git` goes through `xcrun` to find the Command Line Tools git on every call, which adds a few milliseconds each time. Put Homebrew's git (`brew install git`) first in your PATH, or put a link to `/Library/Developer/CommandLineTools/usr/bin/git` in a directory that comes first in your PATH. Do not add the whole Command Line Tools `usr/bin` to PATH, because it would also replace tools such as `python3` with older versions. Open a new shell or run `hash -r`, then check with `which git`. If an agent app runs your verification, check inside that app's terminal too.
+2. **Add your terminal and your agent app to Developer Tools.** In System Settings, open Privacy & Security, then Developer Tools, add the apps, and restart them. This removes the check that macOS runs the first time a newly created executable starts (about 100 ms each), such as the verification scripts that tests create. The effect on this repository's full test suite was small, but it helps projects that create many scripts. Programs started from the apps you add skip this check, so only do this if you trust the tools you run.
+
 ## Try it in five minutes
 
 Install it and run the demo. The demo runs entirely inside a temporary directory and does not use any external agent or model.
@@ -108,6 +115,7 @@ agy plugin install https://github.com/hamatz/auto_developer
 | `/nightly-run` | Run the tasks in `PLAN.md` in order (per team if `teams.json` exists). Can also turn on the dashboard |
 | `/nightly-bundle` | Create a bundle |
 | `/nightly-verify <zip>` | Verify a bundle |
+| `/nightly-learn` | Summarize recurring failures from the failure ledger and draft rule proposals in `.dev/learn/proposals.md` |
 
 With this option the agent itself acts as the Maker and calls the low-level commands in order: `verify-step` → `review-input` → Checker review → `record-review` → `commit-step`.
 

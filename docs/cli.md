@@ -144,6 +144,14 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--json` | No | `False` | Output metrics as JSON |
 | `--append-to APPEND_TO` | No | - | Append phase section to file |
 
+### `auto-dev failures`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--phase PHASE` | No | - | Filter to target phase (e.g. 95 or 'Phase 95') |
+| `--json` | No | `False` | Output full failure ledger as JSON |
+| `--out OUT` | No | - | Write full failure ledger JSON to file |
+
 ### `auto-dev recover`
 
 | Argument / Option | Required | Default | Description |

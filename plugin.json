@@ -11,6 +11,7 @@
     "/nightly-setup",
     "/nightly-compile",
     "/nightly-bundle",
-    "/nightly-verify"
+    "/nightly-verify",
+    "/nightly-learn"
   ]
 }
