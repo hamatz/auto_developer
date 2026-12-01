@@ -78,7 +78,6 @@ def _prepare_verified_review_inputs(repo: Path, checkpoint: str, task_id: str = 
     assert ri_res.returncode == 0, f"review-input failed: {ri_res.stderr}"
 
     spec_file = review_dir / "spec_excerpt.md"
-    spec_file.write_text("Implement feature X.\n", encoding="utf-8")
 
     out_file = review_dir / "checker_output.txt"
     out_file.write_text("All requirements satisfied.\nDECISION: APPROVE\n", encoding="utf-8")

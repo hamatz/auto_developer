@@ -352,8 +352,7 @@ class TestTeam36ProfileSha256AndCli(unittest.TestCase):
 
             checker_out = Path(tmp) / "checker.txt"
             checker_out.write_text("Looks good.\n\nDECISION: APPROVE\n", encoding="utf-8")
-            spec_file = Path(tmp) / "spec.md"
-            spec_file.write_text("# SPEC\n", encoding="utf-8")
+            spec_file = review_dir / "spec_excerpt.md"
             rr_res = _run_cli(
                 wt_dir,
                 "record-review",

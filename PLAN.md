@@ -72,7 +72,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `review-input` が、SPEC.md の 5.1 の節（`awk '/^### 5\.1/,/^## 6\./'` と同じ切り出し。なければ全体）を出力先の `spec_excerpt.md` に書き、`record-review` は `--spec-file` がそれか SPEC.md の全体と同じでなければ拒む。スキル `/nightly-run` の手順を、それを変えずに渡す形に直す（Red: `review-input` の出力に `spec_excerpt.md` がなく、`record-review` が 5.1 の一部だけの `--spec-file` を受け付ける）（GATE-31）
+- [x] 1. `review-input` が、SPEC.md の 5.1 の節（`awk '/^### 5\.1/,/^## 6\./'` と同じ切り出し。なければ全体）を出力先の `spec_excerpt.md` に書き、`record-review` は `--spec-file` がそれか SPEC.md の全体と同じでなければ拒む。スキル `/nightly-run` の手順を、それを変えずに渡す形に直す（Red: `review-input` の出力に `spec_excerpt.md` がなく、`record-review` が 5.1 の一部だけの `--spec-file` を受け付ける）（GATE-31）
 
 ## 止まっていること・判断待ち
 - なし。

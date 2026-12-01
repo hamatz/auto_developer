@@ -82,8 +82,7 @@ class TestPhase90Step3Gate26(unittest.TestCase):
         res = self._orch("review-input", "--task-id", "1", "--out-dir", str(io_dir))
         self.assertEqual(res.returncode, 0, res.stderr)
         diff_file = io_dir / "diff.patch"
-        spec_file = io_dir / "spec.md"
-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
+        spec_file = io_dir / "spec_excerpt.md"
         out_file = io_dir / "review.txt"
         out_file.write_text(checker_text, encoding="utf-8")
         return out_file, diff_file, spec_file
