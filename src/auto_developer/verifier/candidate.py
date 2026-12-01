@@ -239,7 +239,7 @@ class RedTestVerifier:
         return target_dir
 
     def _sync_uncommitted_files(self, source_repo: Path, target_repo: Path) -> None:
-        """元リポジトリの未コミットの変更・新規ファイルを一時クローンへ同期する。"""
+        """元リポジトリの未コミットの変更・削除・名前変更・新規ファイルを一時クローンへ同期する。"""
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             res = subprocess.run(
                 ["git", "status", "--porcelain", "-z", "--untracked-files=all"],
@@ -248,26 +248,55 @@ class RedTestVerifier:
                 text=True,
                 check=False,
             )
-            if res.returncode == 0 and res.stdout:
-                tokens = [tok for tok in res.stdout.split("\0") if tok]
-                idx = 0
-                while idx < len(tokens):
-                    tok = tokens[idx]
-                    if len(tok) < 4:
-                        idx += 1
-                        continue
-                    xy = tok[:2]
-                    rel_path = tok[3:]
-                    if rel_path:
-                        src_file = source_repo / rel_path
-                        tgt_file = target_repo / rel_path
-                        if src_file.is_file() and not src_file.is_symlink():
-                            tgt_file.parent.mkdir(parents=True, exist_ok=True)
-                            shutil.copy2(src_file, tgt_file)
-                    if xy[0] in ("R", "C") or xy[1] in ("R", "C"):
-                        idx += 2
+            if res.returncode != 0 or not res.stdout:
+                return
+            tokens = [tok for tok in res.stdout.split("\0") if tok]
+            paths_to_delete: list[str] = []
+            paths_to_copy: list[str] = []
+            idx = 0
+            while idx < len(tokens):
+                tok = tokens[idx]
+                if len(tok) < 4:
+                    idx += 1
+                    continue
+                xy = tok[:2]
+                rel_path = tok[3:]
+                if rel_path:
+                    if "D" in xy:
+                        paths_to_delete.append(rel_path)
                     else:
-                        idx += 1
+                        paths_to_copy.append(rel_path)
+                if "R" in xy or "C" in xy:
+                    if "R" in xy and idx + 1 < len(tokens) and tokens[idx + 1]:
+                        paths_to_delete.append(tokens[idx + 1])
+                    idx += 2
+                else:
+                    idx += 1
+
+            for rel_path in paths_to_delete:
+                self._remove_synced_file(target_repo, rel_path)
+            for rel_path in paths_to_copy:
+                src_file = source_repo / rel_path
+                tgt_file = target_repo / rel_path
+                if src_file.is_file() and not src_file.is_symlink():
+                    tgt_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src_file, tgt_file)
+
+    @staticmethod
+    def _remove_synced_file(target_repo: Path, rel_path: str) -> None:
+        """一時クローンから削除対象ファイルを消し、空になった親ディレクトリを最上位の手前まで消す。"""
+        tgt_file = target_repo / rel_path
+        if tgt_file.is_file() or tgt_file.is_symlink():
+            tgt_file.unlink()
+        parent = tgt_file.parent
+        while parent != target_repo and target_repo in parent.parents:
+            try:
+                if not parent.is_dir() or any(parent.iterdir()):
+                    break
+                parent.rmdir()
+            except OSError:
+                break
+            parent = parent.parent
 
     def verify_candidate_test_file(
         self, test_file_path: Path, timeout_sec: int = 30
@@ -297,7 +326,7 @@ sys.path.insert(0, start_dir)
 loader = unittest.defaultTestLoader
 try:
     suite = loader.loadTestsFromName(module_name)
-except Exception as e:
+except BaseException as e:
     data = {
         "tests_run": 1,
         "failures": [],
