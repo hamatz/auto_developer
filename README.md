@@ -116,6 +116,7 @@ agy plugin install https://github.com/hamatz/auto_developer
 | `/nightly-run` | `PLAN.md` のタスクを順に実行する（`teams.json` があればチームごとに実行する）。ダッシュボードを有効にするかも選べる |
 | `/nightly-bundle` | Bundle を作る |
 | `/nightly-verify <zip>` | Bundle を検証する |
+| `/nightly-learn` | 失敗の台帳から繰り返しの失敗をまとめ、規則の案を `.dev/learn/proposals.md` に書く |
 
 この方法では、エージェント自身が Maker を務め、`verify-step` → `review-input` → Checker の査読 → `record-review` → `commit-step` の順に、低レベルのコマンドを呼びます。
 

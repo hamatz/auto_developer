@@ -115,6 +115,7 @@ agy plugin install https://github.com/hamatz/auto_developer
 | `/nightly-run` | Run the tasks in `PLAN.md` in order (per team if `teams.json` exists). Can also turn on the dashboard |
 | `/nightly-bundle` | Create a bundle |
 | `/nightly-verify <zip>` | Verify a bundle |
+| `/nightly-learn` | Summarize recurring failures from the failure ledger and draft rule proposals in `.dev/learn/proposals.md` |
 
 With this option the agent itself acts as the Maker and calls the low-level commands in order: `verify-step` → `review-input` → Checker review → `record-review` → `commit-step`.
 
