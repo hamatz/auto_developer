@@ -69,7 +69,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `auto-dev failures` の台帳で、`unittest.loader._FailedTest` の行から読み込めなかったテストのモジュールの名前を記録し、検証のログごとに `failed_section`・`kind` を、種類ごとに `recency`（`last_phase`・`phases_since_last`）を加え、`by_phase` と要約をフェーズの番号の順にする（Red: `_FailedTest` の行から `unittest` を記録し、`recency` がない）（RPT-11）
+- [x] 1. `auto-dev failures` の台帳で、`unittest.loader._FailedTest` の行から読み込めなかったテストのモジュールの名前を記録し、検証のログごとに `failed_section`・`kind` を、種類ごとに `recency`（`last_phase`・`phases_since_last`）を加え、`by_phase` と要約をフェーズの番号の順にする（Red: `_FailedTest` の行から `unittest` を記録し、`recency` がない）（RPT-11）
 - [ ] 2. `skills/nightly-learn/SKILL.md` に、`docs/history/LESSONS-mechanized.md`・`docs/history/BACKLOG-done.md` を読み、まとめごとに最後に起きたフェーズとすでにある対策を書き、対策があって 10 フェーズ以上前のものは「解決済みと見られるもの」の節に挙げ、案を新しい順に並べる手順を加える（Red: スキルに `docs/history/LESSONS-mechanized.md` がない）（RPT-12）
 
 
