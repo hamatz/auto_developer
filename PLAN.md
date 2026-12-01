@@ -69,7 +69,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `auto-dev failures` で、イベント・査読の履歴・検証のログ・計画ファイルの作業手順から失敗の台帳を集め、要約・`--json`・`--out`・`--phase` で出す（Red: `failures` のサブコマンドがない）（RPT-9）
+- [x] 1. `auto-dev failures` で、イベント・査読の履歴・検証のログ・計画ファイルの作業手順から失敗の台帳を集め、要約・`--json`・`--out`・`--phase` で出す（Red: `failures` のサブコマンドがない）（RPT-9）
 - [ ] 2. `skills/nightly-learn/SKILL.md` に、台帳から繰り返しの失敗をまとめ、構造 → 型 → 機械の検査 → テスト → 文書の順で規則の案を `.dev/learn/proposals.md` に書く手順を置き、`plugin.json` と README（日本語・英語）のスキルの表に加える（Red: `skills/nightly-learn/SKILL.md` がない）（RPT-10）
 
 ## 止まっていること・判断待ち

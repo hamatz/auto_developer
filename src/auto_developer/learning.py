@@ -1,0 +1,506 @@
+"""RPT-9: 失敗の台帳（auto-dev failures）の収集・整形モジュール。"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from auto_developer.dispatcher import strip_html_comments_preserving_lines
+
+_CHECKER_DECISION_LINE_RE = re.compile(
+    r"^\s*(?:DECISION:\s*)?(APPROVE|REJECT)\s*$",
+    re.IGNORECASE,
+)
+_PARALLEL_FAIL_RE = re.compile(r"^FAIL\s+(test_[A-Za-z0-9_]+)\s+\(")
+_UNITTEST_FAIL_RE = re.compile(
+    r"^(?:FAIL|ERROR):\s+\S+\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
+)
+_CHECKER_EXCERPT_MAX_CHARS = 1500
+_RECENT_REJECTS_LIMIT = 10
+
+
+def _rel_path(path: Path, work_dir: Path) -> str:
+    try:
+        return str(path.relative_to(work_dir))
+    except ValueError:
+        return str(path)
+
+
+def _resolve_evidence_and_events_paths(work_dir: Path) -> tuple[Path, Path]:
+    git_dir = work_dir / ".git"
+    if git_dir.is_dir():
+        evidence_dir = git_dir / "nightly_evidence"
+        return evidence_dir, evidence_dir / "events.jsonl"
+    evidence_dir = work_dir / ".dev" / "evidence"
+    metrics_events = work_dir / ".dev" / "metrics" / "events.jsonl"
+    events_path = metrics_events if metrics_events.is_file() else (evidence_dir / "events.jsonl")
+    return evidence_dir, events_path
+
+
+def _parse_phase_filter(phase: str | None) -> tuple[int | None, str | None]:
+    if phase is None or not str(phase).strip():
+        return None, None
+    raw = str(phase).strip()
+    m = re.search(r"\d+", raw)
+    if m:
+        num = int(m.group(0))
+        return num, f"Phase {num}"
+    return None, raw
+
+
+def _normalize_phase_label(raw_phase: Any) -> str:
+    if raw_phase is None:
+        return "unknown"
+    text = str(raw_phase).strip()
+    if not text:
+        return "unknown"
+    m = re.search(r"\d+", text)
+    if m:
+        return f"Phase {int(m.group(0))}"
+    return text
+
+
+def _extract_current_phase_from_plan(plan_path: Path) -> tuple[int | None, str]:
+    try:
+        if not plan_path.is_file():
+            return None, "unknown"
+        text = strip_html_comments_preserving_lines(
+            plan_path.read_text(encoding="utf-8", errors="replace")
+        )
+    except OSError:
+        return None, "unknown"
+
+    in_goal = False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("## 現在の目標"):
+            in_goal = True
+            continue
+        if in_goal and s.startswith("## "):
+            break
+        if in_goal:
+            m = re.search(r"\bPhase\s+(\d+)\b", s)
+            if m:
+                num = int(m.group(1))
+                return num, f"Phase {num}"
+    return None, "unknown"
+
+
+def count_procedure_lines(plan_path: Path) -> dict[str, int]:
+    """計画ファイルの `## 作業手順` 節にある【機械】と【手順】の行数を数える。"""
+    mechanical = 0
+    procedure = 0
+    try:
+        if not plan_path.is_file():
+            return {"mechanical": 0, "procedure": 0, "total": 0}
+        text = strip_html_comments_preserving_lines(
+            plan_path.read_text(encoding="utf-8", errors="replace")
+        )
+    except OSError:
+        return {"mechanical": 0, "procedure": 0, "total": 0}
+
+    in_section = False
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("## 作業手順"):
+            in_section = True
+            continue
+        if in_section and s.startswith("## "):
+            break
+        if in_section:
+            item = s.lstrip("-*").strip()
+            if item.startswith("【機械"):
+                mechanical += 1
+            elif item.startswith("【手順"):
+                procedure += 1
+    return {"mechanical": mechanical, "procedure": procedure, "total": mechanical + procedure}
+
+
+def _collect_event_failures(
+    events_path: Path,
+    phase_label: str | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    checker_rejects: list[dict[str, Any]] = []
+    verify_failures: list[dict[str, Any]] = []
+    rollbacks: list[dict[str, Any]] = []
+
+    try:
+        if not events_path.is_file():
+            return checker_rejects, verify_failures, rollbacks
+        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return checker_rejects, verify_failures, rollbacks
+
+    for line in raw_lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            ev = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+
+        ev_phase = _normalize_phase_label(ev.get("phase"))
+        if phase_label is not None and ev_phase != phase_label:
+            continue
+
+        ev_type = ev.get("event")
+        task_id = str(ev.get("task_id", ""))
+        ts = ev.get("ts")
+
+        if ev_type == "checker_review" and ev.get("decision") == "REJECT":
+            entry: dict[str, Any] = {
+                "phase": ev_phase,
+                "task_id": task_id,
+                "ts": ts,
+                "reason": str(ev.get("reason", "")),
+            }
+            if ev.get("reproduction_results") is not None:
+                entry["reproduction_results"] = ev["reproduction_results"]
+            checker_rejects.append(entry)
+        elif ev_type == "verify_step":
+            result = ev.get("result")
+            if result is not None and str(result) != "PASSED":
+                verify_failures.append(
+                    {
+                        "phase": ev_phase,
+                        "task_id": task_id,
+                        "ts": ts,
+                        "result": str(result),
+                        "attempt": ev.get("attempt"),
+                        "exit_code": ev.get("exit_code"),
+                    }
+                )
+        elif ev_type == "rollback_step":
+            rollbacks.append(
+                {
+                    "phase": ev_phase,
+                    "task_id": task_id,
+                    "ts": ts,
+                    "reason": str(ev.get("reason", "")),
+                }
+            )
+
+    return checker_rejects, verify_failures, rollbacks
+
+
+def _iter_evidence_dirs(
+    evidence_dir: Path,
+    phase_num: int | None,
+    phase_label: str | None,
+    current_phase_num: int | None,
+) -> list[tuple[str, str, Path]]:
+    dirs: list[tuple[str, str, Path]] = []
+    archive_dir = evidence_dir / "archive"
+
+    if phase_num is not None:
+        arch_phase = archive_dir / f"phase{phase_num}"
+        if arch_phase.is_dir():
+            dirs.append((f"archive/phase{phase_num}", f"Phase {phase_num}", arch_phase))
+        if current_phase_num is not None and phase_num == current_phase_num and evidence_dir.is_dir():
+            dirs.append(("direct", f"Phase {current_phase_num}", evidence_dir))
+        return dirs
+
+    if phase_label is not None:
+        return dirs
+
+    if archive_dir.is_dir():
+        try:
+            subdirs = sorted(p for p in archive_dir.iterdir() if p.is_dir())
+        except OSError:
+            subdirs = []
+        for sub in subdirs:
+            m = re.fullmatch(r"phase(\d+)", sub.name)
+            p_label = f"Phase {int(m.group(1))}" if m else sub.name
+            dirs.append((f"archive/{sub.name}", p_label, sub))
+
+    if evidence_dir.is_dir():
+        cur_label = f"Phase {current_phase_num}" if current_phase_num is not None else "current"
+        dirs.append(("direct", cur_label, evidence_dir))
+
+    return dirs
+
+
+def _extract_checker_excerpt(output_path: Path) -> str:
+    try:
+        if not output_path.is_file():
+            return ""
+        text = output_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+    lines = text.splitlines()
+    last_decision_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if _CHECKER_DECISION_LINE_RE.match(line):
+            last_decision_idx = idx
+
+    body = "\n".join(lines[:last_decision_idx]).rstrip() if last_decision_idx is not None else text.rstrip()
+    if len(body) > _CHECKER_EXCERPT_MAX_CHARS:
+        return body[-_CHECKER_EXCERPT_MAX_CHARS:]
+    return body
+
+
+def _collect_review_history_rejects(
+    evidence_dirs: list[tuple[str, str, Path]],
+    work_dir: Path,
+) -> list[dict[str, Any]]:
+    rejects: list[dict[str, Any]] = []
+    for _, inferred_phase, base_dir in evidence_dirs:
+        reviews_dir = base_dir / "reviews"
+        if not reviews_dir.is_dir():
+            continue
+        for review_file in sorted(reviews_dir.glob("task_*/history/*/review.json")):
+            try:
+                data = json.loads(review_file.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict) or data.get("decision") != "REJECT":
+                continue
+
+            excerpt = _extract_checker_excerpt(review_file.parent / "checker_output.txt")
+            rejects.append(
+                {
+                    "path": _rel_path(review_file, work_dir),
+                    "phase": inferred_phase,
+                    "task_id": str(data.get("task_id", "")),
+                    "reason": str(data.get("reason", "")),
+                    "checker_output_excerpt": excerpt,
+                }
+            )
+    return rejects
+
+
+def _extract_failing_modules_from_log(lines: list[str]) -> list[str]:
+    modules: list[str] = []
+    seen: set[str] = set()
+    for line in lines:
+        m_par = _PARALLEL_FAIL_RE.match(line)
+        if m_par:
+            mod = m_par.group(1)
+            if mod not in seen:
+                seen.add(mod)
+                modules.append(mod)
+            continue
+
+        m_unit = _UNITTEST_FAIL_RE.match(line)
+        if m_unit:
+            parts = m_unit.group(1).split(".")
+            mod = parts[1] if (parts[0] == "tests" and len(parts) >= 3) else parts[0]
+            if mod not in seen:
+                seen.add(mod)
+                modules.append(mod)
+    return modules
+
+
+def _collect_verify_log_failures(
+    evidence_dirs: list[tuple[str, str, Path]],
+    work_dir: Path,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    log_failures: list[dict[str, Any]] = []
+    module_tasks: dict[str, set[str]] = defaultdict(set)
+    module_logs: dict[str, list[str]] = defaultdict(list)
+
+    for dir_label, inferred_phase, base_dir in evidence_dirs:
+        logs_dir = base_dir / "verify_logs"
+        if not logs_dir.is_dir():
+            continue
+        for log_file in sorted(logs_dir.glob("task_*/attempt_*.txt")):
+            try:
+                lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+
+            exit_code: str | None = None
+            task_id = log_file.parent.name.removeprefix("task_")
+            for header_line in lines[:15]:
+                if not header_line.strip():
+                    break
+                if header_line.startswith("exit_code:"):
+                    exit_code = header_line.split(":", 1)[1].strip()
+                elif header_line.startswith("task_id:"):
+                    parsed_tid = header_line.split(":", 1)[1].strip()
+                    if parsed_tid:
+                        task_id = parsed_tid
+
+            if exit_code is None or exit_code == "0":
+                continue
+
+            failing_modules = _extract_failing_modules_from_log(lines)
+            rel_log = _rel_path(log_file, work_dir)
+            log_failures.append(
+                {
+                    "path": rel_log,
+                    "phase": inferred_phase,
+                    "task_id": task_id,
+                    "exit_code": exit_code,
+                    "failing_modules": failing_modules,
+                }
+            )
+            task_key = f"{dir_label}/task_{task_id}"
+            for mod in failing_modules:
+                module_tasks[mod].add(task_key)
+                if rel_log not in module_logs[mod]:
+                    module_logs[mod].append(rel_log)
+
+    repeated: list[dict[str, Any]] = []
+    for mod in sorted(module_tasks):
+        if len(module_tasks[mod]) >= 2:
+            repeated.append(
+                {
+                    "module": mod,
+                    "task_count": len(module_tasks[mod]),
+                    "tasks": sorted(module_tasks[mod]),
+                    "logs": module_logs[mod],
+                }
+            )
+    return log_failures, repeated
+
+
+def _build_by_phase_counts(
+    checker_rejects: list[dict[str, Any]],
+    verify_failures: list[dict[str, Any]],
+    rollbacks: list[dict[str, Any]],
+) -> dict[str, dict[str, int]]:
+    by_phase: dict[str, dict[str, int]] = {}
+
+    def _ensure(phase_name: str) -> dict[str, int]:
+        if phase_name not in by_phase:
+            by_phase[phase_name] = {
+                "checker_reject": 0,
+                "verify_failure": 0,
+                "rollback": 0,
+                "total": 0,
+            }
+        return by_phase[phase_name]
+
+    for item in checker_rejects:
+        bucket = _ensure(str(item.get("phase", "unknown")))
+        bucket["checker_reject"] += 1
+        bucket["total"] += 1
+    for item in verify_failures:
+        bucket = _ensure(str(item.get("phase", "unknown")))
+        bucket["verify_failure"] += 1
+        bucket["total"] += 1
+    for item in rollbacks:
+        bucket = _ensure(str(item.get("phase", "unknown")))
+        bucket["rollback"] += 1
+        bucket["total"] += 1
+
+    return by_phase
+
+
+def collect_failures(
+    work_dir: Path,
+    *,
+    plan_path: Path | None = None,
+    phase: str | None = None,
+) -> dict[str, Any]:
+    """記録ファイルを読むだけで失敗の台帳を収集する（git を呼ばず、書き込みも行わない）。"""
+    resolved_plan = plan_path or (work_dir / "PLAN.md")
+    evidence_dir, events_path = _resolve_evidence_and_events_paths(work_dir)
+    phase_num, phase_label = _parse_phase_filter(phase)
+    current_phase_num, current_phase_label = _extract_current_phase_from_plan(resolved_plan)
+
+    checker_rejects, verify_failures, rollbacks = _collect_event_failures(events_path, phase_label)
+    evidence_dirs = _iter_evidence_dirs(evidence_dir, phase_num, phase_label, current_phase_num)
+    review_history_rejects = _collect_review_history_rejects(evidence_dirs, work_dir)
+    verify_log_failures, repeated_modules = _collect_verify_log_failures(evidence_dirs, work_dir)
+    procedure_lines = count_procedure_lines(resolved_plan)
+    by_phase = _build_by_phase_counts(checker_rejects, verify_failures, rollbacks)
+
+    return {
+        "phase_filter": phase_label,
+        "current_phase": current_phase_label,
+        "counts": {
+            "total": len(checker_rejects) + len(verify_failures) + len(rollbacks),
+            "checker_reject": len(checker_rejects),
+            "verify_failure": len(verify_failures),
+            "rollback": len(rollbacks),
+            "review_history_rejects": len(review_history_rejects),
+            "failing_verify_logs": len(verify_log_failures),
+        },
+        "by_phase": by_phase,
+        "events": {
+            "checker_rejects": checker_rejects,
+            "verify_failures": verify_failures,
+            "rollbacks": rollbacks,
+        },
+        "review_history_rejects": review_history_rejects,
+        "verify_log_failures": verify_log_failures,
+        "repeated_failing_test_modules": repeated_modules,
+        "procedure_lines": procedure_lines,
+    }
+
+
+def format_failures_summary(ledger: dict[str, Any]) -> str:
+    """失敗の台帳を人が読む要約テキストに整形する。"""
+    counts = ledger.get("counts", {})
+    by_phase = ledger.get("by_phase", {})
+    repeated = ledger.get("repeated_failing_test_modules", [])
+    rejects = ledger.get("events", {}).get("checker_rejects", [])
+    proc_lines = ledger.get("procedure_lines", {})
+
+    lines: list[str] = ["=== Failures Ledger ==="]
+    if ledger.get("phase_filter"):
+        lines.append(f"Filter: {ledger['phase_filter']}")
+
+    lines.append(
+        "Counts: "
+        f"total={counts.get('total', 0)}, "
+        f"checker_reject={counts.get('checker_reject', 0)}, "
+        f"verify_failure={counts.get('verify_failure', 0)}, "
+        f"rollback={counts.get('rollback', 0)}, "
+        f"review_history_rejects={counts.get('review_history_rejects', 0)}, "
+        f"failing_verify_logs={counts.get('failing_verify_logs', 0)}"
+    )
+
+    lines.append("")
+    lines.append("By Phase:")
+    if by_phase:
+        for phase_name, bucket in by_phase.items():
+            lines.append(
+                f"  - {phase_name}: total={bucket['total']} "
+                f"(reject={bucket['checker_reject']}, "
+                f"verify={bucket['verify_failure']}, "
+                f"rollback={bucket['rollback']})"
+            )
+    else:
+        lines.append("  (none)")
+
+    lines.append("")
+    lines.append("Repeated Failing Test Modules:")
+    if repeated:
+        for mod_info in repeated:
+            lines.append(
+                f"  - {mod_info['module']} ({mod_info['task_count']} tasks: {', '.join(mod_info['tasks'])})"
+            )
+    else:
+        lines.append("  (none)")
+
+    lines.append("")
+    lines.append(f"Recent REJECT Reasons (up to {_RECENT_REJECTS_LIMIT}):")
+    recent_rejects = list(reversed(rejects[-_RECENT_REJECTS_LIMIT:]))
+    if recent_rejects:
+        for rej in recent_rejects:
+            lines.append(
+                f"  - [{rej.get('phase', 'unknown')} task {rej.get('task_id', '')}] "
+                f"{rej.get('reason', '')}"
+            )
+    else:
+        lines.append("  (none)")
+
+    lines.append("")
+    lines.append(
+        "Procedure Lines (## 作業手順): "
+        f"mechanical={proc_lines.get('mechanical', 0)}, "
+        f"procedure={proc_lines.get('procedure', 0)}, "
+        f"total={proc_lines.get('total', 0)}"
+    )
+
+    return "\n".join(lines)
