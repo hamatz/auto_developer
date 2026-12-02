@@ -70,7 +70,7 @@
 
 ## ステップ
 - [x] 1. `scripts/checker_client.py` で、PROMPTS.md の Checker のプロンプトに SPEC の切り出しと差分を続けた依頼で Anthropic の API を呼び、応答を `--out` に、トークン数を `<--out>.usage.json` に書く。誤りのときは何も書かずに終了コード 1（Red: `scripts/checker_client.py` がない）（EVAL-1）
-- [ ] 2. `auto-dev checker-eval` で、集まりの各ケースを一時のディレクトリに写して Checker のコマンドに査読させ、判定を読んで採点し、`results.json` と集計を出す。`docs/cli.md` を作り直す（Red: `checker-eval` のサブコマンドがない）（EVAL-2）
+- [x] 2. `auto-dev checker-eval` で、集まりの各ケースを一時のディレクトリに写して Checker のコマンドに査読させ、判定を読んで採点し、`results.json` と集計を出す。`docs/cli.md` を作り直す（Red: `checker-eval` のサブコマンドがない）（EVAL-2）
 
 
 ## 止まっていること・判断待ち

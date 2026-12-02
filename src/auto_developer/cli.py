@@ -6,6 +6,7 @@ from pathlib import Path
 
 from auto_developer.commands.audit_verdict import run_audit_verdict
 from auto_developer.commands.bundle import run_bundle, run_verify_bundle
+from auto_developer.commands.checker_eval import run_checker_eval
 from auto_developer.commands.commit_step import run_commit_step
 from auto_developer.commands.compile import run_compile
 from auto_developer.commands.context import (
@@ -543,6 +544,65 @@ def build_parser() -> argparse.ArgumentParser:
         help="Optional note explaining the verdict or root cause",
     )
 
+    # Subcommand: checker-eval (EVAL-2)
+    checker_eval_parser = subparsers.add_parser(
+        "checker-eval",
+        help="Evaluate a Checker command against labeled diff cases",
+    )
+    checker_eval_parser.add_argument(
+        "--cases",
+        type=Path,
+        required=True,
+        help="Path to cases directory containing expected.json and cases/",
+    )
+    checker_eval_parser.add_argument(
+        "--checker-cmd",
+        type=str,
+        required=True,
+        help="Checker command template with {spec_file}, {diff_file}, and {out_file}",
+    )
+    checker_eval_parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="Number of times to run Checker per case (default: 1)",
+    )
+    checker_eval_parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Stop after N Checker executions",
+    )
+    checker_eval_parser.add_argument(
+        "--only",
+        type=str,
+        default=None,
+        help="Comma-separated list of case IDs to run",
+    )
+    checker_eval_parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Output directory for results.json and outputs/ (default: .dev/checker_eval/<timestamp>/)",
+    )
+    checker_eval_parser.add_argument(
+        "--input-price",
+        type=float,
+        default=None,
+        help="Input token price in USD per 1M tokens",
+    )
+    checker_eval_parser.add_argument(
+        "--output-price",
+        type=float,
+        default=None,
+        help="Output token price in USD per 1M tokens",
+    )
+    checker_eval_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Count executions and total input characters without running Checker",
+    )
+
     # Subcommand: recover
     recover_parser = subparsers.add_parser("recover", help="Crash recovery and consistency tools")
     recover_parser.add_argument(
@@ -917,6 +977,9 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.subcommand == "audit-verdict":
         return run_audit_verdict(ctx)
+
+    elif args.subcommand == "checker-eval":
+        return run_checker_eval(ctx)
 
     elif args.subcommand == "report":
         return run_report(ctx)

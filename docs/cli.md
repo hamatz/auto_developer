@@ -161,6 +161,20 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--fixed-in FIXED_IN` | No | - | Optional reference to where the finding was fixed (e.g. 'Phase 98 RPT-13') |
 | `--note NOTE` | No | - | Optional note explaining the verdict or root cause |
 
+### `auto-dev checker-eval`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--cases CASES` | Yes | - | Path to cases directory containing expected.json and cases/ |
+| `--checker-cmd CHECKER_CMD` | Yes | - | Checker command template with {spec_file}, {diff_file}, and {out_file} |
+| `--repeat REPEAT` | No | `1` | Number of times to run Checker per case (default: 1) |
+| `--limit LIMIT` | No | - | Stop after N Checker executions |
+| `--only ONLY` | No | - | Comma-separated list of case IDs to run |
+| `--out-dir OUT_DIR` | No | - | Output directory for results.json and outputs/ (default: .dev/checker_eval/<timestamp>/) |
+| `--input-price INPUT_PRICE` | No | - | Input token price in USD per 1M tokens |
+| `--output-price OUTPUT_PRICE` | No | - | Output token price in USD per 1M tokens |
+| `--dry-run` | No | `False` | Count executions and total input characters without running Checker |
+
 ### `auto-dev recover`
 
 | Argument / Option | Required | Default | Description |
