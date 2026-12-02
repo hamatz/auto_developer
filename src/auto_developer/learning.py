@@ -16,8 +16,10 @@ _CHECKER_DECISION_LINE_RE = re.compile(
 )
 _PARALLEL_FAIL_RE = re.compile(r"^FAIL\s+(test_[A-Za-z0-9_]+)\s+\(")
 _UNITTEST_FAIL_RE = re.compile(
-    r"^(?:FAIL|ERROR):\s+\S+\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
+    r"^(?:FAIL|ERROR):\s+(\S+)\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
 )
+_VERIFY_SECTION_RE = re.compile(r"^\s*===\s+(\[\d+/\d+\]\s+.+?)\s+===\s*$")
+_PHASE_NUM_RE = re.compile(r"^Phase\s+(\d+)$")
 _CHECKER_EXCERPT_MAX_CHARS = 1500
 _RECENT_REJECTS_LIMIT = 10
 
@@ -61,6 +63,20 @@ def _normalize_phase_label(raw_phase: Any) -> str:
     if m:
         return f"Phase {int(m.group(0))}"
     return text
+
+
+def _extract_phase_number(phase_label: Any) -> int | None:
+    if not isinstance(phase_label, str):
+        return None
+    m = _PHASE_NUM_RE.fullmatch(phase_label.strip())
+    return int(m.group(1)) if m else None
+
+
+def _phase_sort_key(phase_name: str) -> tuple[int, int, str]:
+    num = _extract_phase_number(phase_name)
+    if num is not None:
+        return (0, num, phase_name)
+    return (1, 0, phase_name)
 
 
 def _extract_current_phase_from_plan(plan_path: Path) -> tuple[int | None, str]:
@@ -290,12 +306,29 @@ def _extract_failing_modules_from_log(lines: list[str]) -> list[str]:
 
         m_unit = _UNITTEST_FAIL_RE.match(line)
         if m_unit:
-            parts = m_unit.group(1).split(".")
-            mod = parts[1] if (parts[0] == "tests" and len(parts) >= 3) else parts[0]
+            test_name = m_unit.group(1)
+            parts = m_unit.group(2).split(".")
+            if parts == ["unittest", "loader", "_FailedTest"]:
+                mod = test_name
+            elif len(parts) >= 4 and parts[:3] == ["unittest", "loader", "_FailedTest"]:
+                mod = parts[-1]
+            elif parts[0] == "tests" and len(parts) >= 3:
+                mod = parts[1]
+            else:
+                mod = parts[0]
             if mod not in seen:
                 seen.add(mod)
                 modules.append(mod)
     return modules
+
+
+def _extract_failed_section_from_log(lines: list[str]) -> str | None:
+    last_section: str | None = None
+    for line in lines:
+        m = _VERIFY_SECTION_RE.match(line)
+        if m:
+            last_section = m.group(1)
+    return last_section
 
 
 def _collect_verify_log_failures(
@@ -332,6 +365,8 @@ def _collect_verify_log_failures(
                 continue
 
             failing_modules = _extract_failing_modules_from_log(lines)
+            failed_section = _extract_failed_section_from_log(lines)
+            kind = "tests" if failing_modules else "other"
             rel_log = _rel_path(log_file, work_dir)
             log_failures.append(
                 {
@@ -340,6 +375,8 @@ def _collect_verify_log_failures(
                     "task_id": task_id,
                     "exit_code": exit_code,
                     "failing_modules": failing_modules,
+                    "failed_section": failed_section,
+                    "kind": kind,
                 }
             )
             task_key = f"{dir_label}/task_{task_id}"
@@ -392,7 +429,33 @@ def _build_by_phase_counts(
         bucket["rollback"] += 1
         bucket["total"] += 1
 
-    return by_phase
+    return {k: by_phase[k] for k in sorted(by_phase, key=_phase_sort_key)}
+
+
+def _build_recency(
+    items_by_kind: dict[str, list[dict[str, Any]]],
+    current_phase_num: int | None,
+) -> dict[str, dict[str, Any]]:
+    recency: dict[str, dict[str, Any]] = {}
+    for kind_name, items in items_by_kind.items():
+        phase_nums = [
+            num
+            for item in items
+            if (num := _extract_phase_number(item.get("phase"))) is not None
+        ]
+        if not phase_nums:
+            recency[kind_name] = {
+                "last_phase": None,
+                "phases_since_last": None,
+            }
+        else:
+            max_phase = max(phase_nums)
+            diff = (current_phase_num - max_phase) if current_phase_num is not None else None
+            recency[kind_name] = {
+                "last_phase": f"Phase {max_phase}",
+                "phases_since_last": diff,
+            }
+    return recency
 
 
 def collect_failures(
@@ -413,6 +476,16 @@ def collect_failures(
     verify_log_failures, repeated_modules = _collect_verify_log_failures(evidence_dirs, work_dir)
     procedure_lines = count_procedure_lines(resolved_plan)
     by_phase = _build_by_phase_counts(checker_rejects, verify_failures, rollbacks)
+    recency = _build_recency(
+        {
+            "checker_reject": checker_rejects,
+            "verify_failure": verify_failures,
+            "rollback": rollbacks,
+            "review_history_reject": review_history_rejects,
+            "failing_verify_log": verify_log_failures,
+        },
+        current_phase_num,
+    )
 
     return {
         "phase_filter": phase_label,
@@ -425,6 +498,7 @@ def collect_failures(
             "review_history_rejects": len(review_history_rejects),
             "failing_verify_logs": len(verify_log_failures),
         },
+        "recency": recency,
         "by_phase": by_phase,
         "events": {
             "checker_rejects": checker_rejects,
@@ -463,13 +537,29 @@ def format_failures_summary(ledger: dict[str, Any]) -> str:
     lines.append("")
     lines.append("By Phase:")
     if by_phase:
-        for phase_name, bucket in by_phase.items():
+        for phase_name, bucket in sorted(by_phase.items(), key=lambda kv: _phase_sort_key(kv[0])):
             lines.append(
                 f"  - {phase_name}: total={bucket['total']} "
                 f"(reject={bucket['checker_reject']}, "
                 f"verify={bucket['verify_failure']}, "
                 f"rollback={bucket['rollback']})"
             )
+    else:
+        lines.append("  (none)")
+
+    recency = ledger.get("recency", {})
+    lines.append("")
+    lines.append("Recency:")
+    if recency:
+        for kind_name, info in recency.items():
+            last_phase = info.get("last_phase")
+            diff = info.get("phases_since_last")
+            if last_phase is None:
+                lines.append(f"  - {kind_name}: none")
+            elif diff is None:
+                lines.append(f"  - {kind_name}: {last_phase} (phases_since_last=unknown)")
+            else:
+                lines.append(f"  - {kind_name}: {last_phase} (phases_since_last={diff})")
     else:
         lines.append("  (none)")
 

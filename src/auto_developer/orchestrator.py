@@ -11,7 +11,7 @@ from typing import Any
 from auto_developer.boundary import BoundaryGuard
 from auto_developer.bundler import EvidenceBundler
 from auto_developer.dispatcher import TaskDispatcher
-from auto_developer.evidence import EvidenceStore
+from auto_developer.evidence import EvidenceStore, resolve_evidence_records_dir
 from auto_developer.guard import GitGuard
 from auto_developer.manifest import (
     ManifestValidationError,
@@ -1330,10 +1330,8 @@ class NightlyOrchestrator:
             rec_empty_diff = bool(audit_metadata.get("empty_diff", False))
             rec_chunks = audit_metadata.get("chunks")
 
-            # 監査証跡レコードの保存 (SSS.4 / AUDIT-7)
-            audit_rec_dir = self.repo_dir / ".git" / "nightly_evidence" / "records"
-            if not audit_rec_dir.exists():
-                audit_rec_dir = self.repo_dir / ".dev" / "evidence" / "records"
+            # 監査証跡レコードの保存 (SSS.4 / AUDIT-7 / AUDIT-12)
+            audit_rec_dir = resolve_evidence_records_dir(self.repo_dir)
             try:
                 audit_rec_dir.mkdir(parents=True, exist_ok=True)
                 audit_stage_file = audit_rec_dir / "audit_stage.json"
@@ -1424,9 +1422,7 @@ class NightlyOrchestrator:
             fail_not_executed_chunks = meta_dict.get("not_executed_chunks")
             fail_chunk_index = meta_dict.get("failed_chunk_index")
 
-            audit_rec_dir = self.repo_dir / ".git" / "nightly_evidence" / "records"
-            if not audit_rec_dir.exists():
-                audit_rec_dir = self.repo_dir / ".dev" / "evidence" / "records"
+            audit_rec_dir = resolve_evidence_records_dir(self.repo_dir)
             try:
                 audit_rec_dir.mkdir(parents=True, exist_ok=True)
                 err_payload: dict[str, Any] = {
