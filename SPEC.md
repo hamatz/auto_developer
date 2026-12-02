@@ -309,6 +309,19 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - まとめごとに、対策の案を1つ、次の優先順位で選ぶ: 構造（設計で起きなくする）→ 型 → 機械の検査（lint・静的なテスト・検証スクリプト・auto-dev の検査）→ テスト（免疫テストの案）→ 文書（LESSONS.md・計画ファイルの【手順】）。文書は、判断が要って機械にできないものだけにする。【手順】の行を【機械】に移す案のときは、その行を挙げ、記録にある実際の逸脱でその検査が失敗することの確かめ方を書く。
   - 結果を `.dev/learn/proposals.md` に書く。SPEC.md・計画ファイル・LESSONS.md・BACKLOG.md・保護ファイル・テストは変えない（案を出すだけ。決めるのは人間で、採った案は後のフェーズの準備で要件にする）。
   - スキルの存在と、上の手順の要点（コマンド、出力の場所、優先順位、変えないもの）をテストで確かめる。
+- [x] **RPT-11 台帳の精度**: `auto-dev failures`（RPT-9）を、次のように直す。
+  - 失敗したテストのモジュールの読み取り（AUD-1025）: unittest がテストのモジュールを読み込めなかったときの行（`ERROR: test_foo (unittest.loader._FailedTest.test_foo)`）からは、`unittest` ではなく、括弧の中の最後の要素（`test_foo`）を失敗したモジュールとして記録する。
+  - 検証のログの失敗の場所: 終了コードが 0 でない試行のログ（`verify_log_failures` の各項目）に、`failed_section` と `kind` を加える。`failed_section` は、ログの本文で最後に出た、検証スクリプトの段の見出しの行（`=== [<k>/<n>] <名前> ===` の形）の、`[<k>/<n>] <名前>` の部分（見出しがなければ null）。`auto-dev init` の検証スクリプトの雛形と、このリポジトリの検証スクリプトは、この形の見出しを出す。テストの出力に出る、ほかの形の `=== ... ===` の行は見出しとしない。`kind` は、失敗したテストのモジュールが1つ以上あれば `tests`、なければ `other`。
+  - 最後に起きたフェーズ: 台帳に `recency` を加える。種類（`checker_reject`・`verify_failure`・`rollback`・`review_history_reject`・`failing_verify_log`）ごとに、記録があるいちばん大きいフェーズの番号を `last_phase`（`Phase <N>` の形。記録がなければ null）、計画ファイルの今のフェーズの番号との差を `phases_since_last`（どちらかが分からなければ null）とする。`--phase` を指定したときは、絞った後の記録で数える。
+  - `by_phase` は、フェーズの番号の小さい順に並べる（番号のないものは最後）。人が読む要約のフェーズごとの数も同じ順にし、種類ごとの最後に起きたフェーズ（と今のフェーズとの差）の行を加える。
+  - 記録のファイルを読むだけで git を呼ばないこと、終了コードが 0 であること、処理を `learning.py` に置くこと（RPT-9）は変えない。
+- [x] **RPT-12 解決済みの失敗の扱い（`/nightly-learn`）**: `skills/nightly-learn/SKILL.md` の手順を、次のように直す。
+  - 読むものに、`docs/history/LESSONS-mechanized.md`（機械が守るようになった教訓）と `docs/history/BACKLOG-done.md`（対応が済んだ項目）を加える（ファイルがなければ飛ばす）。
+  - まとめごとに、最後に起きたフェーズ（台帳の各記録の `phase` のいちばん新しいもの）と、すでにある対策（SPEC.md の [x] の要件、計画ファイルの【機械】の行、上の2つのファイルの項目）を書く。
+  - すでに対策があり、かつ最後に起きたのが今のフェーズより 10 フェーズ以上前のまとめには、案を出さない。`.dev/learn/proposals.md` の「解決済みと見られるもの」の節に、1行ずつ（まとめの名前、最後に起きたフェーズ、対策）挙げる。
+  - 案は、最後に起きたフェーズの新しい順に並べる。
+  - 変えないもの（RPT-10）に、`docs/history/` の下のファイルを加える。
+  - 上の要点（読む2つのファイル、10 フェーズ、「解決済みと見られるもの」の節、並べ方、`docs/history/` を変えないこと）をテストで確かめる。
 
 ### 4.5 BDL — 提出パッケージ（Evidence Bundle）
 
@@ -885,26 +898,19 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 97 は、v0.12 の後半の L（経験を規則に）の2つ目。影響分析と設計の判断は docs/contracts/phase97.md を参照。 -->
+     Phase 98 は、Phase 97 の監査の指摘と、完了後の確認で見つかった記録の置き場所のずれを直す。影響分析と設計の判断は docs/contracts/phase98.md を参照。 -->
 
-### 5.1 Phase 97 — 台帳の精度と、解決済みの失敗の扱い（L）
+### 5.1 Phase 98 — Python 3.10 の読み込みの失敗の行と、監査の記録の置き場所
 
-<!-- Phase 96 の後に /nightly-learn を1回実行した結果（2026-12-02）から。案は決まった形を守ったが、Phase 65〜80 の古い失敗に引きずられ、対策がすでにあるもの（pre-flight の task_start など）にも案を出した。
-     台帳とスキルが「失敗がいつまで起きていたか」と「対策がすでにあるか」を扱えるようにする。影響分析と設計の判断は docs/contracts/phase97.md を参照。 -->
+<!-- 2 つとも小さな修正。L の次（監査の指摘を台帳に入れる）は Phase 99 で行う。影響分析と設計の判断は docs/contracts/phase98.md を参照。 -->
 
-- [ ] **RPT-11 台帳の精度**: `auto-dev failures`（RPT-9）を、次のように直す。
-  - 失敗したテストのモジュールの読み取り（AUD-1025）: unittest がテストのモジュールを読み込めなかったときの行（`ERROR: test_foo (unittest.loader._FailedTest.test_foo)`）からは、`unittest` ではなく、括弧の中の最後の要素（`test_foo`）を失敗したモジュールとして記録する。
-  - 検証のログの失敗の場所: 終了コードが 0 でない試行のログ（`verify_log_failures` の各項目）に、`failed_section` と `kind` を加える。`failed_section` は、ログの本文で最後に出た、検証スクリプトの段の見出しの行（`=== [<k>/<n>] <名前> ===` の形）の、`[<k>/<n>] <名前>` の部分（見出しがなければ null）。`auto-dev init` の検証スクリプトの雛形と、このリポジトリの検証スクリプトは、この形の見出しを出す。テストの出力に出る、ほかの形の `=== ... ===` の行は見出しとしない。`kind` は、失敗したテストのモジュールが1つ以上あれば `tests`、なければ `other`。
-  - 最後に起きたフェーズ: 台帳に `recency` を加える。種類（`checker_reject`・`verify_failure`・`rollback`・`review_history_reject`・`failing_verify_log`）ごとに、記録があるいちばん大きいフェーズの番号を `last_phase`（`Phase <N>` の形。記録がなければ null）、計画ファイルの今のフェーズの番号との差を `phases_since_last`（どちらかが分からなければ null）とする。`--phase` を指定したときは、絞った後の記録で数える。
-  - `by_phase` は、フェーズの番号の小さい順に並べる（番号のないものは最後）。人が読む要約のフェーズごとの数も同じ順にし、種類ごとの最後に起きたフェーズ（と今のフェーズとの差）の行を加える。
-  - 記録のファイルを読むだけで git を呼ばないこと、終了コードが 0 であること、処理を `learning.py` に置くこと（RPT-9）は変えない。
-- [ ] **RPT-12 解決済みの失敗の扱い（`/nightly-learn`）**: `skills/nightly-learn/SKILL.md` の手順を、次のように直す。
-  - 読むものに、`docs/history/LESSONS-mechanized.md`（機械が守るようになった教訓）と `docs/history/BACKLOG-done.md`（対応が済んだ項目）を加える（ファイルがなければ飛ばす）。
-  - まとめごとに、最後に起きたフェーズ（台帳の各記録の `phase` のいちばん新しいもの）と、すでにある対策（SPEC.md の [x] の要件、計画ファイルの【機械】の行、上の2つのファイルの項目）を書く。
-  - すでに対策があり、かつ最後に起きたのが今のフェーズより 10 フェーズ以上前のまとめには、案を出さない。`.dev/learn/proposals.md` の「解決済みと見られるもの」の節に、1行ずつ（まとめの名前、最後に起きたフェーズ、対策）挙げる。
-  - 案は、最後に起きたフェーズの新しい順に並べる。
-  - 変えないもの（RPT-10）に、`docs/history/` の下のファイルを加える。
-  - 上の要点（読む2つのファイル、10 フェーズ、「解決済みと見られるもの」の節、並べ方、`docs/history/` を変えないこと）をテストで確かめる。
+- [ ] **RPT-13 Python 3.10 の読み込みの失敗の行（AUD-1026）**: `auto-dev failures`（RPT-9・RPT-11）の、検証のログからの失敗したテストのモジュールの読み取りで、unittest がテストのモジュールを読み込めなかったときの行を、Python のどの版の形でも、読み込めなかったモジュールの名前で記録する。
+  - Python 3.11 以降の形 `ERROR: test_foo (unittest.loader._FailedTest.test_foo)`: 括弧の中の最後の要素（`test_foo`。RPT-11 のとおり）。
+  - Python 3.10 の形 `ERROR: test_foo (unittest.loader._FailedTest)`（括弧の中が `unittest.loader._FailedTest` だけ）: 括弧の前の名前（`test_foo`）。
+  - どちらの形でも `unittest` を失敗したモジュールとして記録しない。ほかの行の読み方（並列の実行の `FAIL test_<名前> (` の行、`tests.` で始まる名前、それ以外の名前の最初の要素）は変えない。
+- [ ] **AUDIT-12 監査の記録の置き場所**: 独立監査（AUDIT-1）の記録 `audit_stage.json` を、成功のときも失敗のとき（AUDIT-9）も、Evidence の記録と同じ関数 `resolve_evidence_records_dir`（BDL-5。通常のリポジトリでは `.git/nightly_evidence/records/`、worktree では `.dev/evidence/`）が返すディレクトリに書く（なければ作る）。
+  - 理由: 今は `.git/nightly_evidence/records/` が「まだないとき」に `.dev/evidence/records/` に書く。Bundle（BDL-5）とレポートはまず `resolve_evidence_records_dir` を読むので、Phase 97 で記録を退かせた後に監査を実行したとき、監査の記録が Bundle に入らなかった（Tasks Audited 0、INTEGRITY_ONLY）。
+  - 読む側（レポート、`brief`）が古い置き場所も探すことは変えない。
 
 ## 6. スコープ外
 
