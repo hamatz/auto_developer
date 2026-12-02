@@ -4,6 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from auto_developer.commands.audit_verdict import run_audit_verdict
 from auto_developer.commands.bundle import run_bundle, run_verify_bundle
 from auto_developer.commands.commit_step import run_commit_step
 from auto_developer.commands.compile import run_compile
@@ -512,6 +513,36 @@ def build_parser() -> argparse.ArgumentParser:
     failures_parser.add_argument("--json", action="store_true", help="Output full failure ledger as JSON")
     failures_parser.add_argument("--out", type=Path, default=None, help="Write full failure ledger JSON to file")
 
+    # Subcommand: audit-verdict (AUDIT-13)
+    audit_verdict_parser = subparsers.add_parser(
+        "audit-verdict",
+        help="Record a human verdict (real or false_positive) for an audit finding",
+    )
+    audit_verdict_parser.add_argument(
+        "finding_id",
+        type=str,
+        help="Audit finding ID (must exist in .dev/audit/findings/<ID>.json)",
+    )
+    audit_verdict_parser.add_argument(
+        "--verdict",
+        type=str,
+        required=True,
+        choices=["real", "false_positive"],
+        help="Human verdict for the finding",
+    )
+    audit_verdict_parser.add_argument(
+        "--fixed-in",
+        type=str,
+        default=None,
+        help="Optional reference to where the finding was fixed (e.g. 'Phase 98 RPT-13')",
+    )
+    audit_verdict_parser.add_argument(
+        "--note",
+        type=str,
+        default=None,
+        help="Optional note explaining the verdict or root cause",
+    )
+
     # Subcommand: recover
     recover_parser = subparsers.add_parser("recover", help="Crash recovery and consistency tools")
     recover_parser.add_argument(
@@ -883,6 +914,9 @@ def main(argv: list[str] | None = None) -> int:
 
     elif args.subcommand == "failures":
         return run_failures(ctx)
+
+    elif args.subcommand == "audit-verdict":
+        return run_audit_verdict(ctx)
 
     elif args.subcommand == "report":
         return run_report(ctx)

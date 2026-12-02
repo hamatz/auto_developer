@@ -152,6 +152,15 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--json` | No | `False` | Output full failure ledger as JSON |
 | `--out OUT` | No | - | Write full failure ledger JSON to file |
 
+### `auto-dev audit-verdict`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `finding_id` | Yes | - | Audit finding ID (must exist in .dev/audit/findings/<ID>.json) |
+| `--verdict VERDICT` | Yes | - | Human verdict for the finding |
+| `--fixed-in FIXED_IN` | No | - | Optional reference to where the finding was fixed (e.g. 'Phase 98 RPT-13') |
+| `--note NOTE` | No | - | Optional note explaining the verdict or root cause |
+
 ### `auto-dev recover`
 
 | Argument / Option | Required | Default | Description |
