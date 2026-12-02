@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +34,9 @@ def extract_thinking_tokens(usage_dict: dict[str, Any] | None) -> int | None:
         if isinstance(val, int) and not isinstance(val, bool):
             return val
     return None
+
+
+_PROMPT_TOKEN_RE = re.compile(r"\{spec_content\}|\{git_diff\}|--- GIT DIFF ---")
 
 
 class IndependentAuditRunner:
@@ -112,7 +116,7 @@ class IndependentAuditRunner:
         exceeds_max_diff_bytes: bool = False,
         out_of_scope_files: list[str] | None = None,
     ) -> str:
-        template = self.DEFAULT_PROMPT_TEMPLATE
+        oos_header = ""
         if out_of_scope_files:
             files_block = "\n".join(f"- {p}" for p in out_of_scope_files)
             oos_header = (
@@ -120,7 +124,7 @@ class IndependentAuditRunner:
                 "These files changed between baseline and target, but are excluded from the audit input (diffs omitted). Do NOT report that these changes are missing.\n"
                 f"{files_block}\n\n"
             )
-            template = template.replace("--- GIT DIFF ---", f"{oos_header}--- GIT DIFF ---", 1)
+        chunk_header = ""
         if chunk_index is not None and total_chunks is not None:
             others = other_chunk_files or []
             others_block = "\n".join(f"- {p}" for p in others) if others else "- (none)"
@@ -134,12 +138,22 @@ class IndependentAuditRunner:
                 f"This is chunk {chunk_index} of {total_chunks}.{exceed_note}\n"
                 f"Files in other chunks (paths only):\n{others_block}\n\n"
             )
-            template = template.replace("--- GIT DIFF ---", f"{chunk_header}--- GIT DIFF ---", 1)
-        return (
-            template
-            .replace("{spec_content}", spec_content)
-            .replace("{git_diff}", git_diff)
-        )
+
+        inserted_sections = False
+
+        def _replace(match: re.Match[str]) -> str:
+            nonlocal inserted_sections
+            token = match.group(0)
+            if token == "{spec_content}":
+                return spec_content
+            if token == "{git_diff}":
+                return git_diff
+            if not inserted_sections:
+                inserted_sections = True
+                return f"{oos_header}{chunk_header}--- GIT DIFF ---"
+            return token
+
+        return _PROMPT_TOKEN_RE.sub(_replace, self.DEFAULT_PROMPT_TEMPLATE)
 
     def parse_response(self, output: str) -> list[AuditFinding]:
         import json

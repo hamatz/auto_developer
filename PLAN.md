@@ -4,19 +4,18 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 97 は b00db9e 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 99 は 980f585 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 98: Python 3.10 の読み込みの失敗の行と、監査の記録の置き場所（SPEC.md 5.1: RPT-13、AUDIT-12）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase98.md を参照する。
-  - Phase 97 の監査の指摘 AUD-1026 と、完了後の確認で見つかった監査の記録の置き場所のずれ（Bundle が INTEGRITY_ONLY になった）を直す。どちらも小さな修正。
-  - L の次（監査の指摘と人間の判定を台帳に入れる、IDEA-067）は Phase 99。
+- Phase 100: 読むだけの処理の読み込み、監査の依頼の置き換え、見送った案の扱い（SPEC.md 5.1: RPT-16、AUDIT-14、RPT-17）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase100.md を参照する。
+  - Phase 99 の後の `/nightly-learn`（監査の指摘と人間の判定を材料にした最初の結果）から選んだもの。AUD-1027・AUD-1020 を直す。v0.12 の後半の L の区切りで、次は E。
 - 主な使い方は、エージェントが auto-dev を呼ぶ経路。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: 監査の指摘を台帳に入れること（IDEA-067、Phase 99）、既存テストの変更の範囲の機械の検査（IDEA-066、見送り）、人が機能の全体を知るための文書（IDEA-065）、E・T・S、orchestrator・multi_team の分割。
+- スコープ外: 台帳とスキル以外の読み込み（レポート・ダッシュボードなど）を `read_text_lenient` に移すこと、監査の誤検知への対策（記録を貯める）、判定を振り分けや Bundle に使うこと、E・T・S、orchestrator・multi_team の分割。
 
-## 作業手順（Phase 98・LESSONS.md に基づく）
+## 作業手順（Phase 100・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -32,8 +31,8 @@
 - 【手順】 **設計の指針**: 新しいモジュール・クラス・関数を書くとき、大きな関数に書き足すときは、`skills/agent-friendly-python/SKILL.md` に従う（入口を薄く保つ、分岐はすべての道で値を返す、環境ごとの処理は関数に分ける、テストの差し替えは名前を引く場所に向ける、など）。Checker には、このスキルの最後のチェックリストでも差分を見るよう求める。指針から外れる書き方が要るときは、理由を「止まっていること・判断待ち」に書く。
 - 【機械: GATE-13・GATE-31】 Checker への入力は、要約・再構成しない。SPEC の節は `review-input` が書く `spec_excerpt.md`（5.1 の全体）をそのまま渡す（`record-review` が、それか SPEC.md の全体でなければ拒む）。
   1. SPEC の該当節: 下の 2 の `review-input` が出力先に書く `spec_excerpt.md`（Checker と `record-review` の `--spec-file` に、変えずに渡す）。
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p98_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p98_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p100_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p100_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -63,28 +62,32 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase98.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase100.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- 準備の試しの実装（RPT-13 と AUDIT-12 の両方）では、既存テストの変更は要らなかった（監査の記録を読む既存テストは、`.git/nightly_evidence/records/` を先に、なければ `.dev/evidence/records/` を読む）。RPT-13・AUDIT-12 のテストは新しいファイルに書く。失敗した既存テストがあれば、変えずに止まって報告する。
+- 準備の試しの実装（`record_io.py` と判定の読み込み、監査の依頼の1回の置き換え）では、既存テストの変更は要らなかった。新しい要件のテストは新しいファイルに書く。失敗した既存テストがあれば、変えずに止まって報告する。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. `auto-dev failures` の台帳で、Python 3.10 の形の読み込みの失敗の行（`ERROR: test_foo (unittest.loader._FailedTest)`）から、括弧の前の名前を失敗したモジュールとして記録する（Red: 3.10 の形の行から `unittest` を記録する）（RPT-13）
-- [x] 2. 独立監査の記録 `audit_stage.json` を、成功のときも失敗のときも `resolve_evidence_records_dir` のディレクトリに書く（Red: 通常のリポジトリで `.git/nightly_evidence/records/` がないと `.dev/evidence/records/` に書く）（AUDIT-12）
+- [x] 1. `src/auto_developer/record_io.py` の `read_text_lenient` を置き、`learning.py` と `audit/verdicts.py` の記録のファイルの読み込みをすべてこれにし、ほかの方法で読まないことを静的なテストで確かめる（Red: `verdicts.jsonl` の UTF-8 でないバイトで `auto-dev failures` が落ちる）（RPT-16）
+- [x] 2. 監査の依頼を組み立てるとき、SPEC の本文・差分・範囲外のパス・ほかの組のパスを1回の置き換えで入れ、`{git_diff}` などの文字を含んでいても置き換えない（Red: `{git_diff}` を含むパスが差分に置き換わる）（AUDIT-14）
+- [x] 3. `skills/nightly-learn/SKILL.md` に、BACKLOG の「見送り」の項目と同じ対策は案にせず「人間が見送ったもの」の節に挙げる手順を加える（Red: スキルに「人間が見送ったもの」がない）（RPT-17）
 
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 98 の準備コミット: SPEC.md（Phase 97 の要件を 4 章へ移す。5.1 に Phase 98 の要件）、PLAN.md、BACKLOG.md、docs/history/BACKLOG-done.md、docs/contracts/v0.12-draft.md、docs/contracts/phase98.md。
-- [ ] 準備のコミットの前に: Phase 97 の Evidence の記録（`records/task_*.json`）・査読の記録・検証のログを `.git/nightly_evidence/archive/phase97/` に退かせる（監査の記録 `records/audit_stage.json` は残す）。
-- [ ] ステップ 2 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
+- [ ] Phase 100 の準備コミット: SPEC.md（Phase 99 の要件を 4 章へ移す。5.1 に Phase 100 の要件）、PLAN.md、BACKLOG.md、docs/history/BACKLOG-done.md、docs/contracts/v0.12-draft.md、docs/contracts/phase100.md、docs/contracts/phase99.md（AUD-1027 の判定の行）。
+- [ ] 準備のコミットの前に: Phase 99 の Evidence の記録（`records/task_*.json`）・査読の記録・検証のログを `.git/nightly_evidence/archive/phase99/` に退かせる（監査の記録 `records/audit_stage.json` は残す）。
+- [ ] ステップ 3 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
-  - 独立監査は `--audit-baseline <Phase 98 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
+  - 独立監査は `--audit-baseline <Phase 100 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。
+  - 監査の指摘があれば、`auto-dev audit-verdict` で判定を記録する。
 
 ## 記録
+- 2026-12-02: Phase 100（読むだけの処理の読み込み、監査の依頼の置き換え、見送った案の扱い）の準備。Phase 99 は3ステップとも1回で通り、Bundle は VERIFIED。監査の指摘 AUD-1027（P2、本物）。過去の指摘 23 件に判定を記録し（本物 20・誤検知 3）、`/nightly-learn` で監査の指摘を材料にした最初の案が出た。そこから3つを選んだ。準備の書き漏らし（AUD-1018・1025・1026）は、準備の側の手順（影響分析で形式の違いを確かめる）で受ける。
+- 2026-12-02: Phase 99（独立監査の指摘と人間の判定を、失敗の台帳に入れる）の準備。Phase 98 は2ステップとも1回で通り、監査は指摘0件、Bundle は VERIFIED。判定の置き場所は、指摘の記録（AuditStore が不変として扱う）を変えない別のファイル `.dev/audit/verdicts.jsonl` にした（人間が b 案「判定を書くコマンド」を選んだ）。
 - 2026-12-02: Phase 98（Python 3.10 の読み込みの失敗の行と、監査の記録の置き場所）の準備。Phase 97 は2ステップとも1回で通った。監査の指摘 AUD-1026（P2、本物）は準備の側の漏れ（RPT-11 に Python 3.11 以降の形だけを書いた）。完了後に記録を早く退かせたため、監査の記録が `.dev/evidence/records/` に書かれ、Bundle が INTEGRITY_ONLY になった（記録を戻して VERIFIED）。`/nightly-learn` の2回目で、Phase 89 以降の欠陥は主に独立監査で見つかり、台帳がそれを集めていないと分かった（Phase 99 で IDEA-067）。
 - 2026-12-02: Phase 97（台帳の精度と、解決済みの失敗の扱い）の準備。Phase 96 は2ステップとも1回で通った。監査の指摘は AUD-1024（P1、誤検知。通常のリポジトリのイベントは `.git/nightly_evidence/events.jsonl` で、書く側の metrics.py と同じ分け方。PLAN から消した）と AUD-1025（P2、本物。このフェーズの RPT-11 で直す）。`/nightly-learn` の1回目は決まりを守ったが、案の多くは古い失敗か、対策がすでにあるものだった。その前に、PLAN.md・LESSONS.md・BACKLOG.md を棚卸しした（abfb6fc）。
 - 2026-12-01: Phase 96（失敗の台帳と、規則の案を出すスキル）の準備。Phase 95 は1回で通り、Checker に 5.1 の全体が渡るようになった（GATE-31）。G の検証の待ち時間は、Mac での計測で原因が分かり（`/usr/bin/git` の中継、新しい実行ファイルの初回の検査）、コードを変えずに README の設定で終えた（全テストが 193 → 119 秒）。L の材料は、REJECT 53 件（Checker の出力の全文が残るもの 34 件）、検証の失敗 35 件、隔離 11 件。準備の試しの実装で、このリポジトリの記録から台帳が作れ、既存テストの変更は要らなかった。作業手順の「5.1 の全体を渡す」の【手順】の行を、GATE-31 で【機械】に移した。
