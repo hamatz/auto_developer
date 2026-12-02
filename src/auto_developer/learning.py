@@ -8,6 +8,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from auto_developer.audit.verdicts import load_latest_verdicts
 from auto_developer.dispatcher import strip_html_comments_preserving_lines
 
 _CHECKER_DECISION_LINE_RE = re.compile(
@@ -22,6 +23,8 @@ _VERIFY_SECTION_RE = re.compile(r"^\s*===\s+(\[\d+/\d+\]\s+.+?)\s+===\s*$")
 _PHASE_NUM_RE = re.compile(r"^Phase\s+(\d+)$")
 _CHECKER_EXCERPT_MAX_CHARS = 1500
 _RECENT_REJECTS_LIMIT = 10
+_AUDIT_DESC_MAX_CHARS = 500
+_UNJUDGED_AUDIT_LIMIT = 10
 
 
 def _rel_path(path: Path, work_dir: Path) -> str:
@@ -203,6 +206,105 @@ def _collect_event_failures(
             )
 
     return checker_rejects, verify_failures, rollbacks
+
+
+def _collect_audit_stages(
+    events_path: Path,
+    phase_label: str | None,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """events.jsonl から audit_stage イベントと head->phase 対応表を収集する。"""
+    audit_stages: list[dict[str, Any]] = []
+    head_to_phase: dict[str, str] = {}
+
+    try:
+        if not events_path.is_file():
+            return audit_stages, head_to_phase
+        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return audit_stages, head_to_phase
+
+    for line in raw_lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        try:
+            ev = json.loads(stripped)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(ev, dict) or ev.get("event") != "audit_stage":
+            continue
+
+        ev_phase = _normalize_phase_label(ev.get("phase"))
+        raw_head = ev.get("head")
+        head = raw_head if isinstance(raw_head, str) else None
+        if head:
+            head_to_phase[head] = ev_phase
+
+        if phase_label is not None and ev_phase != phase_label:
+            continue
+
+        raw_fbs = ev.get("findings_by_severity")
+        findings_by_severity = dict(raw_fbs) if isinstance(raw_fbs, dict) else {}
+        audit_stages.append(
+            {
+                "phase": ev_phase,
+                "head": head,
+                "status": str(ev.get("status", "")),
+                "findings_by_severity": findings_by_severity,
+            }
+        )
+
+    return audit_stages, head_to_phase
+
+
+def _collect_audit_findings(
+    work_dir: Path,
+    head_to_phase: dict[str, str],
+    phase_label: str | None,
+) -> list[dict[str, Any]]:
+    """`.dev/audit/findings/*.json` と最新の判定（verdicts.jsonl）を結合して収集する。"""
+    findings_dir = work_dir / ".dev" / "audit" / "findings"
+    if not findings_dir.is_dir():
+        return []
+
+    latest_verdicts = load_latest_verdicts(work_dir)
+    findings: list[dict[str, Any]] = []
+
+    for finding_file in sorted(findings_dir.glob("*.json")):
+        try:
+            data = json.loads(finding_file.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+
+        finding_id = str(data.get("finding_id") or finding_file.stem)
+        target_commit = data.get("target_commit")
+        ev_phase = (
+            head_to_phase.get(target_commit, "unknown")
+            if isinstance(target_commit, str) and target_commit
+            else "unknown"
+        )
+        if phase_label is not None and ev_phase != phase_label:
+            continue
+
+        verdict_entry = latest_verdicts.get(finding_id)
+        findings.append(
+            {
+                "finding_id": finding_id,
+                "severity": str(data.get("severity", "")),
+                "status": str(data.get("status", "")),
+                "location": str(data.get("location", "")),
+                "spec_reference": str(data.get("spec_reference", "")),
+                "description": str(data.get("description", ""))[:_AUDIT_DESC_MAX_CHARS],
+                "phase": ev_phase,
+                "verdict": verdict_entry.get("verdict") if verdict_entry else None,
+                "fixed_in": verdict_entry.get("fixed_in") if verdict_entry else None,
+                "note": verdict_entry.get("note") if verdict_entry else None,
+            }
+        )
+
+    return findings
 
 
 def _iter_evidence_dirs(
@@ -471,6 +573,11 @@ def collect_failures(
     current_phase_num, current_phase_label = _extract_current_phase_from_plan(resolved_plan)
 
     checker_rejects, verify_failures, rollbacks = _collect_event_failures(events_path, phase_label)
+    audit_stages, head_to_phase = _collect_audit_stages(events_path, phase_label)
+    audit_findings = _collect_audit_findings(work_dir, head_to_phase, phase_label)
+    audit_real = sum(1 for item in audit_findings if item.get("verdict") == "real")
+    audit_false_positive = sum(1 for item in audit_findings if item.get("verdict") == "false_positive")
+    audit_unjudged = sum(1 for item in audit_findings if item.get("verdict") is None)
     evidence_dirs = _iter_evidence_dirs(evidence_dir, phase_num, phase_label, current_phase_num)
     review_history_rejects = _collect_review_history_rejects(evidence_dirs, work_dir)
     verify_log_failures, repeated_modules = _collect_verify_log_failures(evidence_dirs, work_dir)
@@ -483,6 +590,7 @@ def collect_failures(
             "rollback": rollbacks,
             "review_history_reject": review_history_rejects,
             "failing_verify_log": verify_log_failures,
+            "audit_finding": audit_findings,
         },
         current_phase_num,
     )
@@ -497,6 +605,10 @@ def collect_failures(
             "rollback": len(rollbacks),
             "review_history_rejects": len(review_history_rejects),
             "failing_verify_logs": len(verify_log_failures),
+            "audit_findings": len(audit_findings),
+            "audit_real": audit_real,
+            "audit_false_positive": audit_false_positive,
+            "audit_unjudged": audit_unjudged,
         },
         "recency": recency,
         "by_phase": by_phase,
@@ -509,6 +621,8 @@ def collect_failures(
         "verify_log_failures": verify_log_failures,
         "repeated_failing_test_modules": repeated_modules,
         "procedure_lines": procedure_lines,
+        "audit_stages": audit_stages,
+        "audit_findings": audit_findings,
     }
 
 
@@ -592,5 +706,24 @@ def format_failures_summary(ledger: dict[str, Any]) -> str:
         f"procedure={proc_lines.get('procedure', 0)}, "
         f"total={proc_lines.get('total', 0)}"
     )
+
+    audit_findings = ledger.get("audit_findings", [])
+    unjudged_audit = [item for item in audit_findings if item.get("verdict") is None]
+    lines.append("")
+    lines.append(
+        "Audit Findings: "
+        f"total={counts.get('audit_findings', 0)}, "
+        f"real={counts.get('audit_real', 0)}, "
+        f"false_positive={counts.get('audit_false_positive', 0)}, "
+        f"unjudged={counts.get('audit_unjudged', 0)}"
+    )
+    lines.append(f"Unjudged Audit Findings (up to {_UNJUDGED_AUDIT_LIMIT}):")
+    if unjudged_audit:
+        for item in unjudged_audit[:_UNJUDGED_AUDIT_LIMIT]:
+            lines.append(
+                f"  - {item.get('finding_id', '')} ({item.get('phase', 'unknown')})"
+            )
+    else:
+        lines.append("  (none)")
 
     return "\n".join(lines)
