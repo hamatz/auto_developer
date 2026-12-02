@@ -110,6 +110,7 @@ auto-dev audit-verdict AUD-1023 --verdict real --fixed-in "Phase 94 SBX-12" --no
 auto-dev audit-verdict AUD-1024 --verdict false_positive --note "通常のリポジトリのイベントは .git/nightly_evidence/events.jsonl で、書く側と同じ分け方"
 auto-dev audit-verdict AUD-1025 --verdict real --fixed-in "Phase 97 RPT-11"
 auto-dev audit-verdict AUD-1026 --verdict real --fixed-in "Phase 98 RPT-13" --note "準備の書き漏らし: SPEC の RPT-11 に Python 3.11 以降の形だけを書いた"
+auto-dev audit-verdict AUD-1027 --verdict real --note "verdicts.jsonl の読み込みで UnicodeDecodeError を捕まえていない"
 ```
 
 - 判定を記録した後に `/nightly-learn` を実行する。
