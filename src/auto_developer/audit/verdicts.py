@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from auto_developer.record_io import read_text_lenient
+
 VALID_VERDICTS: frozenset[str] = frozenset({"real", "false_positive"})
 
 
@@ -62,11 +64,12 @@ def record_audit_verdict(
 def load_latest_verdicts(repo_dir: Path | str) -> dict[str, dict[str, Any]]:
     """`.dev/audit/verdicts.jsonl` から ID ごとの最後の判定を読み込む。"""
     verdicts_path = Path(repo_dir) / ".dev" / "audit" / "verdicts.jsonl"
-    if not verdicts_path.is_file():
+    text = read_text_lenient(verdicts_path)
+    if text is None:
         return {}
 
     latest: dict[str, dict[str, Any]] = {}
-    for raw_line in verdicts_path.read_text(encoding="utf-8").splitlines():
+    for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
             continue

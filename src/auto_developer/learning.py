@@ -10,6 +10,7 @@ from typing import Any
 
 from auto_developer.audit.verdicts import load_latest_verdicts
 from auto_developer.dispatcher import strip_html_comments_preserving_lines
+from auto_developer.record_io import read_text_lenient
 
 _CHECKER_DECISION_LINE_RE = re.compile(
     r"^\s*(?:DECISION:\s*)?(APPROVE|REJECT)\s*$",
@@ -83,14 +84,10 @@ def _phase_sort_key(phase_name: str) -> tuple[int, int, str]:
 
 
 def _extract_current_phase_from_plan(plan_path: Path) -> tuple[int | None, str]:
-    try:
-        if not plan_path.is_file():
-            return None, "unknown"
-        text = strip_html_comments_preserving_lines(
-            plan_path.read_text(encoding="utf-8", errors="replace")
-        )
-    except OSError:
+    raw = read_text_lenient(plan_path)
+    if raw is None:
         return None, "unknown"
+    text = strip_html_comments_preserving_lines(raw)
 
     in_goal = False
     for line in text.splitlines():
@@ -112,14 +109,10 @@ def count_procedure_lines(plan_path: Path) -> dict[str, int]:
     """計画ファイルの `## 作業手順` 節にある【機械】と【手順】の行数を数える。"""
     mechanical = 0
     procedure = 0
-    try:
-        if not plan_path.is_file():
-            return {"mechanical": 0, "procedure": 0, "total": 0}
-        text = strip_html_comments_preserving_lines(
-            plan_path.read_text(encoding="utf-8", errors="replace")
-        )
-    except OSError:
+    raw = read_text_lenient(plan_path)
+    if raw is None:
         return {"mechanical": 0, "procedure": 0, "total": 0}
+    text = strip_html_comments_preserving_lines(raw)
 
     in_section = False
     for line in text.splitlines():
@@ -146,12 +139,10 @@ def _collect_event_failures(
     verify_failures: list[dict[str, Any]] = []
     rollbacks: list[dict[str, Any]] = []
 
-    try:
-        if not events_path.is_file():
-            return checker_rejects, verify_failures, rollbacks
-        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+    text = read_text_lenient(events_path)
+    if text is None:
         return checker_rejects, verify_failures, rollbacks
+    raw_lines = text.splitlines()
 
     for line in raw_lines:
         stripped = line.strip()
@@ -216,12 +207,10 @@ def _collect_audit_stages(
     audit_stages: list[dict[str, Any]] = []
     head_to_phase: dict[str, str] = {}
 
-    try:
-        if not events_path.is_file():
-            return audit_stages, head_to_phase
-        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
+    text = read_text_lenient(events_path)
+    if text is None:
         return audit_stages, head_to_phase
+    raw_lines = text.splitlines()
 
     for line in raw_lines:
         stripped = line.strip()
@@ -271,9 +260,12 @@ def _collect_audit_findings(
     findings: list[dict[str, Any]] = []
 
     for finding_file in sorted(findings_dir.glob("*.json")):
+        raw = read_text_lenient(finding_file)
+        if raw is None:
+            continue
         try:
-            data = json.loads(finding_file.read_text(encoding="utf-8", errors="replace"))
-        except (OSError, json.JSONDecodeError):
+            data = json.loads(raw)
+        except json.JSONDecodeError:
             continue
         if not isinstance(data, dict):
             continue
@@ -345,11 +337,8 @@ def _iter_evidence_dirs(
 
 
 def _extract_checker_excerpt(output_path: Path) -> str:
-    try:
-        if not output_path.is_file():
-            return ""
-        text = output_path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    text = read_text_lenient(output_path)
+    if text is None:
         return ""
 
     lines = text.splitlines()
@@ -374,9 +363,12 @@ def _collect_review_history_rejects(
         if not reviews_dir.is_dir():
             continue
         for review_file in sorted(reviews_dir.glob("task_*/history/*/review.json")):
+            raw = read_text_lenient(review_file)
+            if raw is None:
+                continue
             try:
-                data = json.loads(review_file.read_text(encoding="utf-8", errors="replace"))
-            except (OSError, json.JSONDecodeError):
+                data = json.loads(raw)
+            except json.JSONDecodeError:
                 continue
             if not isinstance(data, dict) or data.get("decision") != "REJECT":
                 continue
@@ -446,10 +438,10 @@ def _collect_verify_log_failures(
         if not logs_dir.is_dir():
             continue
         for log_file in sorted(logs_dir.glob("task_*/attempt_*.txt")):
-            try:
-                lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
-            except OSError:
+            text = read_text_lenient(log_file)
+            if text is None:
                 continue
+            lines = text.splitlines()
 
             exit_code: str | None = None
             task_id = log_file.parent.name.removeprefix("task_")

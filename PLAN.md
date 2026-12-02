@@ -68,7 +68,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `src/auto_developer/record_io.py` の `read_text_lenient` を置き、`learning.py` と `audit/verdicts.py` の記録のファイルの読み込みをすべてこれにし、ほかの方法で読まないことを静的なテストで確かめる（Red: `verdicts.jsonl` の UTF-8 でないバイトで `auto-dev failures` が落ちる）（RPT-16）
+- [x] 1. `src/auto_developer/record_io.py` の `read_text_lenient` を置き、`learning.py` と `audit/verdicts.py` の記録のファイルの読み込みをすべてこれにし、ほかの方法で読まないことを静的なテストで確かめる（Red: `verdicts.jsonl` の UTF-8 でないバイトで `auto-dev failures` が落ちる）（RPT-16）
 - [ ] 2. 監査の依頼を組み立てるとき、SPEC の本文・差分・範囲外のパス・ほかの組のパスを1回の置き換えで入れ、`{git_diff}` などの文字を含んでいても置き換えない（Red: `{git_diff}` を含むパスが差分に置き換わる）（AUDIT-14）
 - [ ] 3. `skills/nightly-learn/SKILL.md` に、BACKLOG の「見送り」の項目と同じ対策は案にせず「人間が見送ったもの」の節に挙げる手順を加える（Red: スキルに「人間が見送ったもの」がない）（RPT-17）
 
