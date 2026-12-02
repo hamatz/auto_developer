@@ -19,7 +19,7 @@ When the user runs `/nightly-learn`:
    Read `.dev/learn/failures.json` together with:
    - `LESSONS.md`
    - The plan file's workflow procedure section (`PLAN.md` or `plans/*.md` `## 作業手順`, especially `【手順】` lines)
-   - `BACKLOG.md`
+   - `BACKLOG.md` (including items marked `見送り` in leading parentheses `（）`, i.e., human-deferred proposals)
    - `docs/history/LESSONS-mechanized.md` (lessons now enforced mechanically; skip if missing)
    - `docs/history/BACKLOG-done.md` (completed backlog items; skip if missing)
 
@@ -37,6 +37,7 @@ When the user runs `/nightly-learn`:
 
 3. **Select One Countermeasure per Group (Strict Priority Order)**:
    - If a group already has an existing countermeasure **and** its latest phase is **10 or more phases older** than the current phase, **do not emit a proposal** for it; instead list it as one line per group (group name, latest phase, existing countermeasure) under the `解決済みと見られるもの` section in `.dev/learn/proposals.md`.
+   - If a group's countermeasure matches a `BACKLOG.md` item marked `見送り` in leading parentheses `（）`, **do not emit a proposal** for it; instead list it as one line per item (group name / まとめの名前, BACKLOG ID, latest phase / 最後に起きたフェーズ) under the `人間が見送ったもの` section in `.dev/learn/proposals.md`. If there is a new record after the deferral reason (`見送り` reason), note that on the same line without turning it into a proposal (the human decides).
    - For all remaining groups, choose **one** countermeasure per group in the following priority order:
    1. **Structure** (構造): Eliminate the failure mode by design.
    2. **Types** (型): Prevent invalid states through types or schemas.
