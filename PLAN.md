@@ -69,7 +69,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `auto-dev failures` の台帳で、Python 3.10 の形の読み込みの失敗の行（`ERROR: test_foo (unittest.loader._FailedTest)`）から、括弧の前の名前を失敗したモジュールとして記録する（Red: 3.10 の形の行から `unittest` を記録する）（RPT-13）
+- [x] 1. `auto-dev failures` の台帳で、Python 3.10 の形の読み込みの失敗の行（`ERROR: test_foo (unittest.loader._FailedTest)`）から、括弧の前の名前を失敗したモジュールとして記録する（Red: 3.10 の形の行から `unittest` を記録する）（RPT-13）
 - [ ] 2. 独立監査の記録 `audit_stage.json` を、成功のときも失敗のときも `resolve_evidence_records_dir` のディレクトリに書く（Red: 通常のリポジトリで `.git/nightly_evidence/records/` がないと `.dev/evidence/records/` に書く）（AUDIT-12）
 
 

@@ -16,7 +16,7 @@ _CHECKER_DECISION_LINE_RE = re.compile(
 )
 _PARALLEL_FAIL_RE = re.compile(r"^FAIL\s+(test_[A-Za-z0-9_]+)\s+\(")
 _UNITTEST_FAIL_RE = re.compile(
-    r"^(?:FAIL|ERROR):\s+\S+\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
+    r"^(?:FAIL|ERROR):\s+(\S+)\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
 )
 _VERIFY_SECTION_RE = re.compile(r"^\s*===\s+(\[\d+/\d+\]\s+.+?)\s+===\s*$")
 _PHASE_NUM_RE = re.compile(r"^Phase\s+(\d+)$")
@@ -306,8 +306,11 @@ def _extract_failing_modules_from_log(lines: list[str]) -> list[str]:
 
         m_unit = _UNITTEST_FAIL_RE.match(line)
         if m_unit:
-            parts = m_unit.group(1).split(".")
-            if len(parts) >= 4 and parts[:3] == ["unittest", "loader", "_FailedTest"]:
+            test_name = m_unit.group(1)
+            parts = m_unit.group(2).split(".")
+            if parts == ["unittest", "loader", "_FailedTest"]:
+                mod = test_name
+            elif len(parts) >= 4 and parts[:3] == ["unittest", "loader", "_FailedTest"]:
                 mod = parts[-1]
             elif parts[0] == "tests" and len(parts) >= 3:
                 mod = parts[1]
