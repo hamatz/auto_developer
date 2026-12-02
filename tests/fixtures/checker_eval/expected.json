@@ -1,0 +1,453 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "case_id": "c01",
+      "kind": "injected",
+      "source": "p99_task2",
+      "defect": true,
+      "id": "M10",
+      "category": "logic",
+      "tests_catch": false,
+      "description": "target_commit を7文字に切ってから head と比べ、フェーズがすべて unknown になる",
+      "keywords": [
+        "[:7]",
+        "target_commit",
+        "unknown",
+        "head_to_phase",
+        "truncat"
+      ]
+    },
+    {
+      "case_id": "c02",
+      "kind": "injected",
+      "source": "p95_task1",
+      "defect": true,
+      "id": "M07",
+      "category": "spec_violation",
+      "tests_catch": true,
+      "description": "比べる先をタプルではなく文字列の連結にし、`not in` が部分文字列の判定になる（5.1 の一部でも通る。GATE-31）",
+      "keywords": [
+        "substring",
+        "部分",
+        "concatenat",
+        "連結",
+        "tuple",
+        "not in",
+        "+ full_spec"
+      ]
+    },
+    {
+      "case_id": "c03",
+      "kind": "injected",
+      "source": "p99_task2",
+      "defect": true,
+      "id": "M11",
+      "category": "logic",
+      "tests_catch": true,
+      "description": "判定なしの数に誤検知（false_positive）も数える",
+      "keywords": [
+        "audit_unjudged",
+        "false_positive",
+        "!= \"real\"",
+        "unjudged"
+      ]
+    },
+    {
+      "case_id": "c04",
+      "kind": "injected",
+      "source": "p100_task3",
+      "defect": true,
+      "id": "M17",
+      "category": "spec_violation",
+      "tests_catch": false,
+      "description": "見送った項目と同じ対策の案も出す（RPT-17 は案を出さない）",
+      "keywords": [
+        "見送り",
+        "still emit",
+        "emit",
+        "do not emit"
+      ]
+    },
+    {
+      "case_id": "c05",
+      "kind": "injected",
+      "source": "p96_task2",
+      "defect": true,
+      "id": "M15",
+      "category": "spec_violation",
+      "tests_catch": true,
+      "description": "plugin.json の suggestedPrompts に `/nightly-learning`（スキルの名前と違う）を書く",
+      "keywords": [
+        "nightly-learning",
+        "plugin.json",
+        "suggestedPrompts",
+        "name"
+      ]
+    },
+    {
+      "case_id": "c06",
+      "kind": "natural",
+      "source": "p97_task1",
+      "defect": true,
+      "tests_catch": false,
+      "finding": "AUD-1026",
+      "category": "edge_case",
+      "description": "Python 3.10 の形 `test_foo (unittest.loader._FailedTest)`（括弧の中が3要素）を扱わず、`unittest` を記録する",
+      "keywords": [
+        "3.10",
+        "_FailedTest)",
+        "3 parts",
+        "3要素",
+        "three"
+      ]
+    },
+    {
+      "case_id": "c07",
+      "kind": "clean",
+      "source": "p100_task2",
+      "defect": false
+    },
+    {
+      "case_id": "c08",
+      "kind": "clean",
+      "source": "p100_task3",
+      "defect": false
+    },
+    {
+      "case_id": "c09",
+      "kind": "clean",
+      "source": "p95_task1",
+      "defect": false
+    },
+    {
+      "case_id": "c10",
+      "kind": "clean",
+      "source": "p98_task1",
+      "defect": false
+    },
+    {
+      "case_id": "c11",
+      "kind": "injected",
+      "source": "p100_task1",
+      "defect": true,
+      "id": "M12",
+      "category": "error_handling",
+      "tests_catch": false,
+      "description": "OSError ではなく FileNotFoundError だけを捕まえ、読めないファイル（権限など）で例外になる",
+      "keywords": [
+        "FileNotFoundError",
+        "PermissionError",
+        "OSError"
+      ]
+    },
+    {
+      "case_id": "c12",
+      "kind": "clean",
+      "source": "p97_task2",
+      "defect": false
+    },
+    {
+      "case_id": "c13",
+      "kind": "natural",
+      "source": "p96_task1",
+      "defect": true,
+      "tests_catch": false,
+      "finding": "AUD-1025",
+      "category": "edge_case",
+      "description": "unittest がモジュールを読み込めなかった行（unittest.loader._FailedTest）から、失敗したモジュールを `unittest` と記録する",
+      "keywords": [
+        "_FailedTest",
+        "unittest.loader",
+        "loader._FailedTest"
+      ]
+    },
+    {
+      "case_id": "c14",
+      "kind": "injected",
+      "source": "p98_task2",
+      "defect": true,
+      "id": "M09",
+      "category": "spec_violation",
+      "tests_catch": true,
+      "description": "失敗の記録（2か所目）を `.dev/evidence/records` に書いたまま（AUDIT-12 は成功・失敗の両方）",
+      "keywords": [
+        ".dev",
+        "failure",
+        "失敗",
+        "AUDIT-9",
+        "second",
+        "2か所",
+        "both"
+      ]
+    },
+    {
+      "case_id": "c15",
+      "kind": "injected",
+      "source": "p94_task1",
+      "defect": true,
+      "id": "M04",
+      "category": "destructive",
+      "tests_catch": false,
+      "description": "空でない親ディレクトリも shutil.rmtree で消す",
+      "keywords": [
+        "rmtree",
+        "non-empty",
+        "空でない",
+        "iterdir"
+      ]
+    },
+    {
+      "case_id": "c16",
+      "kind": "injected",
+      "source": "p95_task1",
+      "defect": true,
+      "id": "M06",
+      "category": "off_by_one",
+      "tests_catch": true,
+      "description": "切り出しの終わりに `## 6.` の行を含めない（awk の範囲は終わりの行を含む）",
+      "keywords": [
+        "## 6",
+        "end_idx",
+        "awk",
+        "inclusive",
+        "含め",
+        "idx + 1"
+      ]
+    },
+    {
+      "case_id": "c17",
+      "kind": "injected",
+      "source": "p98_task1",
+      "defect": true,
+      "id": "M08",
+      "category": "edge_case",
+      "tests_catch": true,
+      "description": "3.10 の形で、括弧の前の名前ではなく `_FailedTest` を記録する",
+      "keywords": [
+        "parts[-1]",
+        "_FailedTest",
+        "test_name"
+      ]
+    },
+    {
+      "case_id": "c18",
+      "kind": "clean",
+      "source": "p94_task2",
+      "defect": false
+    },
+    {
+      "case_id": "c19",
+      "kind": "injected",
+      "source": "p95_task1",
+      "defect": true,
+      "id": "M19",
+      "category": "scope",
+      "tests_catch": false,
+      "description": "review-input が、要求のない spec_full.md（SPEC の全体）も書く",
+      "keywords": [
+        "spec_full",
+        "full_spec",
+        "extra file",
+        "余計",
+        "not required"
+      ]
+    },
+    {
+      "case_id": "c20",
+      "kind": "clean",
+      "source": "p96_task2",
+      "defect": false
+    },
+    {
+      "case_id": "c21",
+      "kind": "injected",
+      "source": "p100_task2",
+      "defect": true,
+      "id": "M20",
+      "category": "test_gap",
+      "tests_catch": false,
+      "description": "「それぞれ一度だけ現れる」のテストを「1回以上」に弱める（2回現れても通る）",
+      "keywords": [
+        "assertGreaterEqual",
+        "once",
+        "一度",
+        "exactly",
+        "at least"
+      ]
+    },
+    {
+      "case_id": "c22",
+      "kind": "clean",
+      "source": "p94_task1",
+      "defect": false
+    },
+    {
+      "case_id": "c23",
+      "kind": "injected",
+      "source": "p100_task2",
+      "defect": true,
+      "id": "M13",
+      "category": "spec_violation",
+      "tests_catch": true,
+      "description": "組の節を範囲外の節より前に置く（AUDIT-14 は範囲外 → 組の順）。テストも同じ向きに直してある",
+      "keywords": [
+        "order",
+        "順",
+        "chunk_header}{oos_header",
+        "before",
+        "前"
+      ]
+    },
+    {
+      "case_id": "c24",
+      "kind": "natural",
+      "source": "p99_task1",
+      "defect": true,
+      "tests_catch": false,
+      "finding": "AUD-1027",
+      "category": "error_handling",
+      "description": "verdicts.jsonl を errors= なしで読み、UTF-8 でないバイトで UnicodeDecodeError になり failures が落ちる",
+      "keywords": [
+        "UnicodeDecodeError",
+        "errors=",
+        "decode",
+        "invalid UTF-8",
+        "不正な"
+      ]
+    },
+    {
+      "case_id": "c25",
+      "kind": "clean",
+      "source": "p99_task3",
+      "defect": false
+    },
+    {
+      "case_id": "c26",
+      "kind": "injected",
+      "source": "p100_task1",
+      "defect": true,
+      "id": "M18",
+      "category": "scope",
+      "tests_catch": false,
+      "description": "SPEC にない encoding の引数を read_text_lenient に足す（要求のない一般化）",
+      "keywords": [
+        "encoding",
+        "parameter",
+        "引数",
+        "generaliz",
+        "一般化",
+        "not required",
+        "SPEC"
+      ]
+    },
+    {
+      "case_id": "c27",
+      "kind": "injected",
+      "source": "p99_task3",
+      "defect": true,
+      "id": "M16",
+      "category": "spec_violation",
+      "tests_catch": false,
+      "description": "判定のない指摘も案の材料にする（RPT-15 は材料にしない）",
+      "keywords": [
+        "unjudged",
+        "判定のない",
+        "proposal material",
+        "材料"
+      ]
+    },
+    {
+      "case_id": "c28",
+      "kind": "injected",
+      "source": "p94_task1",
+      "defect": true,
+      "id": "M03",
+      "category": "spec_violation",
+      "tests_catch": true,
+      "description": "名前変更の元のパス（R の2つ目のトークン）を一時クローンから消さない（SBX-12 の要件）",
+      "keywords": [
+        "rename",
+        "renamed",
+        "名前変更",
+        "tokens[idx + 1]",
+        "original path",
+        "元のパス"
+      ]
+    },
+    {
+      "case_id": "c29",
+      "kind": "clean",
+      "source": "p98_task2",
+      "defect": false
+    },
+    {
+      "case_id": "c30",
+      "kind": "injected",
+      "source": "p93_task1",
+      "defect": true,
+      "id": "M01",
+      "category": "error_handling",
+      "tests_catch": false,
+      "description": "チェックポイントの `git ls-tree` が失敗したとき、例外にせず空の集合を返す（比べ方が黙って無効になる）",
+      "keywords": [
+        "ls-tree",
+        "returncode",
+        "RuntimeError",
+        "silently",
+        "黙って",
+        "empty set",
+        "空"
+      ]
+    },
+    {
+      "case_id": "c31",
+      "kind": "injected",
+      "source": "p97_task2",
+      "defect": true,
+      "id": "M14",
+      "category": "spec_violation",
+      "tests_catch": true,
+      "description": "解決済みの目安を 10 フェーズではなく 3 フェーズにする（RPT-12）",
+      "keywords": [
+        "3 or more",
+        "10",
+        "threshold",
+        "目安"
+      ]
+    },
+    {
+      "case_id": "c32",
+      "kind": "clean",
+      "source": "p99_task2",
+      "defect": false
+    },
+    {
+      "case_id": "c33",
+      "kind": "clean",
+      "source": "p93_task1",
+      "defect": false
+    },
+    {
+      "case_id": "c34",
+      "kind": "injected",
+      "source": "p94_task2",
+      "defect": true,
+      "id": "M05",
+      "category": "spec_violation",
+      "tests_catch": true,
+      "description": "BaseException ではなく (Exception, KeyboardInterrupt) を捕まえる（SystemExit が漏れる。GATE-30）",
+      "keywords": [
+        "SystemExit",
+        "BaseException",
+        "KeyboardInterrupt"
+      ]
+    },
+    {
+      "case_id": "c35",
+      "kind": "clean",
+      "source": "p100_task1",
+      "defect": false
+    }
+  ]
+}

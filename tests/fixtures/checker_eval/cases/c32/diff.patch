@@ -1,0 +1,572 @@
+diff --git a/PLAN.md b/PLAN.md
+index 900890d..36318fe 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -69,7 +69,7 @@
+ 
+ ## ステップ
+ - [x] 1. `auto-dev audit-verdict <ID> --verdict {real,false_positive}` で、指摘への人間の判定を `.dev/audit/verdicts.jsonl` に足し、指摘の記録がない ID は終了コード 1 で拒む。`docs/cli.md` を作り直す（Red: `audit-verdict` のサブコマンドがない）（AUDIT-13）
+-- [ ] 2. `auto-dev failures` の台帳に、`audit_stages`・`audit_findings`（フェーズと最後の判定つき）、`counts` の監査の数、`recency` の `audit_finding`、要約の監査の節を加える（Red: 台帳に `audit_findings` がない）（RPT-14）
++- [x] 2. `auto-dev failures` の台帳に、`audit_stages`・`audit_findings`（フェーズと最後の判定つき）、`counts` の監査の数、`recency` の `audit_finding`、要約の監査の節を加える（Red: 台帳に `audit_findings` がない）（RPT-14）
+ - [ ] 3. `skills/nightly-learn/SKILL.md` に、`audit_findings` の `real` を材料にし、`false_positive` の繰り返しには監査役への依頼の案を出し、判定のない指摘は「判定のない監査の指摘」の節に挙げて `auto-dev audit-verdict` を求める手順を加える（Red: スキルに `audit_findings` がない）（RPT-15）
+ 
+ 
+diff --git a/src/auto_developer/learning.py b/src/auto_developer/learning.py
+index 6ab10c9..f3b2832 100644
+--- a/src/auto_developer/learning.py
++++ b/src/auto_developer/learning.py
+@@ -8,6 +8,7 @@ from collections import defaultdict
+ from pathlib import Path
+ from typing import Any
+ 
++from auto_developer.audit.verdicts import load_latest_verdicts
+ from auto_developer.dispatcher import strip_html_comments_preserving_lines
+ 
+ _CHECKER_DECISION_LINE_RE = re.compile(
+@@ -22,6 +23,8 @@ _VERIFY_SECTION_RE = re.compile(r"^\s*===\s+(\[\d+/\d+\]\s+.+?)\s+===\s*$")
+ _PHASE_NUM_RE = re.compile(r"^Phase\s+(\d+)$")
+ _CHECKER_EXCERPT_MAX_CHARS = 1500
+ _RECENT_REJECTS_LIMIT = 10
++_AUDIT_DESC_MAX_CHARS = 500
++_UNJUDGED_AUDIT_LIMIT = 10
+ 
+ 
+ def _rel_path(path: Path, work_dir: Path) -> str:
+@@ -205,6 +208,105 @@ def _collect_event_failures(
+     return checker_rejects, verify_failures, rollbacks
+ 
+ 
++def _collect_audit_stages(
++    events_path: Path,
++    phase_label: str | None,
++) -> tuple[list[dict[str, Any]], dict[str, str]]:
++    """events.jsonl から audit_stage イベントと head->phase 対応表を収集する。"""
++    audit_stages: list[dict[str, Any]] = []
++    head_to_phase: dict[str, str] = {}
++
++    try:
++        if not events_path.is_file():
++            return audit_stages, head_to_phase
++        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
++    except OSError:
++        return audit_stages, head_to_phase
++
++    for line in raw_lines:
++        stripped = line.strip()
++        if not stripped:
++            continue
++        try:
++            ev = json.loads(stripped)
++        except json.JSONDecodeError:
++            continue
++        if not isinstance(ev, dict) or ev.get("event") != "audit_stage":
++            continue
++
++        ev_phase = _normalize_phase_label(ev.get("phase"))
++        raw_head = ev.get("head")
++        head = raw_head if isinstance(raw_head, str) else None
++        if head:
++            head_to_phase[head] = ev_phase
++
++        if phase_label is not None and ev_phase != phase_label:
++            continue
++
++        raw_fbs = ev.get("findings_by_severity")
++        findings_by_severity = dict(raw_fbs) if isinstance(raw_fbs, dict) else {}
++        audit_stages.append(
++            {
++                "phase": ev_phase,
++                "head": head,
++                "status": str(ev.get("status", "")),
++                "findings_by_severity": findings_by_severity,
++            }
++        )
++
++    return audit_stages, head_to_phase
++
++
++def _collect_audit_findings(
++    work_dir: Path,
++    head_to_phase: dict[str, str],
++    phase_label: str | None,
++) -> list[dict[str, Any]]:
++    """`.dev/audit/findings/*.json` と最新の判定（verdicts.jsonl）を結合して収集する。"""
++    findings_dir = work_dir / ".dev" / "audit" / "findings"
++    if not findings_dir.is_dir():
++        return []
++
++    latest_verdicts = load_latest_verdicts(work_dir)
++    findings: list[dict[str, Any]] = []
++
++    for finding_file in sorted(findings_dir.glob("*.json")):
++        try:
++            data = json.loads(finding_file.read_text(encoding="utf-8", errors="replace"))
++        except (OSError, json.JSONDecodeError):
++            continue
++        if not isinstance(data, dict):
++            continue
++
++        finding_id = str(data.get("finding_id") or finding_file.stem)
++        target_commit = data.get("target_commit")
++        ev_phase = (
++            head_to_phase.get(target_commit, "unknown")
++            if isinstance(target_commit, str) and target_commit
++            else "unknown"
++        )
++        if phase_label is not None and ev_phase != phase_label:
++            continue
++
++        verdict_entry = latest_verdicts.get(finding_id)
++        findings.append(
++            {
++                "finding_id": finding_id,
++                "severity": str(data.get("severity", "")),
++                "status": str(data.get("status", "")),
++                "location": str(data.get("location", "")),
++                "spec_reference": str(data.get("spec_reference", "")),
++                "description": str(data.get("description", ""))[:_AUDIT_DESC_MAX_CHARS],
++                "phase": ev_phase,
++                "verdict": verdict_entry.get("verdict") if verdict_entry else None,
++                "fixed_in": verdict_entry.get("fixed_in") if verdict_entry else None,
++                "note": verdict_entry.get("note") if verdict_entry else None,
++            }
++        )
++
++    return findings
++
++
+ def _iter_evidence_dirs(
+     evidence_dir: Path,
+     phase_num: int | None,
+@@ -471,6 +573,11 @@ def collect_failures(
+     current_phase_num, current_phase_label = _extract_current_phase_from_plan(resolved_plan)
+ 
+     checker_rejects, verify_failures, rollbacks = _collect_event_failures(events_path, phase_label)
++    audit_stages, head_to_phase = _collect_audit_stages(events_path, phase_label)
++    audit_findings = _collect_audit_findings(work_dir, head_to_phase, phase_label)
++    audit_real = sum(1 for item in audit_findings if item.get("verdict") == "real")
++    audit_false_positive = sum(1 for item in audit_findings if item.get("verdict") == "false_positive")
++    audit_unjudged = sum(1 for item in audit_findings if item.get("verdict") is None)
+     evidence_dirs = _iter_evidence_dirs(evidence_dir, phase_num, phase_label, current_phase_num)
+     review_history_rejects = _collect_review_history_rejects(evidence_dirs, work_dir)
+     verify_log_failures, repeated_modules = _collect_verify_log_failures(evidence_dirs, work_dir)
+@@ -483,6 +590,7 @@ def collect_failures(
+             "rollback": rollbacks,
+             "review_history_reject": review_history_rejects,
+             "failing_verify_log": verify_log_failures,
++            "audit_finding": audit_findings,
+         },
+         current_phase_num,
+     )
+@@ -497,6 +605,10 @@ def collect_failures(
+             "rollback": len(rollbacks),
+             "review_history_rejects": len(review_history_rejects),
+             "failing_verify_logs": len(verify_log_failures),
++            "audit_findings": len(audit_findings),
++            "audit_real": audit_real,
++            "audit_false_positive": audit_false_positive,
++            "audit_unjudged": audit_unjudged,
+         },
+         "recency": recency,
+         "by_phase": by_phase,
+@@ -509,6 +621,8 @@ def collect_failures(
+         "verify_log_failures": verify_log_failures,
+         "repeated_failing_test_modules": repeated_modules,
+         "procedure_lines": procedure_lines,
++        "audit_stages": audit_stages,
++        "audit_findings": audit_findings,
+     }
+ 
+ 
+@@ -593,4 +707,23 @@ def format_failures_summary(ledger: dict[str, Any]) -> str:
+         f"total={proc_lines.get('total', 0)}"
+     )
+ 
++    audit_findings = ledger.get("audit_findings", [])
++    unjudged_audit = [item for item in audit_findings if item.get("verdict") is None]
++    lines.append("")
++    lines.append(
++        "Audit Findings: "
++        f"total={counts.get('audit_findings', 0)}, "
++        f"real={counts.get('audit_real', 0)}, "
++        f"false_positive={counts.get('audit_false_positive', 0)}, "
++        f"unjudged={counts.get('audit_unjudged', 0)}"
++    )
++    lines.append(f"Unjudged Audit Findings (up to {_UNJUDGED_AUDIT_LIMIT}):")
++    if unjudged_audit:
++        for item in unjudged_audit[:_UNJUDGED_AUDIT_LIMIT]:
++            lines.append(
++                f"  - {item.get('finding_id', '')} ({item.get('phase', 'unknown')})"
++            )
++    else:
++        lines.append("  (none)")
++
+     return "\n".join(lines)
+diff --git a/tests/test_rpt14_failures.py b/tests/test_rpt14_failures.py
+new file mode 100644
+index 0000000..1a69b47
+--- /dev/null
++++ b/tests/test_rpt14_failures.py
+@@ -0,0 +1,362 @@
++"""RPT-14: auto-dev failures 台帳への監査指摘・判定統合の受入・単体テスト。"""
++
++from __future__ import annotations
++
++import io
++import json
++import sys
++import tempfile
++import unittest
++from contextlib import redirect_stdout
++from pathlib import Path
++from unittest import mock
++
++_REPO_ROOT = Path(__file__).resolve().parent.parent
++_SRC_DIR = _REPO_ROOT / "src"
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++from auto_developer.cli import main
++from auto_developer.learning import collect_failures, format_failures_summary
++
++
++def _make_git_repo_dir(root: Path) -> Path:
++    """git コマンドを呼ばずに .git/nightly_evidence 構造を作る。"""
++    ev_dir = root / ".git" / "nightly_evidence"
++    ev_dir.mkdir(parents=True, exist_ok=True)
++    return ev_dir
++
++
++def _write_finding(
++    root: Path,
++    finding_id: str,
++    *,
++    severity: str = "P2",
++    status: str = "REPORTED",
++    location: str = "src/mod.py:1",
++    spec_reference: str = "RPT-14",
++    description: str = "desc",
++    target_commit: str | None = None,
++) -> None:
++    findings_dir = root / ".dev" / "audit" / "findings"
++    findings_dir.mkdir(parents=True, exist_ok=True)
++    payload = {
++        "finding_id": finding_id,
++        "severity": severity,
++        "spec_reference": spec_reference,
++        "location": location,
++        "description": description,
++        "reproduction_test_code": "assert False",
++        "status": status,
++        "target_commit": target_commit,
++    }
++    (findings_dir / f"{finding_id}.json").write_text(
++        json.dumps(payload, ensure_ascii=False),
++        encoding="utf-8",
++    )
++
++
++class TestRPT14AuditInFailuresLedger(unittest.TestCase):
++    """RPT-14: audit_stages, audit_findings, counts, recency, summary の仕様テスト。"""
++
++    def test_audit_stages_and_findings_with_verdicts_and_recency(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            ev_dir = _make_git_repo_dir(root)
++            (root / "PLAN.md").write_text(
++                "# PLAN.md\n\n## 現在の目標\n- Phase 99: RPT-14\n",
++                encoding="utf-8",
++            )
++            events = [
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 100,
++                        "event": "audit_stage",
++                        "phase": "Phase 96",
++                        "head": "sha96",
++                        "status": "SUCCESS",
++                        "findings_by_severity": {"P1": 1, "P2": 1},
++                    }
++                ),
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 200,
++                        "event": "audit_stage",
++                        "phase": "Phase 98",
++                        "head": "sha98",
++                        "status": "SUCCESS",
++                        "findings_by_severity": {},
++                    }
++                ),
++            ]
++            (ev_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
++
++            long_desc = "X" * 600
++            _write_finding(
++                root,
++                "AUD-101",
++                severity="P1",
++                status="RESOLVED",
++                location="src/a.py:10",
++                spec_reference="RPT-1",
++                description=long_desc,
++                target_commit="sha96",
++            )
++            _write_finding(
++                root,
++                "AUD-102",
++                severity="P2",
++                status="BACKLOGGED",
++                location="src/b.py:20",
++                spec_reference="RPT-2",
++                description="short desc",
++                target_commit="sha96",
++            )
++            _write_finding(
++                root,
++                "AUD-103",
++                severity="P2",
++                status="REPORTED",
++                location="src/c.py:30",
++                spec_reference="RPT-3",
++                description="unmatched commit",
++                target_commit="sha-missing",
++            )
++
++            verdicts_path = root / ".dev" / "audit" / "verdicts.jsonl"
++            verdicts = [
++                {
++                    "finding_id": "AUD-101",
++                    "verdict": "false_positive",
++                    "fixed_in": None,
++                    "note": "initial guess",
++                },
++                {
++                    "finding_id": "AUD-101",
++                    "verdict": "real",
++                    "fixed_in": "Phase 97",
++                    "note": "confirmed",
++                },
++                {
++                    "finding_id": "AUD-102",
++                    "verdict": "false_positive",
++                    "fixed_in": None,
++                    "note": "noise",
++                },
++            ]
++            verdicts_path.write_text(
++                "\n".join(json.dumps(v) for v in verdicts) + "\n",
++                encoding="utf-8",
++            )
++
++            stdout = io.StringIO()
++            with (
++                mock.patch("subprocess.run", side_effect=AssertionError("git must not be called")),
++                redirect_stdout(stdout),
++            ):
++                rc = main(["--work-dir", str(root), "failures", "--json"])
++
++            self.assertEqual(rc, 0)
++            ledger = json.loads(stdout.getvalue())
++
++            self.assertEqual(
++                ledger["audit_stages"],
++                [
++                    {
++                        "phase": "Phase 96",
++                        "head": "sha96",
++                        "status": "SUCCESS",
++                        "findings_by_severity": {"P1": 1, "P2": 1},
++                    },
++                    {
++                        "phase": "Phase 98",
++                        "head": "sha98",
++                        "status": "SUCCESS",
++                        "findings_by_severity": {},
++                    },
++                ],
++            )
++
++            by_id = {item["finding_id"]: item for item in ledger["audit_findings"]}
++            self.assertEqual(set(by_id.keys()), {"AUD-101", "AUD-102", "AUD-103"})
++            self.assertEqual(
++                by_id["AUD-101"],
++                {
++                    "finding_id": "AUD-101",
++                    "severity": "P1",
++                    "status": "RESOLVED",
++                    "location": "src/a.py:10",
++                    "spec_reference": "RPT-1",
++                    "description": "X" * 500,
++                    "phase": "Phase 96",
++                    "verdict": "real",
++                    "fixed_in": "Phase 97",
++                    "note": "confirmed",
++                },
++            )
++            self.assertEqual(
++                by_id["AUD-102"],
++                {
++                    "finding_id": "AUD-102",
++                    "severity": "P2",
++                    "status": "BACKLOGGED",
++                    "location": "src/b.py:20",
++                    "spec_reference": "RPT-2",
++                    "description": "short desc",
++                    "phase": "Phase 96",
++                    "verdict": "false_positive",
++                    "fixed_in": None,
++                    "note": "noise",
++                },
++            )
++            self.assertEqual(
++                by_id["AUD-103"],
++                {
++                    "finding_id": "AUD-103",
++                    "severity": "P2",
++                    "status": "REPORTED",
++                    "location": "src/c.py:30",
++                    "spec_reference": "RPT-3",
++                    "description": "unmatched commit",
++                    "phase": "unknown",
++                    "verdict": None,
++                    "fixed_in": None,
++                    "note": None,
++                },
++            )
++
++            self.assertEqual(ledger["counts"]["audit_findings"], 3)
++            self.assertEqual(ledger["counts"]["audit_real"], 1)
++            self.assertEqual(ledger["counts"]["audit_false_positive"], 1)
++            self.assertEqual(ledger["counts"]["audit_unjudged"], 1)
++            self.assertEqual(
++                ledger["recency"]["audit_finding"],
++                {"last_phase": "Phase 96", "phases_since_last": 3},
++            )
++
++    def test_phase_filter_scopes_audit_stages_and_findings(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            ev_dir = _make_git_repo_dir(root)
++            (root / "PLAN.md").write_text(
++                "# PLAN.md\n\n## 現在の目標\n- Phase 99: RPT-14\n",
++                encoding="utf-8",
++            )
++            events = [
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 100,
++                        "event": "audit_stage",
++                        "phase": "Phase 96",
++                        "head": "sha96",
++                        "status": "SUCCESS",
++                        "findings_by_severity": {"P1": 1},
++                    }
++                ),
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 200,
++                        "event": "audit_stage",
++                        "phase": "Phase 98",
++                        "head": "sha98",
++                        "status": "SUCCESS",
++                        "findings_by_severity": {},
++                    }
++                ),
++            ]
++            (ev_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
++            _write_finding(root, "AUD-101", target_commit="sha96")
++            _write_finding(root, "AUD-102", target_commit="sha-other")
++
++            with mock.patch("subprocess.run", side_effect=AssertionError("git must not be called")):
++                p96 = collect_failures(root, phase="96")
++                p98 = collect_failures(root, phase="98")
++
++            self.assertEqual(len(p96["audit_stages"]), 1)
++            self.assertEqual(p96["audit_stages"][0]["phase"], "Phase 96")
++            self.assertEqual([f["finding_id"] for f in p96["audit_findings"]], ["AUD-101"])
++            self.assertEqual(p96["counts"]["audit_findings"], 1)
++            self.assertEqual(p96["counts"]["audit_unjudged"], 1)
++            self.assertEqual(
++                p96["recency"]["audit_finding"],
++                {"last_phase": "Phase 96", "phases_since_last": 3},
++            )
++
++            self.assertEqual(len(p98["audit_stages"]), 1)
++            self.assertEqual(p98["audit_stages"][0]["phase"], "Phase 98")
++            self.assertEqual(p98["audit_findings"], [])
++            self.assertEqual(p98["counts"]["audit_findings"], 0)
++            self.assertEqual(
++                p98["recency"]["audit_finding"],
++                {"last_phase": None, "phases_since_last": None},
++            )
++
++    def test_format_failures_summary_includes_audit_section_and_caps_unjudged_at_10(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            ev_dir = _make_git_repo_dir(root)
++            (ev_dir / "events.jsonl").write_text(
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 100,
++                        "event": "audit_stage",
++                        "phase": "Phase 97",
++                        "head": "sha97",
++                        "status": "SUCCESS",
++                        "findings_by_severity": {"P2": 1},
++                    }
++                )
++                + "\n",
++                encoding="utf-8",
++            )
++            for i in range(1, 13):
++                _write_finding(root, f"AUD-{i:02d}", target_commit="sha97")
++            _write_finding(root, "AUD-REAL", target_commit="sha97")
++            _write_finding(root, "AUD-FP", target_commit="sha97")
++            (root / ".dev" / "audit" / "verdicts.jsonl").write_text(
++                "\n".join(
++                    [
++                        json.dumps({"finding_id": "AUD-REAL", "verdict": "real", "fixed_in": None, "note": None}),
++                        json.dumps({"finding_id": "AUD-FP", "verdict": "false_positive", "fixed_in": None, "note": None}),
++                    ]
++                )
++                + "\n",
++                encoding="utf-8",
++            )
++
++            ledger = collect_failures(root)
++            summary = format_failures_summary(ledger)
++
++            self.assertIn("Audit Findings:", summary)
++            self.assertIn("real=1", summary)
++            self.assertIn("false_positive=1", summary)
++            self.assertIn("unjudged=12", summary)
++            self.assertIn("AUD-01 (Phase 97)", summary)
++            self.assertIn("AUD-10 (Phase 97)", summary)
++            self.assertNotIn("AUD-11", summary)
++            self.assertNotIn("AUD-12", summary)
++
++    def test_empty_repo_has_empty_audit_fields(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            with mock.patch("subprocess.run", side_effect=AssertionError("git must not be called")):
++                ledger = collect_failures(root)
++            self.assertEqual(ledger["audit_stages"], [])
++            self.assertEqual(ledger["audit_findings"], [])
++            self.assertEqual(ledger["counts"]["audit_findings"], 0)
++            self.assertEqual(ledger["counts"]["audit_real"], 0)
++            self.assertEqual(ledger["counts"]["audit_false_positive"], 0)
++            self.assertEqual(ledger["counts"]["audit_unjudged"], 0)
++            self.assertEqual(
++                ledger["recency"]["audit_finding"],
++                {"last_phase": None, "phases_since_last": None},
++            )
++
++
++if __name__ == "__main__":
++    unittest.main()

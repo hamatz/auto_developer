@@ -1,0 +1,414 @@
+diff --git a/PLAN.md b/PLAN.md
+index 2d41008..900890d 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -68,7 +68,7 @@
+ - 免疫テスト（`tests/immunity/**`）は変更しない。
+ 
+ ## ステップ
+-- [ ] 1. `auto-dev audit-verdict <ID> --verdict {real,false_positive}` で、指摘への人間の判定を `.dev/audit/verdicts.jsonl` に足し、指摘の記録がない ID は終了コード 1 で拒む。`docs/cli.md` を作り直す（Red: `audit-verdict` のサブコマンドがない）（AUDIT-13）
++- [x] 1. `auto-dev audit-verdict <ID> --verdict {real,false_positive}` で、指摘への人間の判定を `.dev/audit/verdicts.jsonl` に足し、指摘の記録がない ID は終了コード 1 で拒む。`docs/cli.md` を作り直す（Red: `audit-verdict` のサブコマンドがない）（AUDIT-13）
+ - [ ] 2. `auto-dev failures` の台帳に、`audit_stages`・`audit_findings`（フェーズと最後の判定つき）、`counts` の監査の数、`recency` の `audit_finding`、要約の監査の節を加える（Red: 台帳に `audit_findings` がない）（RPT-14）
+ - [ ] 3. `skills/nightly-learn/SKILL.md` に、`audit_findings` の `real` を材料にし、`false_positive` の繰り返しには監査役への依頼の案を出し、判定のない指摘は「判定のない監査の指摘」の節に挙げて `auto-dev audit-verdict` を求める手順を加える（Red: スキルに `audit_findings` がない）（RPT-15）
+ 
+diff --git a/docs/cli.md b/docs/cli.md
+index b0f184b..1073488 100644
+--- a/docs/cli.md
++++ b/docs/cli.md
+@@ -152,6 +152,15 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
+ | `--json` | No | `False` | Output full failure ledger as JSON |
+ | `--out OUT` | No | - | Write full failure ledger JSON to file |
+ 
++### `auto-dev audit-verdict`
++
++| Argument / Option | Required | Default | Description |
++| --- | --- | --- | --- |
++| `finding_id` | Yes | - | Audit finding ID (must exist in .dev/audit/findings/<ID>.json) |
++| `--verdict VERDICT` | Yes | - | Human verdict for the finding |
++| `--fixed-in FIXED_IN` | No | - | Optional reference to where the finding was fixed (e.g. 'Phase 98 RPT-13') |
++| `--note NOTE` | No | - | Optional note explaining the verdict or root cause |
++
+ ### `auto-dev recover`
+ 
+ | Argument / Option | Required | Default | Description |
+diff --git a/src/auto_developer/audit/verdicts.py b/src/auto_developer/audit/verdicts.py
+new file mode 100644
+index 0000000..dbe1f7c
+--- /dev/null
++++ b/src/auto_developer/audit/verdicts.py
+@@ -0,0 +1,82 @@
++"""監査の指摘に対する人間の判定（AUDIT-13）の記録と読み込み。"""
++
++from __future__ import annotations
++
++import json
++from datetime import datetime, timezone
++from pathlib import Path
++from typing import Any
++
++VALID_VERDICTS: frozenset[str] = frozenset({"real", "false_positive"})
++
++
++def _validate_finding_id(finding_id: str) -> None:
++    if (
++        not finding_id
++        or finding_id in (".", "..")
++        or "/" in finding_id
++        or "\\" in finding_id
++        or Path(finding_id).name != finding_id
++    ):
++        raise ValueError(f"Invalid finding_id: {finding_id!r}")
++
++
++def record_audit_verdict(
++    repo_dir: Path | str,
++    finding_id: str,
++    verdict: str,
++    *,
++    fixed_in: str | None = None,
++    note: str | None = None,
++) -> dict[str, Any]:
++    """指摘への人間の判定を `.dev/audit/verdicts.jsonl` の末尾に追記する。"""
++    _validate_finding_id(finding_id)
++    if verdict not in VALID_VERDICTS:
++        allowed = ", ".join(sorted(VALID_VERDICTS))
++        raise ValueError(f"Invalid verdict {verdict!r}; must be one of: {allowed}")
++
++    audit_dir = Path(repo_dir) / ".dev" / "audit"
++    finding_path = audit_dir / "findings" / f"{finding_id}.json"
++    if not finding_path.is_file():
++        raise FileNotFoundError(
++            f"Finding '{finding_id}' not found at {finding_path}"
++        )
++
++    record: dict[str, Any] = {
++        "finding_id": finding_id,
++        "verdict": verdict,
++        "fixed_in": fixed_in,
++        "note": note,
++        "recorded_at": datetime.now(timezone.utc).isoformat(),
++    }
++
++    verdicts_path = audit_dir / "verdicts.jsonl"
++    verdicts_path.parent.mkdir(parents=True, exist_ok=True)
++    line = json.dumps(record, ensure_ascii=False)
++    with verdicts_path.open("a", encoding="utf-8") as f:
++        f.write(line + "\n")
++
++    return record
++
++
++def load_latest_verdicts(repo_dir: Path | str) -> dict[str, dict[str, Any]]:
++    """`.dev/audit/verdicts.jsonl` から ID ごとの最後の判定を読み込む。"""
++    verdicts_path = Path(repo_dir) / ".dev" / "audit" / "verdicts.jsonl"
++    if not verdicts_path.is_file():
++        return {}
++
++    latest: dict[str, dict[str, Any]] = {}
++    for raw_line in verdicts_path.read_text(encoding="utf-8").splitlines():
++        line = raw_line.strip()
++        if not line:
++            continue
++        try:
++            obj = json.loads(line)
++        except json.JSONDecodeError:
++            continue
++        if not isinstance(obj, dict):
++            continue
++        finding_id = obj.get("finding_id")
++        if isinstance(finding_id, str) and finding_id:
++            latest[finding_id] = obj
++    return latest
+diff --git a/src/auto_developer/cli.py b/src/auto_developer/cli.py
+index 27b07a7..7615d89 100644
+--- a/src/auto_developer/cli.py
++++ b/src/auto_developer/cli.py
+@@ -4,6 +4,7 @@ import argparse
+ import sys
+ from pathlib import Path
+ 
++from auto_developer.commands.audit_verdict import run_audit_verdict
+ from auto_developer.commands.bundle import run_bundle, run_verify_bundle
+ from auto_developer.commands.commit_step import run_commit_step
+ from auto_developer.commands.compile import run_compile
+@@ -512,6 +513,36 @@ def build_parser() -> argparse.ArgumentParser:
+     failures_parser.add_argument("--json", action="store_true", help="Output full failure ledger as JSON")
+     failures_parser.add_argument("--out", type=Path, default=None, help="Write full failure ledger JSON to file")
+ 
++    # Subcommand: audit-verdict (AUDIT-13)
++    audit_verdict_parser = subparsers.add_parser(
++        "audit-verdict",
++        help="Record a human verdict (real or false_positive) for an audit finding",
++    )
++    audit_verdict_parser.add_argument(
++        "finding_id",
++        type=str,
++        help="Audit finding ID (must exist in .dev/audit/findings/<ID>.json)",
++    )
++    audit_verdict_parser.add_argument(
++        "--verdict",
++        type=str,
++        required=True,
++        choices=["real", "false_positive"],
++        help="Human verdict for the finding",
++    )
++    audit_verdict_parser.add_argument(
++        "--fixed-in",
++        type=str,
++        default=None,
++        help="Optional reference to where the finding was fixed (e.g. 'Phase 98 RPT-13')",
++    )
++    audit_verdict_parser.add_argument(
++        "--note",
++        type=str,
++        default=None,
++        help="Optional note explaining the verdict or root cause",
++    )
++
+     # Subcommand: recover
+     recover_parser = subparsers.add_parser("recover", help="Crash recovery and consistency tools")
+     recover_parser.add_argument(
+@@ -884,6 +915,9 @@ def main(argv: list[str] | None = None) -> int:
+     elif args.subcommand == "failures":
+         return run_failures(ctx)
+ 
++    elif args.subcommand == "audit-verdict":
++        return run_audit_verdict(ctx)
++
+     elif args.subcommand == "report":
+         return run_report(ctx)
+ 
+diff --git a/src/auto_developer/commands/audit_verdict.py b/src/auto_developer/commands/audit_verdict.py
+new file mode 100644
+index 0000000..dd44af2
+--- /dev/null
++++ b/src/auto_developer/commands/audit_verdict.py
+@@ -0,0 +1,26 @@
++from __future__ import annotations
++
++import json
++import sys
++
++from auto_developer.audit.verdicts import record_audit_verdict
++from auto_developer.commands.context import CommandContext
++
++
++def run_audit_verdict(ctx: CommandContext) -> int:
++    """audit-verdict サブコマンドの処理 (AUDIT-13 / DX-23)。"""
++    args = ctx.args
++    try:
++        record = record_audit_verdict(
++            ctx.work_dir,
++            args.finding_id,
++            args.verdict,
++            fixed_in=args.fixed_in,
++            note=args.note,
++        )
++    except (ValueError, FileNotFoundError) as exc:
++        print(f"ERROR: {exc}", file=sys.stderr)
++        return 1
++
++    print(json.dumps(record, ensure_ascii=False))
++    return 0
+diff --git a/tests/test_audit13_verdicts.py b/tests/test_audit13_verdicts.py
+new file mode 100644
+index 0000000..e858c65
+--- /dev/null
++++ b/tests/test_audit13_verdicts.py
+@@ -0,0 +1,196 @@
++"""AUDIT-13: auto-dev audit-verdict CLI と audit/verdicts.py の受入・単体テスト。"""
++
++from __future__ import annotations
++
++import io
++import json
++import tempfile
++import unittest
++from contextlib import redirect_stderr, redirect_stdout
++from datetime import datetime, timezone
++from pathlib import Path
++
++from auto_developer.audit import AuditFinding
++from auto_developer.audit.verdicts import load_latest_verdicts, record_audit_verdict
++from auto_developer.audit_store import AuditStore
++from auto_developer.cli import main
++
++
++def _seed_finding(repo_dir: Path, finding_id: str = "AUD-1001") -> tuple[Path, Path]:
++    store = AuditStore(repo_dir=repo_dir)
++    finding = AuditFinding(
++        finding_id=finding_id,
++        severity="P1",
++        spec_reference="AUDIT-13",
++        location="src/auto_developer/cli.py:1",
++        description="Sample finding for verdict test",
++        reproduction_test_code="def test_repro():\n    assert False\n",
++    )
++    return store.save_finding(finding)
++
++
++class TestAudit13Verdicts(unittest.TestCase):
++    """AUDIT-13: 監査指摘への人間判定の記録と読み込みを検証する。"""
++
++    def test_cli_records_verdict_and_does_not_touch_audit_store(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo_dir = Path(tmp)
++            finding_json_path, repro_py_path = _seed_finding(repo_dir, "AUD-1001")
++            before_json = finding_json_path.read_text(encoding="utf-8")
++            before_py = repro_py_path.read_text(encoding="utf-8")
++
++            stdout = io.StringIO()
++            stderr = io.StringIO()
++            with redirect_stdout(stdout), redirect_stderr(stderr):
++                rc = main(
++                    [
++                        "--work-dir",
++                        str(repo_dir),
++                        "audit-verdict",
++                        "AUD-1001",
++                        "--verdict",
++                        "real",
++                        "--fixed-in",
++                        "Phase 98 RPT-13",
++                        "--note",
++                        "Confirmed issue",
++                    ]
++                )
++
++            self.assertEqual(rc, 0, f"stderr={stderr.getvalue()}")
++            self.assertEqual(stderr.getvalue(), "")
++
++            out_line = stdout.getvalue().strip()
++            record = json.loads(out_line)
++            self.assertEqual(record["finding_id"], "AUD-1001")
++            self.assertEqual(record["verdict"], "real")
++            self.assertEqual(record["fixed_in"], "Phase 98 RPT-13")
++            self.assertEqual(record["note"], "Confirmed issue")
++
++            parsed_dt = datetime.fromisoformat(record["recorded_at"])
++            self.assertEqual(parsed_dt.utcoffset(), timezone.utc.utcoffset(parsed_dt))
++
++            verdicts_path = repo_dir / ".dev" / "audit" / "verdicts.jsonl"
++            self.assertTrue(verdicts_path.is_file())
++            lines = verdicts_path.read_text(encoding="utf-8").splitlines()
++            self.assertEqual(len(lines), 1)
++            self.assertEqual(json.loads(lines[0]), record)
++
++            # AuditStore の不変ファイルは一切変更されないこと
++            self.assertEqual(finding_json_path.read_text(encoding="utf-8"), before_json)
++            self.assertEqual(repro_py_path.read_text(encoding="utf-8"), before_py)
++
++    def test_cli_optional_fields_default_to_none(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo_dir = Path(tmp)
++            _seed_finding(repo_dir, "AUD-1002")
++
++            stdout = io.StringIO()
++            stderr = io.StringIO()
++            with redirect_stdout(stdout), redirect_stderr(stderr):
++                rc = main(
++                    [
++                        "--work-dir",
++                        str(repo_dir),
++                        "audit-verdict",
++                        "AUD-1002",
++                        "--verdict",
++                        "false_positive",
++                    ]
++                )
++
++            self.assertEqual(rc, 0, f"stderr={stderr.getvalue()}")
++            record = json.loads(stdout.getvalue().strip())
++            self.assertEqual(record["finding_id"], "AUD-1002")
++            self.assertEqual(record["verdict"], "false_positive")
++            self.assertIsNone(record["fixed_in"])
++            self.assertIsNone(record["note"])
++
++    def test_cli_missing_finding_returns_1_and_writes_nothing(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo_dir = Path(tmp)
++            stdout = io.StringIO()
++            stderr = io.StringIO()
++            with redirect_stdout(stdout), redirect_stderr(stderr):
++                rc = main(
++                    [
++                        "--work-dir",
++                        str(repo_dir),
++                        "audit-verdict",
++                        "AUD-9999",
++                        "--verdict",
++                        "real",
++                    ]
++                )
++
++            self.assertEqual(rc, 1)
++            self.assertEqual(stdout.getvalue(), "")
++            self.assertTrue(stderr.getvalue().strip())
++            self.assertFalse((repo_dir / ".dev" / "audit" / "verdicts.jsonl").exists())
++
++    def test_cli_invalid_verdict_is_rejected_without_writing(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo_dir = Path(tmp)
++            _seed_finding(repo_dir, "AUD-1003")
++
++            stderr = io.StringIO()
++            with redirect_stderr(stderr), self.assertRaises(SystemExit) as ctx:
++                main(
++                    [
++                        "--work-dir",
++                        str(repo_dir),
++                        "audit-verdict",
++                        "AUD-1003",
++                        "--verdict",
++                        "wontfix",
++                    ]
++                )
++
++            self.assertNotEqual(ctx.exception.code, 0)
++            self.assertFalse((repo_dir / ".dev" / "audit" / "verdicts.jsonl").exists())
++
++    def test_multiple_verdicts_append_and_load_latest_returns_last(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo_dir = Path(tmp)
++            _seed_finding(repo_dir, "AUD-1004")
++            _seed_finding(repo_dir, "AUD-1005")
++
++            self.assertEqual(load_latest_verdicts(repo_dir), {})
++
++            record_audit_verdict(repo_dir, "AUD-1004", "false_positive", note="initial")
++            record_audit_verdict(
++                repo_dir,
++                "AUD-1004",
++                "real",
++                fixed_in="Phase 99",
++                note="reclassified",
++            )
++            record_audit_verdict(repo_dir, "AUD-1005", "false_positive")
++
++            verdicts_path = repo_dir / ".dev" / "audit" / "verdicts.jsonl"
++            lines = verdicts_path.read_text(encoding="utf-8").splitlines()
++            self.assertEqual(len(lines), 3)
++
++            latest = load_latest_verdicts(repo_dir)
++            self.assertEqual(set(latest.keys()), {"AUD-1004", "AUD-1005"})
++            self.assertEqual(latest["AUD-1004"]["verdict"], "real")
++            self.assertEqual(latest["AUD-1004"]["fixed_in"], "Phase 99")
++            self.assertEqual(latest["AUD-1004"]["note"], "reclassified")
++            self.assertEqual(latest["AUD-1005"]["verdict"], "false_positive")
++
++    def test_invalid_finding_id_and_verdict_rejected_by_library(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo_dir = Path(tmp)
++            _seed_finding(repo_dir, "AUD-1006")
++
++            with self.assertRaises(ValueError):
++                record_audit_verdict(repo_dir, "../AUD-1006", "real")
++
++            with self.assertRaises(ValueError):
++                record_audit_verdict(repo_dir, "AUD-1006", "unknown")
++
++            self.assertFalse((repo_dir / ".dev" / "audit" / "verdicts.jsonl").exists())
++
++
++if __name__ == "__main__":
++    unittest.main()

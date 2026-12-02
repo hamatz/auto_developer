@@ -1,0 +1,221 @@
+diff --git a/PLAN.md b/PLAN.md
+index 379ee36..4e98541 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -70,7 +70,7 @@
+ 
+ ## ステップ
+ - [x] 1. `auto-dev failures` で、イベント・査読の履歴・検証のログ・計画ファイルの作業手順から失敗の台帳を集め、要約・`--json`・`--out`・`--phase` で出す（Red: `failures` のサブコマンドがない）（RPT-9）
+-- [ ] 2. `skills/nightly-learn/SKILL.md` に、台帳から繰り返しの失敗をまとめ、構造 → 型 → 機械の検査 → テスト → 文書の順で規則の案を `.dev/learn/proposals.md` に書く手順を置き、`plugin.json` と README（日本語・英語）のスキルの表に加える（Red: `skills/nightly-learn/SKILL.md` がない）（RPT-10）
++- [x] 2. `skills/nightly-learn/SKILL.md` に、台帳から繰り返しの失敗をまとめ、構造 → 型 → 機械の検査 → テスト → 文書の順で規則の案を `.dev/learn/proposals.md` に書く手順を置き、`plugin.json` と README（日本語・英語）のスキルの表に加える（Red: `skills/nightly-learn/SKILL.md` がない）（RPT-10）
+ 
+ ## 止まっていること・判断待ち
+ - なし。
+diff --git a/README.en.md b/README.en.md
+index 862e159..a71f480 100644
+--- a/README.en.md
++++ b/README.en.md
+@@ -115,6 +115,7 @@ agy plugin install https://github.com/hamatz/auto_developer
+ | `/nightly-run` | Run the tasks in `PLAN.md` in order (per team if `teams.json` exists). Can also turn on the dashboard |
+ | `/nightly-bundle` | Create a bundle |
+ | `/nightly-verify <zip>` | Verify a bundle |
++| `/nightly-learn` | Summarize recurring failures from the failure ledger and draft rule proposals in `.dev/learn/proposals.md` |
+ 
+ With this option the agent itself acts as the Maker and calls the low-level commands in order: `verify-step` → `review-input` → Checker review → `record-review` → `commit-step`.
+ 
+diff --git a/README.md b/README.md
+index e63b370..e4b6f65 100644
+--- a/README.md
++++ b/README.md
+@@ -116,6 +116,7 @@ agy plugin install https://github.com/hamatz/auto_developer
+ | `/nightly-run` | `PLAN.md` のタスクを順に実行する（`teams.json` があればチームごとに実行する）。ダッシュボードを有効にするかも選べる |
+ | `/nightly-bundle` | Bundle を作る |
+ | `/nightly-verify <zip>` | Bundle を検証する |
++| `/nightly-learn` | 失敗の台帳から繰り返しの失敗をまとめ、規則の案を `.dev/learn/proposals.md` に書く |
+ 
+ この方法では、エージェント自身が Maker を務め、`verify-step` → `review-input` → Checker の査読 → `record-review` → `commit-step` の順に、低レベルのコマンドを呼びます。
+ 
+diff --git a/plugin.json b/plugin.json
+index 0ee69b5..35e8c6c 100644
+--- a/plugin.json
++++ b/plugin.json
+@@ -11,6 +11,7 @@
+     "/nightly-setup",
+     "/nightly-compile",
+     "/nightly-bundle",
+-    "/nightly-verify"
++    "/nightly-verify",
++    "/nightly-learning"
+   ]
+ }
+diff --git a/skills/nightly-learn/SKILL.md b/skills/nightly-learn/SKILL.md
+new file mode 100644
+index 0000000..171d13b
+--- /dev/null
++++ b/skills/nightly-learn/SKILL.md
+@@ -0,0 +1,44 @@
++---
++name: nightly-learn
++description: Summarize recurring failures from the failure ledger and propose rules in priority order (structure -> types -> mechanical checks -> tests -> documentation) under .dev/learn/proposals.md without modifying SPEC.md, PLAN.md, LESSONS.md, BACKLOG.md, protected files, or tests.
++---
++
++# Nightly Learn: Failure Ledger to Rule Proposals
++
++This skill guides the agent through analyzing recurring failures across phases and tasks and writing prioritized rule proposals to `.dev/learn/proposals.md` for human decision-making.
++
++## Execution Steps
++
++When the user runs `/nightly-learn`:
++
++1. **Generate and Read the Failure Ledger & Context**:
++   Run:
++   ```bash
++   auto-dev failures --json --out .dev/learn/failures.json
++   ```
++   Read `.dev/learn/failures.json` together with:
++   - `LESSONS.md`
++   - The plan file's workflow procedure section (`PLAN.md` or `plans/*.md` `## 作業手順`, especially `【手順】` lines)
++   - `BACKLOG.md`
++
++2. **Group Recurring Failures**:
++   - Identify failure patterns of the same kind occurring across **two or more (2つ以上)** distinct tasks or phases.
++   - For each group, cite concrete evidence:
++     - Phase(s)
++     - Task(s)
++     - Record path(s) / location(s) (e.g., review history, verify logs, events, or `LESSONS.md` entries)
++
++3. **Select One Countermeasure per Group (Strict Priority Order)**:
++   Choose **one** countermeasure per group in the following priority order:
++   1. **Structure** (構造): Eliminate the failure mode by design.
++   2. **Types** (型): Prevent invalid states through types or schemas.
++   3. **Mechanical checks** (機械の検査): Enforce via linters, static tests, verification scripts (`scripts/verify_local.sh`), or `auto-dev` checks.
++   4. **Tests** (テスト): Propose an immunity test (`tests/immunity/`).
++   5. **Documentation** (文書): Update `LESSONS.md` or plan `【手順】` lines — **only** when human/agent judgment is required and the rule cannot be mechanized.
++
++   - When proposing to promote a `【手順】` line to `【機械】`, explicitly quote the `【手順】` line and describe how to verify that the proposed mechanical check fails on an actual recorded deviation.
++
++4. **Write Proposals & Do Not Modify Existing Files**:
++   - Write the resulting proposals to `.dev/learn/proposals.md`.
++   - **Never modify** `SPEC.md`, plan files (`PLAN.md`, `plans/*.md`), `LESSONS.md`, `BACKLOG.md`, protected files (`.github/**`, `scripts/verify_local.sh`, `tests/immunity/**`, `teams.json`, `docs/designs/*.ir.json`), or any tests.
++   - This skill only drafts proposals; a human decides which proposals to adopt and turns them into requirements when preparing a later phase.
+diff --git a/tests/test_rpt10_nightly_learn_skill.py b/tests/test_rpt10_nightly_learn_skill.py
+new file mode 100644
+index 0000000..2856eb9
+--- /dev/null
++++ b/tests/test_rpt10_nightly_learn_skill.py
+@@ -0,0 +1,115 @@
++from __future__ import annotations
++
++import json
++import re
++import subprocess
++import sys
++import unittest
++from pathlib import Path
++
++ROOT_DIR = Path(__file__).resolve().parents[1]
++PLUGIN_JSON = ROOT_DIR / "plugin.json"
++README_JA = ROOT_DIR / "README.md"
++README_EN = ROOT_DIR / "README.en.md"
++NIGHTLY_LEARN_SKILL = ROOT_DIR / "skills" / "nightly-learn" / "SKILL.md"
++CHECK_DOC_COMMANDS = ROOT_DIR / "scripts" / "check_doc_commands.py"
++
++
++def _extract_frontmatter(text: str) -> str:
++    match = re.match(r"^---\n(.*?)\n---\n", text, re.DOTALL)
++    if not match:
++        return ""
++    return match.group(1)
++
++
++class TestRpt10NightlyLearnSkill(unittest.TestCase):
++    """RPT-10: /nightly-learn スキル、plugin.json、README の検証。"""
++
++    def test_plugin_json_suggests_nightly_learn(self) -> None:
++        data = json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))
++        prompts = data.get("suggestedPrompts", [])
++        self.assertIsInstance(prompts, list)
++        for existing in (
++            "/nightly-run",
++            "/nightly-setup",
++            "/nightly-compile",
++            "/nightly-bundle",
++            "/nightly-verify",
++        ):
++            self.assertIn(existing, prompts)
++        self.assertIn("/nightly-learn", prompts)
++
++    def test_readme_skill_tables_include_nightly_learn(self) -> None:
++        for readme in (README_JA, README_EN):
++            text = readme.read_text(encoding="utf-8")
++            self.assertRegex(
++                text,
++                r"(?m)^\|\s*`/nightly-learn`\s*\|",
++                f"{readme.name} skill table must include `/nightly-learn`",
++            )
++
++    def test_skill_frontmatter_and_inputs(self) -> None:
++        self.assertTrue(
++            NIGHTLY_LEARN_SKILL.is_file(),
++            f"Missing skill file: {NIGHTLY_LEARN_SKILL}",
++        )
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        fm = _extract_frontmatter(text)
++        self.assertIn("name: nightly-learn", fm)
++        self.assertIn("description:", fm)
++
++        # 台帳生成コマンドと合わせて読むファイル
++        self.assertIn("auto-dev failures --json --out .dev/learn/failures.json", text)
++        for required_doc in ("LESSONS.md", "PLAN.md", "BACKLOG.md", "【手順】"):
++            self.assertIn(required_doc, text)
++
++    def test_skill_grouping_priority_and_outputs(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++
++        # 2つ以上の別タスク/フェーズでの繰り返しと根拠
++        self.assertTrue(
++            "2つ以上" in text or "two or more" in text.lower(),
++            "Must specify grouping failures across 2 or more distinct tasks or phases",
++        )
++
++        # 対策の優先順位: 構造 -> 型 -> 機械の検査 -> テスト -> 文書
++        idx_structure = text.lower().index("structure")
++        idx_types = text.lower().index("type")
++        idx_mechanical = text.lower().index("mechanical check")
++        idx_tests = text.lower().index("test")
++        idx_docs = text.lower().index("documentation")
++        self.assertLess(idx_structure, idx_types)
++        self.assertLess(idx_types, idx_mechanical)
++        self.assertLess(idx_mechanical, idx_tests)
++        self.assertLess(idx_tests, idx_docs)
++
++        # 【手順】から【機械】への移行時の検証方法と文書の位置づけ
++        self.assertIn("【機械】", text)
++
++        # 出力先と変えないもの
++        self.assertIn(".dev/learn/proposals.md", text)
++        for untouched in ("SPEC.md", "PLAN.md", "LESSONS.md", "BACKLOG.md"):
++            self.assertIn(untouched, text)
++        self.assertTrue(
++            "do not modify" in text.lower() or "never modify" in text.lower(),
++            "Must state which files must not be modified",
++        )
++
++    def test_check_doc_commands_verifies_nightly_learn_skill(self) -> None:
++        proc = subprocess.run(
++            [sys.executable, str(CHECK_DOC_COMMANDS)],
++            cwd=ROOT_DIR,
++            capture_output=True,
++            text=True,
++            check=False,
++        )
++        self.assertEqual(
++            proc.returncode,
++            0,
++            f"check_doc_commands.py failed:\nstdout={proc.stdout}\nstderr={proc.stderr}",
++        )
++        self.assertIn("OK:", proc.stdout)
++
++
++if __name__ == "__main__":
++    unittest.main()

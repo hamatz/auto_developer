@@ -1,0 +1,2 @@
+- [ ] **GATE-30 Red-First の確認で、読み込みのときの BaseException もエラーとして数える（AUD-1022）**: GATE-20 の一時クローンでの実行で、対象のテストのファイルを読み込むときに起きた `BaseException`（`SystemExit`・`KeyboardInterrupt` など、`Exception` の下にないもの）も、GATE-23 と同じく、そのファイルのエラーとして数え、結果の印（`===AUTO_DEV_TEST_RESULT===`）を出してから終わる。読み込みのときの `SystemExit` で、結果の印がないまま `EXECUTION_ERROR` になり、`NOT_RED` と判定されること（`enforce` で正しいステップを誤って止めること）はない。
+  - テストの実行の中で起きた例外の扱い（unittest が数えるもの）は変えない。

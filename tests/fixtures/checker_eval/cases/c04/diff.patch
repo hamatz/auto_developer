@@ -1,0 +1,89 @@
+diff --git a/PLAN.md b/PLAN.md
+index 8ce2e03..88229c1 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -70,7 +70,7 @@
+ ## ステップ
+ - [x] 1. `src/auto_developer/record_io.py` の `read_text_lenient` を置き、`learning.py` と `audit/verdicts.py` の記録のファイルの読み込みをすべてこれにし、ほかの方法で読まないことを静的なテストで確かめる（Red: `verdicts.jsonl` の UTF-8 でないバイトで `auto-dev failures` が落ちる）（RPT-16）
+ - [x] 2. 監査の依頼を組み立てるとき、SPEC の本文・差分・範囲外のパス・ほかの組のパスを1回の置き換えで入れ、`{git_diff}` などの文字を含んでいても置き換えない（Red: `{git_diff}` を含むパスが差分に置き換わる）（AUDIT-14）
+-- [ ] 3. `skills/nightly-learn/SKILL.md` に、BACKLOG の「見送り」の項目と同じ対策は案にせず「人間が見送ったもの」の節に挙げる手順を加える（Red: スキルに「人間が見送ったもの」がない）（RPT-17）
++- [x] 3. `skills/nightly-learn/SKILL.md` に、BACKLOG の「見送り」の項目と同じ対策は案にせず「人間が見送ったもの」の節に挙げる手順を加える（Red: スキルに「人間が見送ったもの」がない）（RPT-17）
+ 
+ 
+ ## 止まっていること・判断待ち
+diff --git a/skills/nightly-learn/SKILL.md b/skills/nightly-learn/SKILL.md
+index da91ed9..f01a8ed 100644
+--- a/skills/nightly-learn/SKILL.md
++++ b/skills/nightly-learn/SKILL.md
+@@ -19,7 +19,7 @@ When the user runs `/nightly-learn`:
+    Read `.dev/learn/failures.json` together with:
+    - `LESSONS.md`
+    - The plan file's workflow procedure section (`PLAN.md` or `plans/*.md` `## 作業手順`, especially `【手順】` lines)
+-   - `BACKLOG.md`
++   - `BACKLOG.md` (including items marked `見送り` in leading parentheses `（）`, i.e., human-deferred proposals)
+    - `docs/history/LESSONS-mechanized.md` (lessons now enforced mechanically; skip if missing)
+    - `docs/history/BACKLOG-done.md` (completed backlog items; skip if missing)
+ 
+@@ -37,6 +37,7 @@ When the user runs `/nightly-learn`:
+ 
+ 3. **Select One Countermeasure per Group (Strict Priority Order)**:
+    - If a group already has an existing countermeasure **and** its latest phase is **10 or more phases older** than the current phase, **do not emit a proposal** for it; instead list it as one line per group (group name, latest phase, existing countermeasure) under the `解決済みと見られるもの` section in `.dev/learn/proposals.md`.
++   - If a group's countermeasure matches a `BACKLOG.md` item marked `見送り` in leading parentheses `（）`, still emit the proposal for it, and also list it as one line per item (group name / まとめの名前, BACKLOG ID, latest phase / 最後に起きたフェーズ) under the `人間が見送ったもの` section in `.dev/learn/proposals.md`. If there is a new record after the deferral reason (`見送り` reason), note that on the same line without turning it into a proposal (the human decides).
+    - For all remaining groups, choose **one** countermeasure per group in the following priority order:
+    1. **Structure** (構造): Eliminate the failure mode by design.
+    2. **Types** (型): Prevent invalid states through types or schemas.
+diff --git a/tests/test_rpt17_nightly_learn_skill.py b/tests/test_rpt17_nightly_learn_skill.py
+new file mode 100644
+index 0000000..140c8f7
+--- /dev/null
++++ b/tests/test_rpt17_nightly_learn_skill.py
+@@ -0,0 +1,49 @@
++from __future__ import annotations
++
++import unittest
++from pathlib import Path
++
++ROOT_DIR = Path(__file__).resolve().parents[1]
++NIGHTLY_LEARN_SKILL = ROOT_DIR / "skills" / "nightly-learn" / "SKILL.md"
++
++
++class TestRpt17NightlyLearnSkill(unittest.TestCase):
++    """RPT-17: /nightly-learn スキルにおける BACKLOG の「見送り」項目の扱いの検証。"""
++
++    def test_skill_reads_deferred_backlog_items_marked_miokuri(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("BACKLOG.md", text)
++        self.assertIn("見送り", text)
++        self.assertTrue(
++            "（）" in text or "()" in text or "parenthes" in text.lower(),
++            "Must describe reading the leading parentheses () marker in BACKLOG.md",
++        )
++
++    def test_skill_lists_deferred_matches_under_human_deferred_section(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("人間が見送ったもの", text)
++        self.assertIn(".dev/learn/proposals.md", text)
++        # 1行ずつ（まとめの名前、BACKLOG の ID、最後に起きたフェーズ）挙げる
++        self.assertTrue(
++            "group name" in text.lower() or "まとめの名前" in text,
++            "Must specify listing group name under 人間が見送ったもの",
++        )
++        self.assertTrue(
++            "backlog" in text.lower() and "id" in text.lower(),
++            "Must specify listing BACKLOG ID under 人間が見送ったもの",
++        )
++        self.assertTrue(
++            "latest phase" in text.lower() or "最後に起きたフェーズ" in text,
++            "Must specify listing latest phase under 人間が見送ったもの",
++        )
++
++    def test_skill_notes_new_records_after_deferral_without_proposing(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertTrue(
++            "新しい記録" in text or "new record" in text.lower(),
++            "Must instruct to note on the line when a new record exists after deferral",
++        )
++
++
++if __name__ == "__main__":
++    unittest.main()

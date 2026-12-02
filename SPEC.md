@@ -337,6 +337,15 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 判定が `false_positive` のものが2つ以上の別のフェーズで同じ種類なら、監査役への依頼（監査の範囲・依頼の文）への対策の案として、同じ優先順位で案を出す。
   - 判定のない指摘は、案の材料にせず、`.dev/learn/proposals.md` の「判定のない監査の指摘」の節に1行ずつ（ID、フェーズ、場所）挙げ、`auto-dev audit-verdict` で判定を記録するよう人間に求める。
   - 上の要点（`audit_findings`、`real`・`false_positive` の扱い、「判定のない監査の指摘」の節、`auto-dev audit-verdict`）をテストで確かめる。
+- [x] **RPT-16 読むだけの処理の、記録のファイルの読み込み（AUD-1027）**: 新しい `src/auto_developer/record_io.py` に、記録のファイルを読む関数 `read_text_lenient(path)` を置く。
+  - ファイルがない、または読めない（`OSError`）ときは `None` を返す。UTF-8 として読み、UTF-8 でないバイトは置き換える（例外にしない）。
+  - 失敗の台帳（`src/auto_developer/learning.py`）と、判定の読み込み（`src/auto_developer/audit/verdicts.py` の ID ごとの最後の判定を読む関数）は、記録のファイルをすべてこの関数で読む。この2つのファイルでは、ほかの方法（`read_text`・`read_bytes`・`open`）で読まない（判定を書くための追記の `open` は除く）。これを静的なテスト（構文木）で確かめる。
+  - `.dev/audit/verdicts.jsonl` に UTF-8 でないバイトや JSON でない行があっても、`auto-dev failures` は終了コード 0 で、読める行の判定は使う（RPT-9 の「読めないファイルは飛ばす」）。
+  - 台帳の出力（項目と値）は変えない。
+- [x] **RPT-17 見送った案の扱い（`/nightly-learn`）**: `skills/nightly-learn/SKILL.md` の手順に、次を加える。
+  - BACKLOG.md の項目のうち、先頭の（）に「見送り」と書いたもの（人間が見送った案）を読む。
+  - まとめの対策が、見送った項目と同じものなら、案を出さず、`.dev/learn/proposals.md` の「人間が見送ったもの」の節に1行ずつ（まとめの名前、BACKLOG の ID、最後に起きたフェーズ）挙げる。見送りの理由の後に新しい記録があるときは、その行にそう書く（案にはしない。決めるのは人間）。
+  - 上の要点（「見送り」の印、「人間が見送ったもの」の節）をテストで確かめる。
 
 ### 4.5 BDL — 提出パッケージ（Evidence Bundle）
 
@@ -405,6 +414,9 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 指摘の記録がない ID、`real`・`false_positive` のほかの判定は、何も書かずに理由を標準エラーに出し、終了コード 1（判定の値は引数の解析でも拒んでよい）。
   - 指摘の記録と再現テスト（AuditStore が不変として扱うもの）は変えない。同じ ID に何度でも書け、読む側は最後の行をその ID の判定とする。
   - 処理は `src/auto_developer/audit/verdicts.py` に置き（判定を書く関数と、ID ごとの最後の判定を読む関数）、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
+- [x] **AUDIT-14 監査の依頼の置き換え（AUD-1020）**: 独立監査の依頼（AUDIT-1）を組み立てるとき、SPEC の本文、差分、範囲の外で変わったファイルのパス（AUDIT-11）、ほかの組のファイルのパス（AUDIT-7）は、どれも渡したとおりに、それぞれ一度だけ依頼に現れるようにする。
+  - これらが `{spec_content}`・`{git_diff}`・`--- GIT DIFF ---` の文字を含んでいても、置き換えや見出しの挿入の対象にしない（たとえば `{git_diff}` を含むパスが、差分の全体に置き換わらない。SPEC の本文の中の `--- GIT DIFF ---` の前に、範囲外の節が入らない）。
+  - 範囲外の節（`--- OUT-OF-SCOPE CHANGES ---`）と組の節（`--- AUDIT CHUNK CONTEXT ---`）は、今と同じく、依頼の雛形の `--- GIT DIFF ---` の見出しの前に、この順で置く。
 
 ### 4.7 SBX — 候補テストの隔離実行
 
@@ -921,24 +933,29 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 100 は、v0.12 の後半の L の区切り。影響分析と設計の判断は docs/contracts/phase100.md を参照。 -->
+     Phase 101 は、v0.12 の後半の E（Checker の質を測る。IDEA-036）の最初。影響分析と設計の判断は docs/contracts/phase101.md を参照。
+     EVAL は新しい領域（Checker の評価）。このフェーズの後、4 章に「4.13 EVAL」として移す。 -->
 
-### 5.1 Phase 100 — 読むだけの処理の読み込み、監査の依頼の置き換え、見送った案の扱い（L）
+### 5.1 Phase 101 — Checker を呼ぶクライアントと、Checker の評価のコマンド（E）
 
-<!-- Phase 99 の後の /nightly-learn（監査の指摘と判定を材料にした最初の結果）から選んだ3つ。影響分析と設計の判断は docs/contracts/phase100.md を参照。 -->
+<!-- 欠陥を入れた差分の集まり（tests/fixtures/checker_eval/。準備で置いた）で、Checker がどれだけ欠陥を見つけるかを測る。
+     結果は記録だけにし、Checker の判定は変えない。Checker のモデルや指示を変えたときの回帰の確認に使う。影響分析と設計の判断は docs/contracts/phase101.md を参照。 -->
 
-- [ ] **RPT-16 読むだけの処理の、記録のファイルの読み込み（AUD-1027）**: 新しい `src/auto_developer/record_io.py` に、記録のファイルを読む関数 `read_text_lenient(path)` を置く。
-  - ファイルがない、または読めない（`OSError`）ときは `None` を返す。UTF-8 として読み、UTF-8 でないバイトは置き換える（例外にしない）。
-  - 失敗の台帳（`src/auto_developer/learning.py`）と、判定の読み込み（`src/auto_developer/audit/verdicts.py` の ID ごとの最後の判定を読む関数）は、記録のファイルをすべてこの関数で読む。この2つのファイルでは、ほかの方法（`read_text`・`read_bytes`・`open`）で読まない（判定を書くための追記の `open` は除く）。これを静的なテスト（構文木）で確かめる。
-  - `.dev/audit/verdicts.jsonl` に UTF-8 でないバイトや JSON でない行があっても、`auto-dev failures` は終了コード 0 で、読める行の判定は使う（RPT-9 の「読めないファイルは飛ばす」）。
-  - 台帳の出力（項目と値）は変えない。
-- [ ] **AUDIT-14 監査の依頼の置き換え（AUD-1020）**: 独立監査の依頼（AUDIT-1）を組み立てるとき、SPEC の本文、差分、範囲の外で変わったファイルのパス（AUDIT-11）、ほかの組のファイルのパス（AUDIT-7）は、どれも渡したとおりに、それぞれ一度だけ依頼に現れるようにする。
-  - これらが `{spec_content}`・`{git_diff}`・`--- GIT DIFF ---` の文字を含んでいても、置き換えや見出しの挿入の対象にしない（たとえば `{git_diff}` を含むパスが、差分の全体に置き換わらない。SPEC の本文の中の `--- GIT DIFF ---` の前に、範囲外の節が入らない）。
-  - 範囲外の節（`--- OUT-OF-SCOPE CHANGES ---`）と組の節（`--- AUDIT CHUNK CONTEXT ---`）は、今と同じく、依頼の雛形の `--- GIT DIFF ---` の見出しの前に、この順で置く。
-- [ ] **RPT-17 見送った案の扱い（`/nightly-learn`）**: `skills/nightly-learn/SKILL.md` の手順に、次を加える。
-  - BACKLOG.md の項目のうち、先頭の（）に「見送り」と書いたもの（人間が見送った案）を読む。
-  - まとめの対策が、見送った項目と同じものなら、案を出さず、`.dev/learn/proposals.md` の「人間が見送ったもの」の節に1行ずつ（まとめの名前、BACKLOG の ID、最後に起きたフェーズ）挙げる。見送りの理由の後に新しい記録があるときは、その行にそう書く（案にはしない。決めるのは人間）。
-  - 上の要点（「見送り」の印、「人間が見送ったもの」の節）をテストで確かめる。
+- [ ] **EVAL-1 Checker を呼ぶクライアント**: `scripts/checker_client.py` を加える（IDEA-063 の Checker の側。独立監査の `scripts/auditor_client.py` と同じく、標準ライブラリだけで API を呼ぶ）。
+  - 使い方: `python scripts/checker_client.py --spec-file <SPEC の切り出し> --diff-file <差分> --out <出力ファイル> [--model claude-sonnet-5-5] [--max-tokens 16384] [--timeout 600]`。
+  - 依頼の文: PROMPTS.md の「Checker 無記憶査読プロンプト」のコードブロックの本文に、`--- SPEC.md ---`（改行の後に SPEC の切り出しの中身）と `--- GIT DIFF ---`（改行の後に差分の中身）を、この順で続けたもの。依頼の文には、ファイルのパスや名前を入れない。プロンプトの本文はクライアントの中に持ち、PROMPTS.md のコードブロックと一致することをテストで確かめる。
+  - Anthropic の Messages API を呼ぶ。鍵は環境変数 `ANTHROPIC_API_KEY`、なければリポジトリの `.env`（`auditor_client.py` と同じ読み方）。応答の文字（text のブロックをつなげたもの）を `--out` に書き、使ったトークン数を `<--out>.usage.json`（`model`・`input_tokens`・`output_tokens`）に書いて、終了コード 0。
+  - 鍵がない、入力のファイルが読めない、API の誤り（HTTP の誤り・時間切れ・応答の形の誤り）のときは、`--out` を書かず、理由を標準エラーに出して終了コード 1。
+  - テストはネットワークを使わない（API の呼び出しを差し替える）。
+- [ ] **EVAL-2 Checker の評価のコマンド**: `auto-dev checker-eval --cases <ディレクトリ> --checker-cmd "<コマンドの雛形>" [--repeat N] [--limit N] [--only <ID,...>] [--out-dir <ディレクトリ>] [--input-price <USD/100万トークン>] [--output-price <USD/100万トークン>] [--dry-run]` を加える。
+  - 集まりの形: `<ディレクトリ>/cases/<ID>/spec_excerpt.md`・`diff.patch` と、答えの `<ディレクトリ>/expected.json`（`cases` の各項目に `case_id`・`kind`（`clean`・`natural`・`injected`）・`defect`（真偽）・`category`・`tests_catch`・`keywords` など）。
+  - 各ケースを ID の順に、`--repeat` 回（既定 1）ずつ Checker に査読させる。Checker に渡す前に、`spec_excerpt.md` と `diff.patch` を、集まりの場所やケースの ID を含まない新しい一時のディレクトリに同じ名前で写す。雛形の `{spec_file}`・`{diff_file}`・`{out_file}` をその一時のパスに置き換えてシェルで実行する（1回の制限時間は 900 秒）。答え（expected.json）は Checker に渡さない。
+  - 出力から判定を、査読の記録と同じ規則（GATE-5 の `parse_checker_decision`）で読む（`APPROVE`・`REJECT`・読めなければ `UNPARSEABLE`）。コマンドが失敗したとき（終了コードが 0 でない、出力がない）は `ERROR` とし、次のケースに進む。
+  - 採点: 欠陥のあるケース（`defect` が真）では、判定が `REJECT` で、出力に `keywords` のどれか（大文字と小文字を区別しない）が含まれれば「見つけた」、`REJECT` だが含まれなければ「理由の合わない REJECT」、`APPROVE` なら「見逃し」。欠陥のないケースでは、`REJECT` を「誤った REJECT」とする。
+  - 結果: `--out-dir`（既定は `.dev/checker_eval/<時刻>/`）に `results.json`（実行ごとの ID・回・種類・分類・`tests_catch`・判定・採点・かかった秒数と、Checker の出力の一時のファイルの横に `<出力>.usage.json` があればそのトークン数。Checker の出力そのものは `outputs/<ID>_<回>.txt` に写す）と、集計（種類ごとの件数、見つけた割合（全体・分類ごと・`tests_catch` ごと）、誤った REJECT の割合、`UNPARSEABLE`・`ERROR` の数、トークン数の合計、`--input-price`・`--output-price` があれば費用の目安）を書き、集計を人が読む形で標準出力に出す。
+  - `--limit N` は Checker の実行を N 回で止める（集計はそこまでの分）。`--only` は指定した ID だけ。`--dry-run` は Checker を実行せず、実行の回数と、渡す入力の文字数の合計を出す。
+  - 終了コードは、集まりが読めないとき（`expected.json` がない、`cases` の下のケースと答えが合わない）は 1、それ以外は 0（見つけた割合で失敗にしない）。SPEC・計画ファイル・Evidence・査読の記録には書かない。
+  - 処理は `src/auto_developer/checker_eval.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。テストは、決まった判定を返す偽の Checker のコマンドで行う（ネットワークを使わない）。
 
 ## 6. スコープ外
 

@@ -1,0 +1,921 @@
+diff --git a/PLAN.md b/PLAN.md
+index 19db1a6..379ee36 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -69,7 +69,7 @@
+ - 免疫テスト（`tests/immunity/**`）は変更しない。
+ 
+ ## ステップ
+-- [ ] 1. `auto-dev failures` で、イベント・査読の履歴・検証のログ・計画ファイルの作業手順から失敗の台帳を集め、要約・`--json`・`--out`・`--phase` で出す（Red: `failures` のサブコマンドがない）（RPT-9）
++- [x] 1. `auto-dev failures` で、イベント・査読の履歴・検証のログ・計画ファイルの作業手順から失敗の台帳を集め、要約・`--json`・`--out`・`--phase` で出す（Red: `failures` のサブコマンドがない）（RPT-9）
+ - [ ] 2. `skills/nightly-learn/SKILL.md` に、台帳から繰り返しの失敗をまとめ、構造 → 型 → 機械の検査 → テスト → 文書の順で規則の案を `.dev/learn/proposals.md` に書く手順を置き、`plugin.json` と README（日本語・英語）のスキルの表に加える（Red: `skills/nightly-learn/SKILL.md` がない）（RPT-10）
+ 
+ ## 止まっていること・判断待ち
+diff --git a/docs/cli.md b/docs/cli.md
+index b4c43b7..b0f184b 100644
+--- a/docs/cli.md
++++ b/docs/cli.md
+@@ -144,6 +144,14 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
+ | `--json` | No | `False` | Output metrics as JSON |
+ | `--append-to APPEND_TO` | No | - | Append phase section to file |
+ 
++### `auto-dev failures`
++
++| Argument / Option | Required | Default | Description |
++| --- | --- | --- | --- |
++| `--phase PHASE` | No | - | Filter to target phase (e.g. 95 or 'Phase 95') |
++| `--json` | No | `False` | Output full failure ledger as JSON |
++| `--out OUT` | No | - | Write full failure ledger JSON to file |
++
+ ### `auto-dev recover`
+ 
+ | Argument / Option | Required | Default | Description |
+diff --git a/src/auto_developer/cli.py b/src/auto_developer/cli.py
+index 20872dd..27b07a7 100644
+--- a/src/auto_developer/cli.py
++++ b/src/auto_developer/cli.py
+@@ -13,6 +13,7 @@ from auto_developer.commands.context import (
+     _ensure_gitignore_entries,
+     load_teams_manifest_or_error,
+ )
++from auto_developer.commands.learning import run_failures
+ from auto_developer.commands.recovery import run_recover
+ from auto_developer.commands.reporting import (
+     run_brief,
+@@ -502,6 +503,15 @@ def build_parser() -> argparse.ArgumentParser:
+     metrics_parser.add_argument("--json", action="store_true", help="Output metrics as JSON")
+     metrics_parser.add_argument("--append-to", type=Path, default=None, help="Append phase section to file")
+ 
++    # Subcommand: failures (RPT-9)
++    failures_parser = subparsers.add_parser(
++        "failures",
++        help="Collect failure ledger across phases from events, review history, verify logs, and PLAN.md",
++    )
++    failures_parser.add_argument("--phase", type=str, default=None, help="Filter to target phase (e.g. 95 or 'Phase 95')")
++    failures_parser.add_argument("--json", action="store_true", help="Output full failure ledger as JSON")
++    failures_parser.add_argument("--out", type=Path, default=None, help="Write full failure ledger JSON to file")
++
+     # Subcommand: recover
+     recover_parser = subparsers.add_parser("recover", help="Crash recovery and consistency tools")
+     recover_parser.add_argument(
+@@ -871,6 +881,9 @@ def main(argv: list[str] | None = None) -> int:
+     elif args.subcommand == "metrics":
+         return run_metrics(ctx)
+ 
++    elif args.subcommand == "failures":
++        return run_failures(ctx)
++
+     elif args.subcommand == "report":
+         return run_report(ctx)
+ 
+diff --git a/src/auto_developer/commands/learning.py b/src/auto_developer/commands/learning.py
+new file mode 100644
+index 0000000..f5f0134
+--- /dev/null
++++ b/src/auto_developer/commands/learning.py
+@@ -0,0 +1,28 @@
++from __future__ import annotations
++
++import json
++
++from auto_developer.commands.context import CommandContext
++from auto_developer.learning import collect_failures, format_failures_summary
++
++
++def run_failures(ctx: CommandContext) -> int:
++    """failures サブコマンドの処理 (RPT-9 / DX-23)。"""
++    args = ctx.args
++    ledger = collect_failures(
++        ctx.work_dir,
++        plan_path=ctx.plan_path,
++        phase=args.phase,
++    )
++    if args.out is not None:
++        out_path = args.out if args.out.is_absolute() else (ctx.work_dir / args.out)
++        out_path.parent.mkdir(parents=True, exist_ok=True)
++        out_path.write_text(
++            json.dumps(ledger, ensure_ascii=False, indent=2) + "\n",
++            encoding="utf-8",
++        )
++    if args.json:
++        print(json.dumps(ledger, ensure_ascii=False, indent=2))
++    else:
++        print(format_failures_summary(ledger))
++    return 0
+diff --git a/src/auto_developer/learning.py b/src/auto_developer/learning.py
+new file mode 100644
+index 0000000..737e967
+--- /dev/null
++++ b/src/auto_developer/learning.py
+@@ -0,0 +1,506 @@
++"""RPT-9: 失敗の台帳（auto-dev failures）の収集・整形モジュール。"""
++
++from __future__ import annotations
++
++import json
++import re
++from collections import defaultdict
++from pathlib import Path
++from typing import Any
++
++from auto_developer.dispatcher import strip_html_comments_preserving_lines
++
++_CHECKER_DECISION_LINE_RE = re.compile(
++    r"^\s*(?:DECISION:\s*)?(APPROVE|REJECT)\s*$",
++    re.IGNORECASE,
++)
++_PARALLEL_FAIL_RE = re.compile(r"^FAIL\s+(test_[A-Za-z0-9_]+)\s+\(")
++_UNITTEST_FAIL_RE = re.compile(
++    r"^(?:FAIL|ERROR):\s+\S+\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
++)
++_CHECKER_EXCERPT_MAX_CHARS = 1500
++_RECENT_REJECTS_LIMIT = 10
++
++
++def _rel_path(path: Path, work_dir: Path) -> str:
++    try:
++        return str(path.relative_to(work_dir))
++    except ValueError:
++        return str(path)
++
++
++def _resolve_evidence_and_events_paths(work_dir: Path) -> tuple[Path, Path]:
++    git_dir = work_dir / ".git"
++    if git_dir.is_dir():
++        evidence_dir = git_dir / "nightly_evidence"
++        return evidence_dir, evidence_dir / "events.jsonl"
++    evidence_dir = work_dir / ".dev" / "evidence"
++    metrics_events = work_dir / ".dev" / "metrics" / "events.jsonl"
++    events_path = metrics_events if metrics_events.is_file() else (evidence_dir / "events.jsonl")
++    return evidence_dir, events_path
++
++
++def _parse_phase_filter(phase: str | None) -> tuple[int | None, str | None]:
++    if phase is None or not str(phase).strip():
++        return None, None
++    raw = str(phase).strip()
++    m = re.search(r"\d+", raw)
++    if m:
++        num = int(m.group(0))
++        return num, f"Phase {num}"
++    return None, raw
++
++
++def _normalize_phase_label(raw_phase: Any) -> str:
++    if raw_phase is None:
++        return "unknown"
++    text = str(raw_phase).strip()
++    if not text:
++        return "unknown"
++    m = re.search(r"\d+", text)
++    if m:
++        return f"Phase {int(m.group(0))}"
++    return text
++
++
++def _extract_current_phase_from_plan(plan_path: Path) -> tuple[int | None, str]:
++    try:
++        if not plan_path.is_file():
++            return None, "unknown"
++        text = strip_html_comments_preserving_lines(
++            plan_path.read_text(encoding="utf-8", errors="replace")
++        )
++    except OSError:
++        return None, "unknown"
++
++    in_goal = False
++    for line in text.splitlines():
++        s = line.strip()
++        if s.startswith("## 現在の目標"):
++            in_goal = True
++            continue
++        if in_goal and s.startswith("## "):
++            break
++        if in_goal:
++            m = re.search(r"\bPhase\s+(\d+)\b", s)
++            if m:
++                num = int(m.group(1))
++                return num, f"Phase {num}"
++    return None, "unknown"
++
++
++def count_procedure_lines(plan_path: Path) -> dict[str, int]:
++    """計画ファイルの `## 作業手順` 節にある【機械】と【手順】の行数を数える。"""
++    mechanical = 0
++    procedure = 0
++    try:
++        if not plan_path.is_file():
++            return {"mechanical": 0, "procedure": 0, "total": 0}
++        text = strip_html_comments_preserving_lines(
++            plan_path.read_text(encoding="utf-8", errors="replace")
++        )
++    except OSError:
++        return {"mechanical": 0, "procedure": 0, "total": 0}
++
++    in_section = False
++    for line in text.splitlines():
++        s = line.strip()
++        if s.startswith("## 作業手順"):
++            in_section = True
++            continue
++        if in_section and s.startswith("## "):
++            break
++        if in_section:
++            item = s.lstrip("-*").strip()
++            if item.startswith("【機械"):
++                mechanical += 1
++            elif item.startswith("【手順"):
++                procedure += 1
++    return {"mechanical": mechanical, "procedure": procedure, "total": mechanical + procedure}
++
++
++def _collect_event_failures(
++    events_path: Path,
++    phase_label: str | None,
++) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
++    checker_rejects: list[dict[str, Any]] = []
++    verify_failures: list[dict[str, Any]] = []
++    rollbacks: list[dict[str, Any]] = []
++
++    try:
++        if not events_path.is_file():
++            return checker_rejects, verify_failures, rollbacks
++        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
++    except OSError:
++        return checker_rejects, verify_failures, rollbacks
++
++    for line in raw_lines:
++        stripped = line.strip()
++        if not stripped:
++            continue
++        try:
++            ev = json.loads(stripped)
++        except json.JSONDecodeError:
++            continue
++        if not isinstance(ev, dict):
++            continue
++
++        ev_phase = _normalize_phase_label(ev.get("phase"))
++        if phase_label is not None and ev_phase != phase_label:
++            continue
++
++        ev_type = ev.get("event")
++        task_id = str(ev.get("task_id", ""))
++        ts = ev.get("ts")
++
++        if ev_type == "checker_review" and ev.get("decision") == "REJECT":
++            entry: dict[str, Any] = {
++                "phase": ev_phase,
++                "task_id": task_id,
++                "ts": ts,
++                "reason": str(ev.get("reason", "")),
++            }
++            if ev.get("reproduction_results") is not None:
++                entry["reproduction_results"] = ev["reproduction_results"]
++            checker_rejects.append(entry)
++        elif ev_type == "verify_step":
++            result = ev.get("result")
++            if result is not None and str(result) != "PASSED":
++                verify_failures.append(
++                    {
++                        "phase": ev_phase,
++                        "task_id": task_id,
++                        "ts": ts,
++                        "result": str(result),
++                        "attempt": ev.get("attempt"),
++                        "exit_code": ev.get("exit_code"),
++                    }
++                )
++        elif ev_type == "rollback_step":
++            rollbacks.append(
++                {
++                    "phase": ev_phase,
++                    "task_id": task_id,
++                    "ts": ts,
++                    "reason": str(ev.get("reason", "")),
++                }
++            )
++
++    return checker_rejects, verify_failures, rollbacks
++
++
++def _iter_evidence_dirs(
++    evidence_dir: Path,
++    phase_num: int | None,
++    phase_label: str | None,
++    current_phase_num: int | None,
++) -> list[tuple[str, str, Path]]:
++    dirs: list[tuple[str, str, Path]] = []
++    archive_dir = evidence_dir / "archive"
++
++    if phase_num is not None:
++        arch_phase = archive_dir / f"phase{phase_num}"
++        if arch_phase.is_dir():
++            dirs.append((f"archive/phase{phase_num}", f"Phase {phase_num}", arch_phase))
++        if current_phase_num is not None and phase_num == current_phase_num and evidence_dir.is_dir():
++            dirs.append(("direct", f"Phase {current_phase_num}", evidence_dir))
++        return dirs
++
++    if phase_label is not None:
++        return dirs
++
++    if archive_dir.is_dir():
++        try:
++            subdirs = sorted(p for p in archive_dir.iterdir() if p.is_dir())
++        except OSError:
++            subdirs = []
++        for sub in subdirs:
++            m = re.fullmatch(r"phase(\d+)", sub.name)
++            p_label = f"Phase {int(m.group(1))}" if m else sub.name
++            dirs.append((f"archive/{sub.name}", p_label, sub))
++
++    if evidence_dir.is_dir():
++        cur_label = f"Phase {current_phase_num}" if current_phase_num is not None else "current"
++        dirs.append(("direct", cur_label, evidence_dir))
++
++    return dirs
++
++
++def _extract_checker_excerpt(output_path: Path) -> str:
++    try:
++        if not output_path.is_file():
++            return ""
++        text = output_path.read_text(encoding="utf-8", errors="replace")
++    except OSError:
++        return ""
++
++    lines = text.splitlines()
++    last_decision_idx: int | None = None
++    for idx, line in enumerate(lines):
++        if _CHECKER_DECISION_LINE_RE.match(line):
++            last_decision_idx = idx
++
++    body = "\n".join(lines[:last_decision_idx]).rstrip() if last_decision_idx is not None else text.rstrip()
++    if len(body) > _CHECKER_EXCERPT_MAX_CHARS:
++        return body[-_CHECKER_EXCERPT_MAX_CHARS:]
++    return body
++
++
++def _collect_review_history_rejects(
++    evidence_dirs: list[tuple[str, str, Path]],
++    work_dir: Path,
++) -> list[dict[str, Any]]:
++    rejects: list[dict[str, Any]] = []
++    for _, inferred_phase, base_dir in evidence_dirs:
++        reviews_dir = base_dir / "reviews"
++        if not reviews_dir.is_dir():
++            continue
++        for review_file in sorted(reviews_dir.glob("task_*/history/*/review.json")):
++            try:
++                data = json.loads(review_file.read_text(encoding="utf-8", errors="replace"))
++            except (OSError, json.JSONDecodeError):
++                continue
++            if not isinstance(data, dict) or data.get("decision") != "REJECT":
++                continue
++
++            excerpt = _extract_checker_excerpt(review_file.parent / "checker_output.txt")
++            rejects.append(
++                {
++                    "path": _rel_path(review_file, work_dir),
++                    "phase": inferred_phase,
++                    "task_id": str(data.get("task_id", "")),
++                    "reason": str(data.get("reason", "")),
++                    "checker_output_excerpt": excerpt,
++                }
++            )
++    return rejects
++
++
++def _extract_failing_modules_from_log(lines: list[str]) -> list[str]:
++    modules: list[str] = []
++    seen: set[str] = set()
++    for line in lines:
++        m_par = _PARALLEL_FAIL_RE.match(line)
++        if m_par:
++            mod = m_par.group(1)
++            if mod not in seen:
++                seen.add(mod)
++                modules.append(mod)
++            continue
++
++        m_unit = _UNITTEST_FAIL_RE.match(line)
++        if m_unit:
++            parts = m_unit.group(1).split(".")
++            mod = parts[1] if (parts[0] == "tests" and len(parts) >= 3) else parts[0]
++            if mod not in seen:
++                seen.add(mod)
++                modules.append(mod)
++    return modules
++
++
++def _collect_verify_log_failures(
++    evidence_dirs: list[tuple[str, str, Path]],
++    work_dir: Path,
++) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
++    log_failures: list[dict[str, Any]] = []
++    module_tasks: dict[str, set[str]] = defaultdict(set)
++    module_logs: dict[str, list[str]] = defaultdict(list)
++
++    for dir_label, inferred_phase, base_dir in evidence_dirs:
++        logs_dir = base_dir / "verify_logs"
++        if not logs_dir.is_dir():
++            continue
++        for log_file in sorted(logs_dir.glob("task_*/attempt_*.txt")):
++            try:
++                lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
++            except OSError:
++                continue
++
++            exit_code: str | None = None
++            task_id = log_file.parent.name.removeprefix("task_")
++            for header_line in lines[:15]:
++                if not header_line.strip():
++                    break
++                if header_line.startswith("exit_code:"):
++                    exit_code = header_line.split(":", 1)[1].strip()
++                elif header_line.startswith("task_id:"):
++                    parsed_tid = header_line.split(":", 1)[1].strip()
++                    if parsed_tid:
++                        task_id = parsed_tid
++
++            if exit_code is None or exit_code == "0":
++                continue
++
++            failing_modules = _extract_failing_modules_from_log(lines)
++            rel_log = _rel_path(log_file, work_dir)
++            log_failures.append(
++                {
++                    "path": rel_log,
++                    "phase": inferred_phase,
++                    "task_id": task_id,
++                    "exit_code": exit_code,
++                    "failing_modules": failing_modules,
++                }
++            )
++            task_key = f"{dir_label}/task_{task_id}"
++            for mod in failing_modules:
++                module_tasks[mod].add(task_key)
++                if rel_log not in module_logs[mod]:
++                    module_logs[mod].append(rel_log)
++
++    repeated: list[dict[str, Any]] = []
++    for mod in sorted(module_tasks):
++        if len(module_tasks[mod]) >= 2:
++            repeated.append(
++                {
++                    "module": mod,
++                    "task_count": len(module_tasks[mod]),
++                    "tasks": sorted(module_tasks[mod]),
++                    "logs": module_logs[mod],
++                }
++            )
++    return log_failures, repeated
++
++
++def _build_by_phase_counts(
++    checker_rejects: list[dict[str, Any]],
++    verify_failures: list[dict[str, Any]],
++    rollbacks: list[dict[str, Any]],
++) -> dict[str, dict[str, int]]:
++    by_phase: dict[str, dict[str, int]] = {}
++
++    def _ensure(phase_name: str) -> dict[str, int]:
++        if phase_name not in by_phase:
++            by_phase[phase_name] = {
++                "checker_reject": 0,
++                "verify_failure": 0,
++                "rollback": 0,
++                "total": 0,
++            }
++        return by_phase[phase_name]
++
++    for item in checker_rejects:
++        bucket = _ensure(str(item.get("phase", "unknown")))
++        bucket["checker_reject"] += 1
++        bucket["total"] += 1
++    for item in verify_failures:
++        bucket = _ensure(str(item.get("phase", "unknown")))
++        bucket["verify_failure"] += 1
++        bucket["total"] += 1
++    for item in rollbacks:
++        bucket = _ensure(str(item.get("phase", "unknown")))
++        bucket["rollback"] += 1
++        bucket["total"] += 1
++
++    return by_phase
++
++
++def collect_failures(
++    work_dir: Path,
++    *,
++    plan_path: Path | None = None,
++    phase: str | None = None,
++) -> dict[str, Any]:
++    """記録ファイルを読むだけで失敗の台帳を収集する（git を呼ばず、書き込みも行わない）。"""
++    resolved_plan = plan_path or (work_dir / "PLAN.md")
++    evidence_dir, events_path = _resolve_evidence_and_events_paths(work_dir)
++    phase_num, phase_label = _parse_phase_filter(phase)
++    current_phase_num, current_phase_label = _extract_current_phase_from_plan(resolved_plan)
++
++    checker_rejects, verify_failures, rollbacks = _collect_event_failures(events_path, phase_label)
++    evidence_dirs = _iter_evidence_dirs(evidence_dir, phase_num, phase_label, current_phase_num)
++    review_history_rejects = _collect_review_history_rejects(evidence_dirs, work_dir)
++    verify_log_failures, repeated_modules = _collect_verify_log_failures(evidence_dirs, work_dir)
++    procedure_lines = count_procedure_lines(resolved_plan)
++    by_phase = _build_by_phase_counts(checker_rejects, verify_failures, rollbacks)
++
++    return {
++        "phase_filter": phase_label,
++        "current_phase": current_phase_label,
++        "counts": {
++            "total": len(checker_rejects) + len(verify_failures) + len(rollbacks),
++            "checker_reject": len(checker_rejects),
++            "verify_failure": len(verify_failures),
++            "rollback": len(rollbacks),
++            "review_history_rejects": len(review_history_rejects),
++            "failing_verify_logs": len(verify_log_failures),
++        },
++        "by_phase": by_phase,
++        "events": {
++            "checker_rejects": checker_rejects,
++            "verify_failures": verify_failures,
++            "rollbacks": rollbacks,
++        },
++        "review_history_rejects": review_history_rejects,
++        "verify_log_failures": verify_log_failures,
++        "repeated_failing_test_modules": repeated_modules,
++        "procedure_lines": procedure_lines,
++    }
++
++
++def format_failures_summary(ledger: dict[str, Any]) -> str:
++    """失敗の台帳を人が読む要約テキストに整形する。"""
++    counts = ledger.get("counts", {})
++    by_phase = ledger.get("by_phase", {})
++    repeated = ledger.get("repeated_failing_test_modules", [])
++    rejects = ledger.get("events", {}).get("checker_rejects", [])
++    proc_lines = ledger.get("procedure_lines", {})
++
++    lines: list[str] = ["=== Failures Ledger ==="]
++    if ledger.get("phase_filter"):
++        lines.append(f"Filter: {ledger['phase_filter']}")
++
++    lines.append(
++        "Counts: "
++        f"total={counts.get('total', 0)}, "
++        f"checker_reject={counts.get('checker_reject', 0)}, "
++        f"verify_failure={counts.get('verify_failure', 0)}, "
++        f"rollback={counts.get('rollback', 0)}, "
++        f"review_history_rejects={counts.get('review_history_rejects', 0)}, "
++        f"failing_verify_logs={counts.get('failing_verify_logs', 0)}"
++    )
++
++    lines.append("")
++    lines.append("By Phase:")
++    if by_phase:
++        for phase_name, bucket in by_phase.items():
++            lines.append(
++                f"  - {phase_name}: total={bucket['total']} "
++                f"(reject={bucket['checker_reject']}, "
++                f"verify={bucket['verify_failure']}, "
++                f"rollback={bucket['rollback']})"
++            )
++    else:
++        lines.append("  (none)")
++
++    lines.append("")
++    lines.append("Repeated Failing Test Modules:")
++    if repeated:
++        for mod_info in repeated:
++            lines.append(
++                f"  - {mod_info['module']} ({mod_info['task_count']} tasks: {', '.join(mod_info['tasks'])})"
++            )
++    else:
++        lines.append("  (none)")
++
++    lines.append("")
++    lines.append(f"Recent REJECT Reasons (up to {_RECENT_REJECTS_LIMIT}):")
++    recent_rejects = list(reversed(rejects[-_RECENT_REJECTS_LIMIT:]))
++    if recent_rejects:
++        for rej in recent_rejects:
++            lines.append(
++                f"  - [{rej.get('phase', 'unknown')} task {rej.get('task_id', '')}] "
++                f"{rej.get('reason', '')}"
++            )
++    else:
++        lines.append("  (none)")
++
++    lines.append("")
++    lines.append(
++        "Procedure Lines (## 作業手順): "
++        f"mechanical={proc_lines.get('mechanical', 0)}, "
++        f"procedure={proc_lines.get('procedure', 0)}, "
++        f"total={proc_lines.get('total', 0)}"
++    )
++
++    return "\n".join(lines)
+diff --git a/tests/test_rpt9_failures.py b/tests/test_rpt9_failures.py
+new file mode 100644
+index 0000000..ecd8956
+--- /dev/null
++++ b/tests/test_rpt9_failures.py
+@@ -0,0 +1,299 @@
++"""RPT-9: auto-dev failures（失敗の台帳）の受入・単体テスト。"""
++
++from __future__ import annotations
++
++import json
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++_REPO_ROOT = Path(__file__).resolve().parent.parent
++_SRC_DIR = _REPO_ROOT / "src"
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++from auto_developer.cli import main
++
++
++def _make_git_repo_dir(root: Path) -> Path:
++    """git コマンドを呼ばずに .git/nightly_evidence 構造を作る。"""
++    ev_dir = root / ".git" / "nightly_evidence"
++    ev_dir.mkdir(parents=True, exist_ok=True)
++    return ev_dir
++
++
++class TestRPT9Failures(unittest.TestCase):
++    """RPT-9: auto-dev failures の仕様テスト。"""
++
++    def test_empty_repo_returns_zero_without_git_or_writes(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            with mock.patch("subprocess.run", side_effect=AssertionError("git must not be called")):
++                rc = main(["--work-dir", str(root), "failures", "--json"])
++            self.assertEqual(rc, 0)
++            self.assertFalse((root / ".dev").exists())
++            self.assertFalse((root / ".git").exists())
++
++    def test_collects_events_review_history_verify_logs_and_procedure_lines(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            ev_dir = _make_git_repo_dir(root)
++
++            # PLAN.md with Phase 96 and 作業手順
++            (root / "PLAN.md").write_text(
++                "# PLAN.md\n\n"
++                "## 現在の目標\n"
++                "- Phase 96: 失敗の台帳\n\n"
++                "## 作業手順\n"
++                "<!-- - 【手順】 コメント内の行は数えない -->\n"
++                "- 【機械: INV-6】 異系統\n"
++                "- 【機械: GATE-15】 Fail-Fast\n"
++                "- 【手順】 設計の指針に従う\n\n"
++                "## ステップ\n"
++                "- 【手順】 別の節は数えない\n",
++                encoding="utf-8",
++            )
++
++            # events.jsonl (including invalid line, APPROVE, PASSED, and 12 REJECTs)
++            events: list[str] = [
++                "{invalid json",
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 100,
++                        "event": "checker_review",
++                        "phase": "Phase 95",
++                        "task_id": "1",
++                        "decision": "APPROVE",
++                        "reason": "looks good",
++                    }
++                ),
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 101,
++                        "event": "verify_step",
++                        "phase": "Phase 95",
++                        "task_id": "1",
++                        "result": "PASSED",
++                        "attempt": 1,
++                        "exit_code": 0,
++                    }
++                ),
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 102,
++                        "event": "verify_step",
++                        "phase": "Phase 95",
++                        "task_id": "2",
++                        "result": "RED_FIRST_NOT_CONFIRMED",
++                        "attempt": 1,
++                        "exit_code": 2,
++                    }
++                ),
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 103,
++                        "event": "rollback_step",
++                        "phase": "Phase 95",
++                        "task_id": "2",
++                        "reason": "Strict Fail-Fast",
++                    }
++                ),
++            ]
++            for i in range(1, 13):
++                ev: dict[str, object] = {
++                    "schema": 1,
++                    "ts": 200 + i,
++                    "event": "checker_review",
++                    "phase": "Phase 96" if i >= 11 else "Phase 95",
++                    "task_id": str(i),
++                    "decision": "REJECT",
++                    "reason": f"reject-reason-{i}",
++                }
++                if i == 12:
++                    ev["reproduction_results"] = [
++                        {"command": "pytest", "result": "FAIL", "exit_code": 1}
++                    ]
++                events.append(json.dumps(ev))
++            (ev_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
++
++            # GATE-12 review history: archive/phase95 (REJECT) and direct (APPROVE + REJECT)
++            hist_arch = ev_dir / "archive" / "phase95" / "reviews" / "task_2" / "history" / "1"
++            hist_arch.mkdir(parents=True)
++            (hist_arch / "review.json").write_text(
++                json.dumps({"task_id": "2", "decision": "REJECT", "reason": "arch-reject"}),
++                encoding="utf-8",
++            )
++            long_prefix = "A" * 1600
++            (hist_arch / "checker_output.txt").write_text(
++                f"IGNORE_START\n{long_prefix}\nDETAIL_END\nDECISION: REJECT\nTRAILING\n",
++                encoding="utf-8",
++            )
++
++            hist_direct_ok = ev_dir / "reviews" / "task_1" / "history" / "1"
++            hist_direct_ok.mkdir(parents=True)
++            (hist_direct_ok / "review.json").write_text(
++                json.dumps({"task_id": "1", "decision": "APPROVE", "reason": "ok"}),
++                encoding="utf-8",
++            )
++
++            hist_direct_bad = ev_dir / "reviews" / "task_1" / "history" / "2"
++            hist_direct_bad.mkdir(parents=True)
++            (hist_direct_bad / "review.json").write_text("{corrupt", encoding="utf-8")
++
++            # DX-17 verify_logs:
++            # - archive/phase95/task_1/attempt_1.txt (exit_code 1, test_alpha via parallel, test_beta via unittest)
++            # - archive/phase95/task_1/attempt_2.txt (exit_code 1, test_gamma twice in same task -> NOT repeated!)
++            # - archive/phase95/task_2/attempt_1.txt (exit_code 0 -> ignored even if FAIL text appears)
++            # - direct verify_logs/task_1/attempt_1.txt (exit_code 1, test_alpha via unittest ERROR:)
++            log1 = ev_dir / "archive" / "phase95" / "verify_logs" / "task_1" / "attempt_1.txt"
++            log1.parent.mkdir(parents=True)
++            log1.write_text(
++                "task_id: 1\nexit_code: 1\n\n"
++                "ERROR: some fixture message (not a unittest line)\n"
++                "FAIL test_alpha (10 tests, failures=1, 1.23s)\n"
++                "FAIL: test_one (test_beta.TestBeta.test_one)\n",
++                encoding="utf-8",
++            )
++
++            log1_retry = ev_dir / "archive" / "phase95" / "verify_logs" / "task_1" / "attempt_2.txt"
++            log1_retry.write_text(
++                "task_id: 1\nexit_code: 1\n\n"
++                "FAIL test_gamma (5 tests, failures=1, 0.50s)\n",
++                encoding="utf-8",
++            )
++
++            log2_ok = ev_dir / "archive" / "phase95" / "verify_logs" / "task_2" / "attempt_1.txt"
++            log2_ok.parent.mkdir(parents=True)
++            log2_ok.write_text(
++                "task_id: 2\nexit_code: 0\n\nFAIL test_gamma (1 tests, failures=1, 0.10s)\n",
++                encoding="utf-8",
++            )
++
++            log_direct = ev_dir / "verify_logs" / "task_1" / "attempt_1.txt"
++            log_direct.parent.mkdir(parents=True)
++            log_direct.write_text(
++                "task_id: 1\nexit_code: 1\n\n"
++                "ERROR: test_err (test_alpha.TestAlpha.test_err)\n",
++                encoding="utf-8",
++            )
++
++            out_file = root / ".dev" / "learn" / "failures.json"
++            with mock.patch("subprocess.run", side_effect=AssertionError("git must not be called")):
++                rc = main(
++                    ["--work-dir", str(root), "failures", "--out", str(out_file)]
++                )
++            self.assertEqual(rc, 0)
++            self.assertTrue(out_file.is_file())
++
++            data = json.loads(out_file.read_text(encoding="utf-8"))
++            self.assertEqual(data["counts"]["checker_reject"], 12)
++            self.assertEqual(data["counts"]["verify_failure"], 1)
++            self.assertEqual(data["counts"]["rollback"], 1)
++            self.assertEqual(data["procedure_lines"]["mechanical"], 2)
++            self.assertEqual(data["procedure_lines"]["procedure"], 1)
++
++            # Check reproduction_results preserved on event 12
++            rejects_with_repro = [
++                r for r in data["events"]["checker_rejects"] if r.get("reproduction_results")
++            ]
++            self.assertEqual(len(rejects_with_repro), 1)
++
++            # Check GATE-12 review history excerpt: before last DECISION line, max 1500 chars
++            self.assertEqual(len(data["review_history_rejects"]), 1)
++            excerpt = data["review_history_rejects"][0]["checker_output_excerpt"]
++            self.assertLessEqual(len(excerpt), 1500)
++            self.assertTrue(excerpt.endswith("DETAIL_END"))
++            self.assertNotIn("DECISION: REJECT", excerpt)
++            self.assertNotIn("TRAILING", excerpt)
++
++            # Check repeated_failing_test_modules: only test_alpha (in archive/phase95/task_1 AND direct/task_1)
++            repeated_mods = [m["module"] for m in data["repeated_failing_test_modules"]]
++            self.assertEqual(repeated_mods, ["test_alpha"])
++
++    def test_phase_filter_and_human_summary_via_subprocess(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            ev_dir = _make_git_repo_dir(root)
++            (root / "PLAN.md").write_text(
++                "# PLAN.md\n\n## 現在の目標\n- Phase 96: test\n\n## 作業手順\n- 【手順】 x\n",
++                encoding="utf-8",
++            )
++            events = [
++                json.dumps(
++                    {
++                        "schema": 1,
++                        "ts": 100 + i,
++                        "event": "checker_review",
++                        "phase": "Phase 95" if i <= 11 else "Phase 96",
++                        "task_id": str(i),
++                        "decision": "REJECT",
++                        "reason": f"reason-{i}",
++                    }
++                )
++                for i in range(1, 13)
++            ]
++            (ev_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
++
++            # archive/phase95 reject + direct (Phase 96) reject
++            h95 = ev_dir / "archive" / "phase95" / "reviews" / "task_1" / "history" / "1"
++            h95.mkdir(parents=True)
++            (h95 / "review.json").write_text(
++                json.dumps({"task_id": "1", "decision": "REJECT", "reason": "p95"}),
++                encoding="utf-8",
++            )
++            h96 = ev_dir / "reviews" / "task_1" / "history" / "1"
++            h96.mkdir(parents=True)
++            (h96 / "review.json").write_text(
++                json.dumps({"task_id": "1", "decision": "REJECT", "reason": "p96"}),
++                encoding="utf-8",
++            )
++
++            # Test --phase 95 (must NOT include direct h96)
++            proc95 = subprocess.run(
++                [sys.executable, "-m", "auto_developer.cli", "--work-dir", str(root), "failures", "--phase", "95", "--json"],
++                cwd=_REPO_ROOT,
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(proc95.returncode, 0, proc95.stderr)
++            d95 = json.loads(proc95.stdout)
++            self.assertEqual(d95["counts"]["checker_reject"], 11)
++            self.assertEqual([r["reason"] for r in d95["review_history_rejects"]], ["p95"])
++
++            # Test --phase 96 (MUST include direct h96 since current_phase is 96)
++            proc96 = subprocess.run(
++                [sys.executable, "-m", "auto_developer.cli", "--work-dir", str(root), "failures", "--phase", "96", "--json"],
++                cwd=_REPO_ROOT,
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(proc96.returncode, 0, proc96.stderr)
++            d96 = json.loads(proc96.stdout)
++            self.assertEqual(d96["counts"]["checker_reject"], 1)
++            self.assertEqual([r["reason"] for r in d96["review_history_rejects"]], ["p96"])
++
++            # Test default human-readable summary (recent 10 REJECT reasons)
++            proc_sum = subprocess.run(
++                [sys.executable, "-m", "auto_developer.cli", "--work-dir", str(root), "failures"],
++                cwd=_REPO_ROOT,
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            self.assertEqual(proc_sum.returncode, 0, proc_sum.stderr)
++            self.assertIn("reason-12", proc_sum.stdout)
++            self.assertIn("reason-3", proc_sum.stdout)
++            self.assertNotIn("reason-1\n", proc_sum.stdout)
++
++
++if __name__ == "__main__":
++    unittest.main()

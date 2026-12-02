@@ -1,0 +1,103 @@
+diff --git a/PLAN.md b/PLAN.md
+index 9859f72..9a3a882 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -69,7 +69,7 @@
+ - 免疫テスト（`tests/immunity/**`）は変更しない。
+ 
+ ## ステップ
+-- [ ] 1. `auto-dev failures` の台帳で、Python 3.10 の形の読み込みの失敗の行（`ERROR: test_foo (unittest.loader._FailedTest)`）から、括弧の前の名前を失敗したモジュールとして記録する（Red: 3.10 の形の行から `unittest` を記録する）（RPT-13）
++- [x] 1. `auto-dev failures` の台帳で、Python 3.10 の形の読み込みの失敗の行（`ERROR: test_foo (unittest.loader._FailedTest)`）から、括弧の前の名前を失敗したモジュールとして記録する（Red: 3.10 の形の行から `unittest` を記録する）（RPT-13）
+ - [ ] 2. 独立監査の記録 `audit_stage.json` を、成功のときも失敗のときも `resolve_evidence_records_dir` のディレクトリに書く（Red: 通常のリポジトリで `.git/nightly_evidence/records/` がないと `.dev/evidence/records/` に書く）（AUDIT-12）
+ 
+ 
+diff --git a/src/auto_developer/learning.py b/src/auto_developer/learning.py
+index 656bef9..6ab10c9 100644
+--- a/src/auto_developer/learning.py
++++ b/src/auto_developer/learning.py
+@@ -16,7 +16,7 @@ _CHECKER_DECISION_LINE_RE = re.compile(
+ )
+ _PARALLEL_FAIL_RE = re.compile(r"^FAIL\s+(test_[A-Za-z0-9_]+)\s+\(")
+ _UNITTEST_FAIL_RE = re.compile(
+-    r"^(?:FAIL|ERROR):\s+\S+\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
++    r"^(?:FAIL|ERROR):\s+(\S+)\s+\(([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\)\s*$"
+ )
+ _VERIFY_SECTION_RE = re.compile(r"^\s*===\s+(\[\d+/\d+\]\s+.+?)\s+===\s*$")
+ _PHASE_NUM_RE = re.compile(r"^Phase\s+(\d+)$")
+@@ -306,8 +306,11 @@ def _extract_failing_modules_from_log(lines: list[str]) -> list[str]:
+ 
+         m_unit = _UNITTEST_FAIL_RE.match(line)
+         if m_unit:
+-            parts = m_unit.group(1).split(".")
+-            if len(parts) >= 4 and parts[:3] == ["unittest", "loader", "_FailedTest"]:
++            test_name = m_unit.group(1)
++            parts = m_unit.group(2).split(".")
++            if parts == ["unittest", "loader", "_FailedTest"]:
++                mod = parts[-1]
++            elif len(parts) >= 4 and parts[:3] == ["unittest", "loader", "_FailedTest"]:
+                 mod = parts[-1]
+             elif parts[0] == "tests" and len(parts) >= 3:
+                 mod = parts[1]
+diff --git a/tests/test_rpt13_failures.py b/tests/test_rpt13_failures.py
+new file mode 100644
+index 0000000..ae23cd9
+--- /dev/null
++++ b/tests/test_rpt13_failures.py
+@@ -0,0 +1,57 @@
++"""RPT-13: Python 3.10 の unittest.loader._FailedTest 読み込み失敗行の単体テスト。"""
++
++from __future__ import annotations
++
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from unittest import mock
++
++_REPO_ROOT = Path(__file__).resolve().parent.parent
++_SRC_DIR = _REPO_ROOT / "src"
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++from auto_developer.learning import collect_failures
++
++
++def _make_git_repo_dir(root: Path) -> Path:
++    """git コマンドを呼ばずに .git/nightly_evidence 構造を作る。"""
++    ev_dir = root / ".git" / "nightly_evidence"
++    ev_dir.mkdir(parents=True, exist_ok=True)
++    return ev_dir
++
++
++class TestRPT13Python310FailedTest(unittest.TestCase):
++    """RPT-13: Python 3.10 形式と 3.11+ 形式の _FailedTest 行の扱い。"""
++
++    def test_python310_failed_test_records_name_before_parens_not_unittest(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            ev_dir = _make_git_repo_dir(root)
++            (root / "PLAN.md").write_text(
++                "# PLAN.md\n\n## 現在の目標\n- Phase 98: RPT-13\n",
++                encoding="utf-8",
++            )
++            log_file = ev_dir / "verify_logs" / "task_1" / "attempt_1.txt"
++            log_file.parent.mkdir(parents=True)
++            log_file.write_text(
++                "task_id: 1\nexit_code: 1\n\n"
++                "=== [4/4] Running Python unit and acceptance tests ===\n"
++                "ERROR: test_foo (unittest.loader._FailedTest)\n"
++                "ERROR: test_bar (unittest.loader._FailedTest.test_bar)\n"
++                "FAIL: test_one (tests.test_baz.TestBaz.test_one)\n"
++                "FAIL test_q (test_q.TestQ)\n"
++                "FAIL: test_two (test_qux.TestQux.test_two)\n",
++                encoding="utf-8",
++            )
++
++            with mock.patch("subprocess.run", side_effect=AssertionError("git must not be called")):
++                ledger = collect_failures(root)
++
++            log_failures = ledger["verify_log_failures"]
++            self.assertEqual(len(log_failures), 1)
++            mods = log_failures[0]["failing_modules"]
++            self.assertNotIn("unittest", mods)
++            self.assertEqual(mods, ["test_foo", "test_bar", "test_baz", "test_q", "test_qux"])

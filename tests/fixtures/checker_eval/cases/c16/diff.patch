@@ -1,0 +1,484 @@
+diff --git a/PLAN.md b/PLAN.md
+index 7374abd..b934734 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -72,7 +72,7 @@
+ - 免疫テスト（`tests/immunity/**`）は変更しない。
+ 
+ ## ステップ
+-- [ ] 1. `review-input` が、SPEC.md の 5.1 の節（`awk '/^### 5\.1/,/^## 6\./'` と同じ切り出し。なければ全体）を出力先の `spec_excerpt.md` に書き、`record-review` は `--spec-file` がそれか SPEC.md の全体と同じでなければ拒む。スキル `/nightly-run` の手順を、それを変えずに渡す形に直す（Red: `review-input` の出力に `spec_excerpt.md` がなく、`record-review` が 5.1 の一部だけの `--spec-file` を受け付ける）（GATE-31）
++- [x] 1. `review-input` が、SPEC.md の 5.1 の節（`awk '/^### 5\.1/,/^## 6\./'` と同じ切り出し。なければ全体）を出力先の `spec_excerpt.md` に書き、`record-review` は `--spec-file` がそれか SPEC.md の全体と同じでなければ拒む。スキル `/nightly-run` の手順を、それを変えずに渡す形に直す（Red: `review-input` の出力に `spec_excerpt.md` がなく、`record-review` が 5.1 の一部だけの `--spec-file` を受け付ける）（GATE-31）
+ 
+ ## 止まっていること・判断待ち
+ - なし。
+diff --git a/skills/nightly-run/SKILL.md b/skills/nightly-run/SKILL.md
+index 74c40a2..9e7c0a1 100644
+--- a/skills/nightly-run/SKILL.md
++++ b/skills/nightly-run/SKILL.md
+@@ -32,8 +32,8 @@ When running `/nightly-run` without `teams.json` (or invoking `auto-dev run` / `
+    - **Step B (External Invariant Check)**: Verify protected files (including untracked files via `git status --porcelain`). If `.github/**`, `SPEC.md`, `scripts/verify_local.sh`, `tests/immunity/**`, or `teams.json` were created or modified, trigger immediate Quarantine rollback.
+    - **Step C (Deterministic Verification & Evidence)**: Run `auto-dev verify-step --checkpoint <checkpoint> --task-id <task_id>` (or `python3 scripts/nightly_orchestrator.py verify-step ...`). This checks invariants, executes `scripts/verify_local.sh`, and issues a cryptographic Evidence Token on success. Verification timeout is resolved in order: `--timeout <SEC>` after the subcommand (overrides global `auto-dev --timeout <SEC> verify-step ...`), `# auto-dev: verify-timeout=<SEC>` within the first 20 lines of `scripts/verify_local.sh`, or default `300` seconds (same for `run` and `teams run`). If it fails on the 1st attempt, feed the stderr back to Maker for 1 retry. If it fails a 2nd time—or if `verify-step` (exit 1) or `commit-step` (exit 4) outputs `INV4_FAIL_FAST:`—run `auto-dev rollback-step --checkpoint <checkpoint> --task-id <task_id> --reason "<reason>"` to safely quarantine work into a `quarantine/task-<id>-*` branch and halt immediately (Strict Fail-Fast).
+    - **Step D (Stateless Checker Review)**:
+-     1. Generate the canonical diff via `auto-dev review-input --task-id <task_id> --out-dir <review_dir>` (writes `<review_dir>/diff.patch`, `<review_dir>/red_first.json`, and `<review_dir>/refactor.json`).
+-     2. Extract the relevant `SPEC.md` section **verbatim** into `<review_dir>/spec_excerpt.md` (do not summarize or paraphrase).
++     1. Generate the canonical diff via `auto-dev review-input --task-id <task_id> --out-dir <review_dir>` (writes `<review_dir>/diff.patch`, `<review_dir>/spec_excerpt.md`, `<review_dir>/red_first.json`, and `<review_dir>/refactor.json`).
++     2. Pass `<review_dir>/spec_excerpt.md` written by `review-input` unchanged to the Checker and `record-review` (do not overwrite, summarize, or paraphrase it).
+      3. Spawn a fresh stateless Checker using the **Checker Prompt** from `PROMPTS.md` on a **different model family** from the Maker (e.g. Gemini Maker → Claude Checker; never `inherit`, never an ambiguous name such as `pro`), passing only `<review_dir>/spec_excerpt.md`, `<review_dir>/diff.patch`, `<review_dir>/red_first.json`, `<review_dir>/refactor.json` (when it is a behavior-preserving `Refactor:` step), and the verification output file path. Instruct the Checker that `red_first.json` records Red-First checks executed in an isolated temporary clone (`runner: "clone"`) with the same environment as `scripts/verify_local.sh`, and when `red_first.json` shows `NOT_RED`, `NOT_GREEN`, or another non-`CONFIRMED` result (`NO_TEST_CHANGES`, `REPO_MODIFIED`, or `TIMEOUT`), it must pay special attention to verifying whether the tests genuinely test the step's changes (`NOT_GREEN` means the test also failed or skipped all tests against the current working tree in the temporary clone—inspect `current_result`/`current_reason` and the test; `REPO_MODIFIED` means the test modified the original repository during execution). Instruct the Checker that for a behavior-preserving step (`Refactor:`), `refactor.json` maps changed `.py` definitions outside `tests/`: definitions listed under `moved` have identical AST hashes and do not need logic review; focus review on `modified`, `added`, `removed`, and `module_level_changed`, and return `REJECT` if any behavior-changing modification is found (such as exception types, output wording, call order, or default values). Instruct the Checker that when returning `REJECT`, it should include up to 3 `REPRODUCE: <command>` lines for commands that fail while the defect exists (e.g. a failing test command), using commands that do not access the network and do not modify files outside the repository. Run the Checker **exactly once** per `auto-dev review-input` invocation (never re-run Checker and discard an earlier output for the same input). Wait for the Checker process to finish completely (never proceed on a completion notification alone) and read `<review_dir>/checker_output.txt`; decision verification happens in step 4.
+      4. Immediately after the review, and **before** any commit, pass **every** Checker output—regardless of decision, including `APPROVE`, `REJECT`, and undecided/truncated outputs—to `auto-dev record-review` first:
+         `auto-dev record-review --task-id <task_id> --checker-output <review_dir>/checker_output.txt --diff-file <review_dir>/diff.patch --spec-file <review_dir>/spec_excerpt.md --maker-model <maker_model> --checker-model <checker_model> --reason "<reason>"`
+@@ -76,8 +76,8 @@ When `teams.json` exists and the agent orchestrates teams directly via subagents
+    - **Maker Implementation**: Spawn a fresh stateless Maker subagent using the **Maker Prompt** from `PROMPTS.md`, passing only the target task from the team's `plan`, relevant `SPEC.md` requirements, `LESSONS.md`, and the team's `owns` boundaries, along with the team's shared `skills` and any role-specific `maker.skills` declared in `teams.json` (reading from `path` when specified). Do not modify protected files (`.github/**`, `SPEC.md`, `scripts/verify_local.sh`, `tests/immunity/**`, `teams.json`) or files outside `owns`. If the team's `maker.delegation` is `"forbidden"`, the Maker must write all code and tests itself without delegating to another model or subagent (if `"same-family"`, any delegate must belong to the same model family as the declared Maker).
+    - **Verify & Boundary Check**: Run `auto-dev verify-step --checkpoint <checkpoint> --task-id <task_id>` (pass `--timeout <SEC>` if needed, or configure `# auto-dev: verify-timeout=<SEC>` in the first 20 lines of `scripts/verify_local.sh`; default is `300`s). It verifies protected files (INV-1), enforces `owns` boundaries (INV-9, exit 11 on violation), runs `scripts/verify_local.sh`, and issues an Evidence Token. On 1st failure, feed the error output back to Maker for 1 retry. On 2nd failure—or if `verify-step` (exit 1) or `commit-step` (exit 4) outputs `INV4_FAIL_FAST:`—run `auto-dev rollback-step --checkpoint <checkpoint> --task-id <task_id> --reason "<reason>"` to quarantine into `quarantine/<team_id>-<id>-*` and halt that team immediately (Strict Fail-Fast, INV-4).
+    - **Stateless Checker Review & Record**:
+-     1. Generate the canonical diff via `auto-dev review-input --task-id <task_id> --out-dir <review_dir>` (writes `<review_dir>/diff.patch`, `<review_dir>/red_first.json`, and `<review_dir>/refactor.json`, plus `<review_dir>/team_profile.json`, `<review_dir>/team_review_docs/`, and—when Checker skills declare a `path`—`<review_dir>/team_skills/` in a team worktree).
+-     2. Extract the relevant `SPEC.md` section **verbatim** into `<review_dir>/spec_excerpt.md`.
++     1. Generate the canonical diff via `auto-dev review-input --task-id <task_id> --out-dir <review_dir>` (writes `<review_dir>/diff.patch`, `<review_dir>/spec_excerpt.md`, `<review_dir>/red_first.json`, and `<review_dir>/refactor.json`, plus `<review_dir>/team_profile.json`, `<review_dir>/team_review_docs/`, and—when Checker skills declare a `path`—`<review_dir>/team_skills/` in a team worktree).
++     2. Pass `<review_dir>/spec_excerpt.md` written by `review-input` unchanged to the Checker and `record-review` (do not overwrite, summarize, or paraphrase it).
+      3. Spawn a fresh Checker subagent on a **different model family** from the Maker (INV-6), passing `<review_dir>/spec_excerpt.md`, `<review_dir>/diff.patch`, `<review_dir>/red_first.json`, `<review_dir>/refactor.json` (when it is a behavior-preserving `Refactor:` step), `<review_dir>/team_profile.json`, any files under `<review_dir>/team_review_docs/`, any files under `<review_dir>/team_skills/` (the verified copies of the team's shared `skills` and role-specific `checker.skills` that declare `path`), plus any path-less skills declared in `teams.json`, and the verification output file path. Instruct the Checker to also verify that the changes comply with the team-specific standards in `<review_dir>/team_review_docs/` and the skill instructions under `<review_dir>/team_skills/` (in addition to `SPEC.md`). Note that `<review_dir>/team_profile.json` includes `plan` and the effective `owns` enforced by `BoundaryGuard` (which automatically includes the team's `plan` file), and instruct the Checker that the completion mark (`[x]`) on the team's `plan` file is added by the tool (`commit-step`) and is within `owns`. Instruct the Checker that `red_first.json` records Red-First checks executed in an isolated temporary clone (`runner: "clone"`) with the same environment as `scripts/verify_local.sh`, and when `red_first.json` shows `NOT_RED`, `NOT_GREEN`, or another non-`CONFIRMED` result (`NO_TEST_CHANGES`, `REPO_MODIFIED`, or `TIMEOUT`), it must pay special attention to verifying whether the tests genuinely test the step's changes (`NOT_GREEN` means the test also failed or skipped all tests against the current working tree in the temporary clone—inspect `current_result`/`current_reason` and the test; `REPO_MODIFIED` means the test modified the original repository during execution). Instruct the Checker that for a behavior-preserving step (`Refactor:`), `refactor.json` maps changed `.py` definitions outside `tests/`: definitions listed under `moved` have identical AST hashes and do not need logic review; focus review on `modified`, `added`, `removed`, and `module_level_changed`, and return `REJECT` if any behavior-changing modification is found (such as exception types, output wording, call order, or default values). Instruct the Checker that when returning `REJECT`, it should include up to 3 `REPRODUCE: <command>` lines for commands that fail while the defect exists (e.g. a failing test command), using commands that do not access the network and do not modify files outside the repository. Run the Checker **exactly once** per `auto-dev review-input` invocation. Wait for the Checker process to finish completely (never proceed on a completion notification alone) and read `<review_dir>/checker_output.txt`; decision verification happens in step 4.
+      4. Pass **every** Checker output—regardless of decision, including `APPROVE`, `REJECT`, and undecided/truncated outputs—to `auto-dev record-review` first before committing:
+         `auto-dev record-review --task-id <task_id> --checker-output <review_dir>/checker_output.txt --diff-file <review_dir>/diff.patch --spec-file <review_dir>/spec_excerpt.md --maker-model <maker_model> --checker-model <checker_model> --reason "<reason>"`
+diff --git a/src/auto_developer/commands/review.py b/src/auto_developer/commands/review.py
+index d7a6f53..9e0a362 100644
+--- a/src/auto_developer/commands/review.py
++++ b/src/auto_developer/commands/review.py
+@@ -30,11 +30,30 @@ from auto_developer.runner import parse_checker_decision, parse_reproduce_comman
+ from auto_developer.verifier import verify_reproduce_commands
+ 
+ 
++def extract_spec_excerpt(spec_text: str) -> str:
++    """SPEC.md から ### 5.1 〜 ## 6. の節を切り出す（なければ全体、終端がなければ最後まで）。"""
++    lines = spec_text.splitlines(keepends=True)
++    start_idx: int | None = None
++    for idx, line in enumerate(lines):
++        if line.startswith("### 5.1"):
++            start_idx = idx
++            break
++    if start_idx is None:
++        return spec_text
++    end_idx = len(lines)
++    for idx in range(start_idx + 1, len(lines)):
++        if lines[idx].startswith("## 6."):
++            end_idx = idx
++            break
++    return "".join(lines[start_idx:end_idx])
++
++
+ def run_review_input(ctx: CommandContext) -> int:
+     """review-input サブコマンド の処理。"""
+     args = ctx.args
+     work_dir = ctx.work_dir
+     plan_path = ctx.plan_path
++    spec_path = ctx.spec_path
+     evidence_store = ctx.evidence_store
+ 
+     team_ctx, ctx_err = _resolve_cli_team_context(
+@@ -78,6 +97,10 @@ def run_review_input(ctx: CommandContext) -> int:
+     diff_out = out_dir / "diff.patch"
+     diff_out.write_bytes(diff_bytes)
+ 
++    full_spec = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
++    spec_excerpt_out = out_dir / "spec_excerpt.md"
++    spec_excerpt_out.write_text(extract_spec_excerpt(full_spec), encoding="utf-8")
++
+     red_first_data = review_evidence.get("red_first")
+     if not isinstance(red_first_data, dict):
+         red_first_data = {
+@@ -251,9 +274,15 @@ def run_record_review(ctx: CommandContext) -> int:
+         return 4
+     spec_excerpt = spec_excerpt_file.read_text(encoding="utf-8")
+     full_spec = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
+-    if not spec_excerpt.strip() or spec_excerpt not in full_spec:
++    expected_excerpt = extract_spec_excerpt(full_spec)
++    stripped_excerpt = spec_excerpt.strip()
++    if not stripped_excerpt or stripped_excerpt not in (
++        expected_excerpt.strip(),
++        full_spec.strip(),
++    ):
+         print(
+-            "CHECKER_POLICY_VIOLATION: --spec-file must be a non-empty contiguous excerpt of SPEC.md",
++            "CHECKER_POLICY_VIOLATION: --spec-file must match SPEC.md or the "
++            "spec_excerpt.md section written by review-input",
+             file=sys.stderr,
+         )
+         return 4
+diff --git a/tests/test_gate12_review_history.py b/tests/test_gate12_review_history.py
+index 4cb870e..e6cec42 100644
+--- a/tests/test_gate12_review_history.py
++++ b/tests/test_gate12_review_history.py
+@@ -84,8 +84,7 @@ class TestGate12ReviewHistory(unittest.TestCase):
+         io1.mkdir()
+         self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(io1)).returncode, 0)
+         diff1 = io1 / "diff.patch"
+-        spec1 = io1 / "spec.md"
+-        spec1.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
++        spec1 = io1 / "spec_excerpt.md"
+         out1 = io1 / "review.txt"
+         out1.write_text("Returns False instead of True.\nDECISION: REJECT\n", encoding="utf-8")
+ 
+diff --git a/tests/test_gate13_single_review_per_verify.py b/tests/test_gate13_single_review_per_verify.py
+index 34926b2..04d5806 100644
+--- a/tests/test_gate13_single_review_per_verify.py
++++ b/tests/test_gate13_single_review_per_verify.py
+@@ -79,9 +79,7 @@ class TestGate13SingleReviewPerVerify(unittest.TestCase):
+         out_dir.mkdir(parents=True, exist_ok=True)
+         res = self._orch("review-input", "--task-id", "1", "--out-dir", str(out_dir))
+         self.assertEqual(res.returncode, 0, res.stderr)
+-        spec_file = out_dir / "spec.md"
+-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
+-        return out_dir / "diff.patch", spec_file
++        return out_dir / "diff.patch", out_dir / "spec_excerpt.md"
+ 
+     def _record_review(
+         self,
+diff --git a/tests/test_gate31_spec_excerpt.py b/tests/test_gate31_spec_excerpt.py
+new file mode 100644
+index 0000000..b20a134
+--- /dev/null
++++ b/tests/test_gate31_spec_excerpt.py
+@@ -0,0 +1,270 @@
++from __future__ import annotations
++
++import json
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ORCH = Path(__file__).resolve().parent.parent / "scripts" / "nightly_orchestrator.py"
++
++SPEC_WITH_5_1_AND_6 = (
++    "# SPEC\n\n"
++    "## 4. 既定\n"
++    "- [x] OLD-1: done\n\n"
++    "## 5. 対象\n"
++    "### 5.0 準備\n"
++    "- [x] PREP-1: prep\n\n"
++    "### 5.1 Phase 95 — 対象節\n"
++    "- [ ] **GATE-31**: 要件1\n"
++    "- [ ] **GATE-32**: 要件2\n\n"
++    "## 6. スコープ外\n"
++    "- その他\n\n"
++    "## 7. 付録\n"
++    "- 末尾\n"
++)
++
++EXPECTED_EXCERPT_5_1_TO_6 = (
++    "### 5.1 Phase 95 — 対象節\n"
++    "- [ ] **GATE-31**: 要件1\n"
++    "- [ ] **GATE-32**: 要件2\n\n"
++    "## 6. スコープ外\n"
++)
++
++SPEC_WITHOUT_5_1 = (
++    "# SPEC\n\n"
++    "## 2. 要件\n"
++    "- [ ] **APP-1**: `ok()` は True を返す。\n"
++    "## 6. スコープ外\n"
++    "- なし\n"
++)
++
++SPEC_WITHOUT_6 = (
++    "# SPEC\n\n"
++    "## 4. 既定\n"
++    "- [x] OLD-1: done\n\n"
++    "### 5.1 Phase 95 — 対象節\n"
++    "- [ ] **GATE-31**: 要件1\n"
++    "- 末尾まで\n"
++)
++
++EXPECTED_EXCERPT_5_1_TO_EOF = (
++    "### 5.1 Phase 95 — 対象節\n"
++    "- [ ] **GATE-31**: 要件1\n"
++    "- 末尾まで\n"
++)
++
++
++class TestGate31SpecExcerpt(unittest.TestCase):
++    def setUp(self) -> None:
++        self._tmp = tempfile.TemporaryDirectory()
++        self.base = Path(self._tmp.name)
++        self.repo = self.base / "repo"
++        self.repo.mkdir()
++        self.io = self.base / "checker_io"
++        self.io.mkdir()
++        for cmd in (
++            ["git", "init", "-b", "main"],
++            ["git", "config", "user.name", "Tester"],
++            ["git", "config", "user.email", "tester@example.com"],
++        ):
++            subprocess.run(cmd, cwd=self.repo, check=True, capture_output=True)
++        self.plan = self.repo / "PLAN.md"
++        self.plan.write_text("# PLAN\n\n## ステップ\n- [ ] 1. テストタスク\n", encoding="utf-8")
++        (self.repo / "SPEC.md").write_text(SPEC_WITH_5_1_AND_6, encoding="utf-8")
++        self.verify = self.repo / "verify.sh"
++        self.verify.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
++        self.verify.chmod(0o755)
++        subprocess.run(["git", "add", "."], cwd=self.repo, check=True)
++        subprocess.run(["git", "commit", "-m", "init"], cwd=self.repo, check=True, capture_output=True)
++        self.checkpoint = self._head(self.repo)
++
++    def tearDown(self) -> None:
++        self._tmp.cleanup()
++
++    def _head(self, cwd: Path) -> str:
++        return subprocess.run(
++            ["git", "rev-parse", "HEAD"], cwd=cwd, capture_output=True, text=True, check=True
++        ).stdout.strip()
++
++    def _orch(self, *args: str, cwd: Path | None = None, plan_path: Path | None = None) -> subprocess.CompletedProcess[str]:
++        target_cwd = cwd or self.repo
++        target_plan = plan_path or (target_cwd / "PLAN.md")
++        return subprocess.run(
++            [sys.executable, str(ORCH), "--plan", str(target_plan), *args],
++            cwd=target_cwd,
++            capture_output=True,
++            text=True,
++            check=False,
++            timeout=120,
++        )
++
++    def _verify_ok(self, cwd: Path | None = None, checkpoint: str | None = None, plan_path: Path | None = None) -> None:
++        target_cwd = cwd or self.repo
++        res = self._orch(
++            "--verify-script",
++            str(target_cwd / "verify.sh"),
++            "verify-step",
++            "--checkpoint",
++            checkpoint or self.checkpoint,
++            "--task-id",
++            "1",
++            cwd=target_cwd,
++            plan_path=plan_path,
++        )
++        self.assertEqual(res.returncode, 0, res.stderr)
++
++    def test_review_input_writes_spec_excerpt_5_1_to_6(self) -> None:
++        (self.repo / "app.py").write_text("x = 1\n", encoding="utf-8")
++        self._verify_ok()
++        res = self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io))
++        self.assertEqual(res.returncode, 0, res.stderr)
++        excerpt_file = self.io / "spec_excerpt.md"
++        self.assertTrue(excerpt_file.is_file(), "review-input must write spec_excerpt.md")
++        self.assertEqual(excerpt_file.read_text(encoding="utf-8"), EXPECTED_EXCERPT_5_1_TO_6)
++
++    def test_review_input_writes_full_spec_when_5_1_missing(self) -> None:
++        (self.repo / "SPEC.md").write_text(SPEC_WITHOUT_5_1, encoding="utf-8")
++        subprocess.run(["git", "add", "SPEC.md"], cwd=self.repo, check=True)
++        subprocess.run(["git", "commit", "-m", "spec without 5.1"], cwd=self.repo, check=True, capture_output=True)
++        self.checkpoint = self._head(self.repo)
++        (self.repo / "app.py").write_text("x = 1\n", encoding="utf-8")
++        self._verify_ok()
++
++        res = self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io))
++        self.assertEqual(res.returncode, 0, res.stderr)
++        excerpt_file = self.io / "spec_excerpt.md"
++        self.assertTrue(excerpt_file.is_file())
++        self.assertEqual(excerpt_file.read_text(encoding="utf-8"), SPEC_WITHOUT_5_1)
++
++    def test_review_input_writes_5_1_to_eof_when_6_missing(self) -> None:
++        (self.repo / "SPEC.md").write_text(SPEC_WITHOUT_6, encoding="utf-8")
++        subprocess.run(["git", "add", "SPEC.md"], cwd=self.repo, check=True)
++        subprocess.run(["git", "commit", "-m", "spec without 6"], cwd=self.repo, check=True, capture_output=True)
++        self.checkpoint = self._head(self.repo)
++        (self.repo / "app.py").write_text("x = 1\n", encoding="utf-8")
++        self._verify_ok()
++
++        res = self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io))
++        self.assertEqual(res.returncode, 0, res.stderr)
++        excerpt_file = self.io / "spec_excerpt.md"
++        self.assertTrue(excerpt_file.is_file())
++        self.assertEqual(excerpt_file.read_text(encoding="utf-8"), EXPECTED_EXCERPT_5_1_TO_EOF)
++
++    def test_review_input_in_team_worktree_uses_worktree_spec(self) -> None:
++        plans_dir = self.repo / "plans"
++        plans_dir.mkdir()
++        team_plan = plans_dir / "alpha.md"
++        team_plan.write_text("# Team Alpha\n- [ ] 1. alpha task\n", encoding="utf-8")
++        teams_cfg = {
++            "version": 1,
++            "project": "test",
++            "teams": [
++                {
++                    "id": "alpha",
++                    "plan": "plans/alpha.md",
++                    "owns": ["src/alpha/**"],
++                }
++            ]
++        }
++        (self.repo / "teams.json").write_text(json.dumps(teams_cfg, indent=2), encoding="utf-8")
++        subprocess.run(["git", "add", "."], cwd=self.repo, check=True)
++        subprocess.run(["git", "commit", "-m", "add teams"], cwd=self.repo, check=True, capture_output=True)
++
++        prep = self._orch("teams", "prepare", "--json")
++        self.assertEqual(prep.returncode, 0, prep.stderr)
++        prep_data = json.loads(prep.stdout)
++        wt_path = Path(prep_data["teams"][0]["worktree_path"])
++        wt_plan = wt_path / "plans" / "alpha.md"
++        wt_ckpt = self._head(wt_path)
++
++        (wt_path / "src" / "alpha").mkdir(parents=True, exist_ok=True)
++        (wt_path / "src" / "alpha" / "mod.py").write_text("val = 1\n", encoding="utf-8")
++        self._verify_ok(cwd=wt_path, checkpoint=wt_ckpt, plan_path=wt_plan)
++
++        wt_io = self.base / "wt_io"
++        res = self._orch("review-input", "--task-id", "1", "--out-dir", str(wt_io), cwd=wt_path, plan_path=wt_plan)
++        self.assertEqual(res.returncode, 0, res.stderr)
++        excerpt_file = wt_io / "spec_excerpt.md"
++        self.assertTrue(excerpt_file.is_file())
++        self.assertEqual(excerpt_file.read_text(encoding="utf-8"), EXPECTED_EXCERPT_5_1_TO_6)
++
++    def test_record_review_rejects_partial_5_1_and_accepts_excerpt_or_full_ignoring_whitespace(self) -> None:
++        (self.repo / "app.py").write_text("x = 1\n", encoding="utf-8")
++        self._verify_ok()
++        self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io)).returncode, 0)
++        diff_file = self.io / "diff.patch"
++        out = self.io / "approve.txt"
++        out.write_text("Looks good.\nDECISION: APPROVE\n", encoding="utf-8")
++
++        # Partial subset of ### 5.1 (1 line) must be rejected with exit 4 and mention spec_excerpt.md
++        partial_spec = self.io / "partial_spec.md"
++        partial_spec.write_text("- [ ] **GATE-31**: 要件1\n", encoding="utf-8")
++        res_partial = self._orch(
++            "record-review",
++            "--task-id",
++            "1",
++            "--checker-output",
++            str(out),
++            "--diff-file",
++            str(diff_file),
++            "--spec-file",
++            str(partial_spec),
++            "--maker-model",
++            "gemini-3.8-flash",
++            "--checker-model",
++            "claude-opus-5-5-medium",
++        )
++        self.assertEqual(res_partial.returncode, 4, res_partial.stderr)
++        self.assertTrue(
++            res_partial.stderr.startswith("CHECKER_POLICY_VIOLATION:"),
++            f"Unexpected stderr: {res_partial.stderr!r}",
++        )
++        self.assertIn("spec_excerpt.md", res_partial.stderr)
++
++        # Stripped excerpt is accepted
++        stripped_excerpt = self.io / "stripped_excerpt.md"
++        stripped_excerpt.write_text("\n  " + EXPECTED_EXCERPT_5_1_TO_6.strip() + "  \n", encoding="utf-8")
++        res_excerpt = self._orch(
++            "record-review",
++            "--task-id",
++            "1",
++            "--checker-output",
++            str(out),
++            "--diff-file",
++            str(diff_file),
++            "--spec-file",
++            str(stripped_excerpt),
++            "--maker-model",
++            "gemini-3.8-flash",
++            "--checker-model",
++            "claude-opus-5-5-medium",
++        )
++        self.assertEqual(res_excerpt.returncode, 0, res_excerpt.stderr)
++
++        # Re-verify so we can test full SPEC.md (stripped)
++        self._verify_ok()
++        self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io)).returncode, 0)
++        stripped_full = self.io / "stripped_full.md"
++        stripped_full.write_text(SPEC_WITH_5_1_AND_6.strip(), encoding="utf-8")
++        res_full = self._orch(
++            "record-review",
++            "--task-id",
++            "1",
++            "--checker-output",
++            str(out),
++            "--diff-file",
++            str(diff_file),
++            "--spec-file",
++            str(stripped_full),
++            "--maker-model",
++            "gemini-3.8-flash",
++            "--checker-model",
++            "claude-opus-5-5-medium",
++        )
++        self.assertEqual(res_full.returncode, 0, res_full.stderr)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_gate5_review_evidence.py b/tests/test_gate5_review_evidence.py
+index 0aee6c8..8fa6c39 100644
+--- a/tests/test_gate5_review_evidence.py
++++ b/tests/test_gate5_review_evidence.py
+@@ -138,8 +138,7 @@ class TestGate5ReviewEvidence(unittest.TestCase):
+         self._verify_ok()
+         self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io)).returncode, 0)
+         diff_file = self.io / "diff.patch"
+-        spec_file = self.io / "spec.md"
+-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
++        spec_file = self.io / "spec_excerpt.md"
+ 
+         for body in ("No decision here\n", "DECISION: APPROVE\nDECISION: REJECT\n", "APPROVE: inline\n"):
+             out = self.io / "bad_review.txt"
+@@ -242,8 +241,7 @@ class TestGate5ReviewEvidence(unittest.TestCase):
+         self._verify_ok()
+         self.assertEqual(self._orch("review-input", "--task-id", "1", "--out-dir", str(self.io)).returncode, 0)
+         diff_file = self.io / "diff.patch"
+-        spec_file = self.io / "spec.md"
+-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
++        spec_file = self.io / "spec_excerpt.md"
+         out = self.io / "review.txt"
+         out.write_text("Needs work.\nDECISION: REJECT\n", encoding="utf-8")
+ 
+diff --git a/tests/test_phase90_step3_gate26.py b/tests/test_phase90_step3_gate26.py
+index b30334d..f56129e 100644
+--- a/tests/test_phase90_step3_gate26.py
++++ b/tests/test_phase90_step3_gate26.py
+@@ -82,8 +82,7 @@ class TestPhase90Step3Gate26(unittest.TestCase):
+         res = self._orch("review-input", "--task-id", "1", "--out-dir", str(io_dir))
+         self.assertEqual(res.returncode, 0, res.stderr)
+         diff_file = io_dir / "diff.patch"
+-        spec_file = io_dir / "spec.md"
+-        spec_file.write_text("- [ ] **APP-1**: `ok()` は True を返す。\n", encoding="utf-8")
++        spec_file = io_dir / "spec_excerpt.md"
+         out_file = io_dir / "review.txt"
+         out_file.write_text(checker_text, encoding="utf-8")
+         return out_file, diff_file, spec_file
+diff --git a/tests/test_team34_maker_delegates.py b/tests/test_team34_maker_delegates.py
+index 199fcee..56d520e 100644
+--- a/tests/test_team34_maker_delegates.py
++++ b/tests/test_team34_maker_delegates.py
+@@ -78,7 +78,6 @@ def _prepare_verified_review_inputs(repo: Path, checkpoint: str, task_id: str =
+     assert ri_res.returncode == 0, f"review-input failed: {ri_res.stderr}"
+ 
+     spec_file = review_dir / "spec_excerpt.md"
+-    spec_file.write_text("Implement feature X.\n", encoding="utf-8")
+ 
+     out_file = review_dir / "checker_output.txt"
+     out_file.write_text("All requirements satisfied.\nDECISION: APPROVE\n", encoding="utf-8")
+diff --git a/tests/test_team36_role_skills_and_sha256.py b/tests/test_team36_role_skills_and_sha256.py
+index 2e92ab7..44886ae 100644
+--- a/tests/test_team36_role_skills_and_sha256.py
++++ b/tests/test_team36_role_skills_and_sha256.py
+@@ -352,8 +352,7 @@ class TestTeam36ProfileSha256AndCli(unittest.TestCase):
+ 
+             checker_out = Path(tmp) / "checker.txt"
+             checker_out.write_text("Looks good.\n\nDECISION: APPROVE\n", encoding="utf-8")
+-            spec_file = Path(tmp) / "spec.md"
+-            spec_file.write_text("# SPEC\n", encoding="utf-8")
++            spec_file = review_dir / "spec_excerpt.md"
+             rr_res = _run_cli(
+                 wt_dir,
+                 "record-review",
+diff --git a/tests/test_team39_team_profile_owns_and_plan.py b/tests/test_team39_team_profile_owns_and_plan.py
+index 7218da4..a5771f1 100644
+--- a/tests/test_team39_team_profile_owns_and_plan.py
++++ b/tests/test_team39_team_profile_owns_and_plan.py
+@@ -95,7 +95,6 @@ class TestTeam39TeamProfileOwnsAndPlan(unittest.TestCase):
+             checker_out = review_dir / "checker_output.txt"
+             checker_out.write_text("Looks good.\nDECISION: APPROVE\n", encoding="utf-8")
+             spec_excerpt = review_dir / "spec_excerpt.md"
+-            spec_excerpt.write_text("# SPEC\n", encoding="utf-8")
+ 
+             self.assertEqual(
+                 main(
