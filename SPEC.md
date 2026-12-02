@@ -322,6 +322,10 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 案は、最後に起きたフェーズの新しい順に並べる。
   - 変えないもの（RPT-10）に、`docs/history/` の下のファイルを加える。
   - 上の要点（読む2つのファイル、10 フェーズ、「解決済みと見られるもの」の節、並べ方、`docs/history/` を変えないこと）をテストで確かめる。
+- [x] **RPT-13 Python 3.10 の読み込みの失敗の行（AUD-1026）**: `auto-dev failures`（RPT-9・RPT-11）の、検証のログからの失敗したテストのモジュールの読み取りで、unittest がテストのモジュールを読み込めなかったときの行を、Python のどの版の形でも、読み込めなかったモジュールの名前で記録する。
+  - Python 3.11 以降の形 `ERROR: test_foo (unittest.loader._FailedTest.test_foo)`: 括弧の中の最後の要素（`test_foo`。RPT-11 のとおり）。
+  - Python 3.10 の形 `ERROR: test_foo (unittest.loader._FailedTest)`（括弧の中が `unittest.loader._FailedTest` だけ）: 括弧の前の名前（`test_foo`）。
+  - どちらの形でも `unittest` を失敗したモジュールとして記録しない。ほかの行の読み方（並列の実行の `FAIL test_<名前> (` の行、`tests.` で始まる名前、それ以外の名前の最初の要素）は変えない。
 
 ### 4.5 BDL — 提出パッケージ（Evidence Bundle）
 
@@ -382,6 +386,9 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 範囲の外の変更がなければ、この見出しを置かない（依頼の形は変えない）。
   - 監査の入力を分けたとき（AUDIT-7）は、どの組の依頼にも同じ一覧を置く。
   - 監査の記録（`audit_stage.json`）に、範囲の外で変わったファイルの数（`out_of_scope_files_count`）を残す。
+- [x] **AUDIT-12 監査の記録の置き場所**: 独立監査（AUDIT-1）の記録 `audit_stage.json` を、成功のときも失敗のとき（AUDIT-9）も、Evidence の記録と同じ関数 `resolve_evidence_records_dir`（BDL-5。通常のリポジトリでは `.git/nightly_evidence/records/`、worktree では `.dev/evidence/`）が返すディレクトリに書く（なければ作る）。
+  - 理由: 今は `.git/nightly_evidence/records/` が「まだないとき」に `.dev/evidence/records/` に書く。Bundle（BDL-5）とレポートはまず `resolve_evidence_records_dir` を読むので、Phase 97 で記録を退かせた後に監査を実行したとき、監査の記録が Bundle に入らなかった（Tasks Audited 0、INTEGRITY_ONLY）。
+  - 読む側（レポート、`brief`）が古い置き場所も探すことは変えない。
 
 ### 4.7 SBX — 候補テストの隔離実行
 
@@ -898,19 +905,29 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 98 は、Phase 97 の監査の指摘と、完了後の確認で見つかった記録の置き場所のずれを直す。影響分析と設計の判断は docs/contracts/phase98.md を参照。 -->
+     Phase 99 は、v0.12 の後半の L の3つ目。影響分析と設計の判断は docs/contracts/phase99.md を参照。 -->
 
-### 5.1 Phase 98 — Python 3.10 の読み込みの失敗の行と、監査の記録の置き場所
+### 5.1 Phase 99 — 独立監査の指摘と人間の判定を、失敗の台帳に入れる（L）
 
-<!-- 2 つとも小さな修正。L の次（監査の指摘を台帳に入れる）は Phase 99 で行う。影響分析と設計の判断は docs/contracts/phase98.md を参照。 -->
+<!-- /nightly-learn の2回目（Phase 97 の後）で、Phase 89 以降の欠陥は主にフェーズの後の独立監査で見つかり、台帳がそれを集めていないと分かった（IDEA-067）。
+     人間の判定（本物か誤検知か、どこで直したか）は、今はメモと BACKLOG からの削除でしか残っていない。判定を書くコマンドを加え、台帳とスキルが指摘と判定を読む。影響分析と設計の判断は docs/contracts/phase99.md を参照。 -->
 
-- [ ] **RPT-13 Python 3.10 の読み込みの失敗の行（AUD-1026）**: `auto-dev failures`（RPT-9・RPT-11）の、検証のログからの失敗したテストのモジュールの読み取りで、unittest がテストのモジュールを読み込めなかったときの行を、Python のどの版の形でも、読み込めなかったモジュールの名前で記録する。
-  - Python 3.11 以降の形 `ERROR: test_foo (unittest.loader._FailedTest.test_foo)`: 括弧の中の最後の要素（`test_foo`。RPT-11 のとおり）。
-  - Python 3.10 の形 `ERROR: test_foo (unittest.loader._FailedTest)`（括弧の中が `unittest.loader._FailedTest` だけ）: 括弧の前の名前（`test_foo`）。
-  - どちらの形でも `unittest` を失敗したモジュールとして記録しない。ほかの行の読み方（並列の実行の `FAIL test_<名前> (` の行、`tests.` で始まる名前、それ以外の名前の最初の要素）は変えない。
-- [ ] **AUDIT-12 監査の記録の置き場所**: 独立監査（AUDIT-1）の記録 `audit_stage.json` を、成功のときも失敗のとき（AUDIT-9）も、Evidence の記録と同じ関数 `resolve_evidence_records_dir`（BDL-5。通常のリポジトリでは `.git/nightly_evidence/records/`、worktree では `.dev/evidence/`）が返すディレクトリに書く（なければ作る）。
-  - 理由: 今は `.git/nightly_evidence/records/` が「まだないとき」に `.dev/evidence/records/` に書く。Bundle（BDL-5）とレポートはまず `resolve_evidence_records_dir` を読むので、Phase 97 で記録を退かせた後に監査を実行したとき、監査の記録が Bundle に入らなかった（Tasks Audited 0、INTEGRITY_ONLY）。
-  - 読む側（レポート、`brief`）が古い置き場所も探すことは変えない。
+- [ ] **AUDIT-13 監査の指摘への人間の判定**: `auto-dev audit-verdict <指摘の ID> --verdict {real,false_positive} [--fixed-in <文字列>] [--note <文字列>]` を加える。
+  - 指摘の記録（`.dev/audit/findings/<指摘の ID>.json`。監査の振り分け（AUDIT-3）で AuditStore が書く）があることを確かめ、`.dev/audit/verdicts.jsonl` の末尾に1行（JSON。`finding_id`・`verdict`・`fixed_in`・`note`・`recorded_at`（UTC の ISO 8601））を足す。ファイルやディレクトリがなければ作る。書いた行を標準出力に出し、終了コード 0。
+  - 指摘の記録がない ID、`real`・`false_positive` のほかの判定は、何も書かずに理由を標準エラーに出し、終了コード 1（判定の値は引数の解析でも拒んでよい）。
+  - 指摘の記録と再現テスト（AuditStore が不変として扱うもの）は変えない。同じ ID に何度でも書け、読む側は最後の行をその ID の判定とする。
+  - 処理は `src/auto_developer/audit/verdicts.py` に置き（判定を書く関数と、ID ごとの最後の判定を読む関数）、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
+- [ ] **RPT-14 台帳に監査の指摘と判定を入れる**: `auto-dev failures`（RPT-9）の台帳に、次を加える。記録のファイルを読むだけで git を呼ばないこと、終了コードが 0 であることは変えない。
+  - `audit_stages`: イベント（RPT-3）の `audit_stage` ごとに、フェーズ・`head`・`status`・`findings_by_severity`。指摘が0件の監査も挙がる。
+  - `audit_findings`: `.dev/audit/findings/*.json` の指摘ごとに、`finding_id`・`severity`・`status`・`location`・`spec_reference`・`description`（先頭の 500 文字まで）と、フェーズ（指摘の `target_commit` と `head` が一致する `audit_stage` のイベントのフェーズ。なければ `unknown`）と、AUDIT-13 の最後の判定（`verdict`・`fixed_in`・`note`。判定がなければ null）。
+  - `counts` に `audit_findings`・`audit_real`・`audit_false_positive`・`audit_unjudged`（判定のないもの）を、`recency`（RPT-11）に `audit_finding` を加える。
+  - `--phase` を指定したときは、`audit_stages` と `audit_findings` もそのフェーズに絞る。
+  - 人が読む要約に、監査の節（判定ごとの数と、判定のない指摘の ID とフェーズ。最大 10 件）を加える。
+- [ ] **RPT-15 `/nightly-learn` で監査の指摘を扱う**: `skills/nightly-learn/SKILL.md` の手順に、次を加える。
+  - 台帳の `audit_findings` のうち、判定が `real` のものを、ほかの失敗と同じようにまとめの材料にする（最後に起きたフェーズは指摘のフェーズ）。`fixed_in` が、準備（SPEC・計画・契約書）の書き漏らしを示すものは、準備の側の失敗としてまとめる。
+  - 判定が `false_positive` のものが2つ以上の別のフェーズで同じ種類なら、監査役への依頼（監査の範囲・依頼の文）への対策の案として、同じ優先順位で案を出す。
+  - 判定のない指摘は、案の材料にせず、`.dev/learn/proposals.md` の「判定のない監査の指摘」の節に1行ずつ（ID、フェーズ、場所）挙げ、`auto-dev audit-verdict` で判定を記録するよう人間に求める。
+  - 上の要点（`audit_findings`、`real`・`false_positive` の扱い、「判定のない監査の指摘」の節、`auto-dev audit-verdict`）をテストで確かめる。
 
 ## 6. スコープ外
 
