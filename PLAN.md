@@ -70,7 +70,7 @@
 ## ステップ
 - [x] 1. `auto-dev audit-verdict <ID> --verdict {real,false_positive}` で、指摘への人間の判定を `.dev/audit/verdicts.jsonl` に足し、指摘の記録がない ID は終了コード 1 で拒む。`docs/cli.md` を作り直す（Red: `audit-verdict` のサブコマンドがない）（AUDIT-13）
 - [x] 2. `auto-dev failures` の台帳に、`audit_stages`・`audit_findings`（フェーズと最後の判定つき）、`counts` の監査の数、`recency` の `audit_finding`、要約の監査の節を加える（Red: 台帳に `audit_findings` がない）（RPT-14）
-- [ ] 3. `skills/nightly-learn/SKILL.md` に、`audit_findings` の `real` を材料にし、`false_positive` の繰り返しには監査役への依頼の案を出し、判定のない指摘は「判定のない監査の指摘」の節に挙げて `auto-dev audit-verdict` を求める手順を加える（Red: スキルに `audit_findings` がない）（RPT-15）
+- [x] 3. `skills/nightly-learn/SKILL.md` に、`audit_findings` の `real` を材料にし、`false_positive` の繰り返しには監査役への依頼の案を出し、判定のない指摘は「判定のない監査の指摘」の節に挙げて `auto-dev audit-verdict` を求める手順を加える（Red: スキルに `audit_findings` がない）（RPT-15）
 
 
 ## 止まっていること・判断待ち

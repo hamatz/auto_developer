@@ -23,8 +23,12 @@ When the user runs `/nightly-learn`:
    - `docs/history/LESSONS-mechanized.md` (lessons now enforced mechanically; skip if missing)
    - `docs/history/BACKLOG-done.md` (completed backlog items; skip if missing)
 
-2. **Group Recurring Failures**:
+2. **Group Recurring Failures & Audit Findings**:
    - Identify failure patterns of the same kind occurring across **two or more (2つ以上)** distinct tasks or phases.
+   - Include `audit_findings` from `.dev/learn/failures.json` according to their `verdict`:
+     - **`real`**: Treat as failure material alongside other failures (use the finding's `phase` as its latest phase). If `fixed_in` (or `note`) indicates an omission in preparation (`SPEC.md`, plan, or contract / 準備: SPEC・計画・契約書), group it as a preparation-side failure (準備の側の失敗).
+     - **`false_positive`**: If findings of the same kind occur across **two or more (2つ以上)** distinct phases, group them and propose countermeasures for the auditor instructions/scope (監査役への依頼: 監査の範囲・依頼の文) using the same priority order in Step 3.
+     - **Unjudged (`verdict` is `null` / 判定のない指摘)**: Do **not** use as proposal material. Instead, list them one line per finding (`finding_id`, `phase`, `location`) under the `判定のない監査の指摘` section in `.dev/learn/proposals.md`, and prompt the human to record verdicts with `auto-dev audit-verdict`.
    - For each group, cite concrete evidence:
      - Phase(s), including the **latest phase** (`phase` of the most recent record in the ledger for this group)
      - Task(s)
