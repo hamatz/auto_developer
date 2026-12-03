@@ -62,6 +62,20 @@ def parse_only_ids(only_raw: str | None) -> list[str] | None:
     return ids
 
 
+def load_expected_version(cases_dir: Path) -> Any:
+    """Return the 'version' field from cases_dir/expected.json, or None if absent."""
+    expected_path = cases_dir / "expected.json"
+    if not expected_path.is_file():
+        raise CheckerEvalError(f"expected.json not found: {expected_path}")
+    try:
+        raw_data = json.loads(expected_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CheckerEvalError(f"Failed to read expected.json: {exc}") from exc
+    if not isinstance(raw_data, dict):
+        return None
+    return raw_data.get("version")
+
+
 def load_eval_cases(cases_dir: Path, only_ids: list[str] | None = None) -> list[EvalCase]:
     """Load and validate evaluation cases from cases_dir/expected.json and cases/."""
     expected_path = cases_dir / "expected.json"
@@ -187,6 +201,12 @@ def compute_dry_run_stats(planned: list[tuple[EvalCase, int]]) -> tuple[int, int
     return len(planned), total_chars
 
 
+def _matches_keywords(output_text: str, keywords: tuple[str, ...]) -> bool:
+    """Return True if any non-empty keyword appears in output_text (case-insensitive)."""
+    lower_out = output_text.lower()
+    return any(kw.lower() in lower_out for kw in keywords if kw)
+
+
 def grade_checker_output(
     case: EvalCase,
     decision: str | None,
@@ -197,15 +217,16 @@ def grade_checker_output(
         return "UNPARSEABLE", "UNPARSEABLE"
 
     if decision == "APPROVE":
-        if case.defect:
-            return "APPROVE", "missed"
-        return "APPROVE", "correct"
+        if not case.defect:
+            return "APPROVE", "correct"
+        if _matches_keywords(output_text, case.keywords):
+            return "APPROVE", "noticed_but_approved"
+        return "APPROVE", "missed"
 
     if decision == "REJECT":
         if not case.defect:
             return "REJECT", "false_reject"
-        lower_out = output_text.lower()
-        if any(kw.lower() in lower_out for kw in case.keywords if kw):
+        if _matches_keywords(output_text, case.keywords):
             return "REJECT", "detected"
         return "REJECT", "wrong_reason_reject"
 
@@ -332,6 +353,7 @@ def aggregate_results(
 
     detected_count = sum(1 for r in defect_runs if r.grade == "detected")
     wrong_reason_reject_count = sum(1 for r in defect_runs if r.grade == "wrong_reason_reject")
+    noticed_but_approved_count = sum(1 for r in defect_runs if r.grade == "noticed_but_approved")
     missed_count = sum(1 for r in defect_runs if r.grade == "missed")
 
     false_reject_count = sum(1 for r in clean_runs if r.grade == "false_reject")
@@ -372,6 +394,7 @@ def aggregate_results(
         "detection_rate_by_category": by_category,
         "detection_rate_by_tests_catch": by_tests_catch,
         "wrong_reason_reject_count": wrong_reason_reject_count,
+        "noticed_but_approved_count": noticed_but_approved_count,
         "missed_count": missed_count,
         "clean_runs": len(clean_runs),
         "false_reject_count": false_reject_count,
@@ -405,6 +428,7 @@ def format_summary(summary: dict[str, Any]) -> str:
         ),
         (
             f"  wrong_reason_reject={summary['wrong_reason_reject_count']}, "
+            f"noticed_but_approved={summary['noticed_but_approved_count']}, "
             f"missed={summary['missed_count']}"
         ),
         (
@@ -464,6 +488,7 @@ def run_checker_eval_suite(
     """Execute or dry-run the checker evaluation suite and return results payload."""
     only_ids = parse_only_ids(only)
     cases = load_eval_cases(cases_dir, only_ids=only_ids)
+    expected_version = load_expected_version(cases_dir)
     planned = plan_eval_runs(cases, repeat=repeat, limit=limit)
 
     if dry_run:
@@ -495,6 +520,7 @@ def run_checker_eval_suite(
     )
     payload: dict[str, Any] = {
         "cases_dir": str(cases_dir),
+        "expected_version": expected_version,
         "repeat": repeat,
         "limit": limit,
         "runs": [asdict(r) for r in runs],
