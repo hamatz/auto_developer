@@ -1,0 +1,398 @@
+diff --git a/PLAN.md b/PLAN.md
+index 19ef57d..9a0e538 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -68,7 +68,7 @@
+ - 免疫テスト（`tests/immunity/**`）は変更しない。
+ 
+ ## ステップ
+-- [ ] 1. `src/auto_developer/record_io.py` の `read_text_lenient` を置き、`learning.py` と `audit/verdicts.py` の記録のファイルの読み込みをすべてこれにし、ほかの方法で読まないことを静的なテストで確かめる（Red: `verdicts.jsonl` の UTF-8 でないバイトで `auto-dev failures` が落ちる）（RPT-16）
++- [x] 1. `src/auto_developer/record_io.py` の `read_text_lenient` を置き、`learning.py` と `audit/verdicts.py` の記録のファイルの読み込みをすべてこれにし、ほかの方法で読まないことを静的なテストで確かめる（Red: `verdicts.jsonl` の UTF-8 でないバイトで `auto-dev failures` が落ちる）（RPT-16）
+ - [ ] 2. 監査の依頼を組み立てるとき、SPEC の本文・差分・範囲外のパス・ほかの組のパスを1回の置き換えで入れ、`{git_diff}` などの文字を含んでいても置き換えない（Red: `{git_diff}` を含むパスが差分に置き換わる）（AUDIT-14）
+ - [ ] 3. `skills/nightly-learn/SKILL.md` に、BACKLOG の「見送り」の項目と同じ対策は案にせず「人間が見送ったもの」の節に挙げる手順を加える（Red: スキルに「人間が見送ったもの」がない）（RPT-17）
+ 
+diff --git a/src/auto_developer/audit/verdicts.py b/src/auto_developer/audit/verdicts.py
+index dbe1f7c..8d89a52 100644
+--- a/src/auto_developer/audit/verdicts.py
++++ b/src/auto_developer/audit/verdicts.py
+@@ -7,6 +7,8 @@ from datetime import datetime, timezone
+ from pathlib import Path
+ from typing import Any
+ 
++from auto_developer.record_io import read_text_lenient
++
+ VALID_VERDICTS: frozenset[str] = frozenset({"real", "false_positive"})
+ 
+ 
+@@ -62,11 +64,12 @@ def record_audit_verdict(
+ def load_latest_verdicts(repo_dir: Path | str) -> dict[str, dict[str, Any]]:
+     """`.dev/audit/verdicts.jsonl` から ID ごとの最後の判定を読み込む。"""
+     verdicts_path = Path(repo_dir) / ".dev" / "audit" / "verdicts.jsonl"
+-    if not verdicts_path.is_file():
++    text = read_text_lenient(verdicts_path)
++    if text is None:
+         return {}
+ 
+     latest: dict[str, dict[str, Any]] = {}
+-    for raw_line in verdicts_path.read_text(encoding="utf-8").splitlines():
++    for raw_line in text.splitlines():
+         line = raw_line.strip()
+         if not line:
+             continue
+diff --git a/src/auto_developer/learning.py b/src/auto_developer/learning.py
+index f3b2832..3d539b3 100644
+--- a/src/auto_developer/learning.py
++++ b/src/auto_developer/learning.py
+@@ -10,6 +10,7 @@ from typing import Any
+ 
+ from auto_developer.audit.verdicts import load_latest_verdicts
+ from auto_developer.dispatcher import strip_html_comments_preserving_lines
++from auto_developer.record_io import read_text_lenient
+ 
+ _CHECKER_DECISION_LINE_RE = re.compile(
+     r"^\s*(?:DECISION:\s*)?(APPROVE|REJECT)\s*$",
+@@ -83,14 +84,10 @@ def _phase_sort_key(phase_name: str) -> tuple[int, int, str]:
+ 
+ 
+ def _extract_current_phase_from_plan(plan_path: Path) -> tuple[int | None, str]:
+-    try:
+-        if not plan_path.is_file():
+-            return None, "unknown"
+-        text = strip_html_comments_preserving_lines(
+-            plan_path.read_text(encoding="utf-8", errors="replace")
+-        )
+-    except OSError:
++    raw = read_text_lenient(plan_path)
++    if raw is None:
+         return None, "unknown"
++    text = strip_html_comments_preserving_lines(raw)
+ 
+     in_goal = False
+     for line in text.splitlines():
+@@ -112,14 +109,10 @@ def count_procedure_lines(plan_path: Path) -> dict[str, int]:
+     """計画ファイルの `## 作業手順` 節にある【機械】と【手順】の行数を数える。"""
+     mechanical = 0
+     procedure = 0
+-    try:
+-        if not plan_path.is_file():
+-            return {"mechanical": 0, "procedure": 0, "total": 0}
+-        text = strip_html_comments_preserving_lines(
+-            plan_path.read_text(encoding="utf-8", errors="replace")
+-        )
+-    except OSError:
++    raw = read_text_lenient(plan_path)
++    if raw is None:
+         return {"mechanical": 0, "procedure": 0, "total": 0}
++    text = strip_html_comments_preserving_lines(raw)
+ 
+     in_section = False
+     for line in text.splitlines():
+@@ -146,12 +139,10 @@ def _collect_event_failures(
+     verify_failures: list[dict[str, Any]] = []
+     rollbacks: list[dict[str, Any]] = []
+ 
+-    try:
+-        if not events_path.is_file():
+-            return checker_rejects, verify_failures, rollbacks
+-        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
+-    except OSError:
++    text = read_text_lenient(events_path)
++    if text is None:
+         return checker_rejects, verify_failures, rollbacks
++    raw_lines = text.splitlines()
+ 
+     for line in raw_lines:
+         stripped = line.strip()
+@@ -216,12 +207,10 @@ def _collect_audit_stages(
+     audit_stages: list[dict[str, Any]] = []
+     head_to_phase: dict[str, str] = {}
+ 
+-    try:
+-        if not events_path.is_file():
+-            return audit_stages, head_to_phase
+-        raw_lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
+-    except OSError:
++    text = read_text_lenient(events_path)
++    if text is None:
+         return audit_stages, head_to_phase
++    raw_lines = text.splitlines()
+ 
+     for line in raw_lines:
+         stripped = line.strip()
+@@ -271,9 +260,12 @@ def _collect_audit_findings(
+     findings: list[dict[str, Any]] = []
+ 
+     for finding_file in sorted(findings_dir.glob("*.json")):
++        raw = read_text_lenient(finding_file)
++        if raw is None:
++            continue
+         try:
+-            data = json.loads(finding_file.read_text(encoding="utf-8", errors="replace"))
+-        except (OSError, json.JSONDecodeError):
++            data = json.loads(raw)
++        except json.JSONDecodeError:
+             continue
+         if not isinstance(data, dict):
+             continue
+@@ -345,11 +337,8 @@ def _iter_evidence_dirs(
+ 
+ 
+ def _extract_checker_excerpt(output_path: Path) -> str:
+-    try:
+-        if not output_path.is_file():
+-            return ""
+-        text = output_path.read_text(encoding="utf-8", errors="replace")
+-    except OSError:
++    text = read_text_lenient(output_path)
++    if text is None:
+         return ""
+ 
+     lines = text.splitlines()
+@@ -374,9 +363,12 @@ def _collect_review_history_rejects(
+         if not reviews_dir.is_dir():
+             continue
+         for review_file in sorted(reviews_dir.glob("task_*/history/*/review.json")):
++            raw = read_text_lenient(review_file)
++            if raw is None:
++                continue
+             try:
+-                data = json.loads(review_file.read_text(encoding="utf-8", errors="replace"))
+-            except (OSError, json.JSONDecodeError):
++                data = json.loads(raw)
++            except json.JSONDecodeError:
+                 continue
+             if not isinstance(data, dict) or data.get("decision") != "REJECT":
+                 continue
+@@ -446,10 +438,10 @@ def _collect_verify_log_failures(
+         if not logs_dir.is_dir():
+             continue
+         for log_file in sorted(logs_dir.glob("task_*/attempt_*.txt")):
+-            try:
+-                lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()
+-            except OSError:
++            text = read_text_lenient(log_file)
++            if text is None:
+                 continue
++            lines = text.splitlines()
+ 
+             exit_code: str | None = None
+             task_id = log_file.parent.name.removeprefix("task_")
+diff --git a/src/auto_developer/record_io.py b/src/auto_developer/record_io.py
+new file mode 100644
+index 0000000..2d656cf
+--- /dev/null
++++ b/src/auto_developer/record_io.py
+@@ -0,0 +1,19 @@
++"""RPT-16: 記録ファイルの寛容な読み込みユーティリティ。"""
++
++from __future__ import annotations
++
++from pathlib import Path
++
++
++def read_text_lenient(path: Path | str) -> str | None:
++    """記録ファイルを UTF-8 として読み、ない・読めないときは None を返す。
++
++    UTF-8 として不正なバイト列は置換文字（U+FFFD）に置き換え、例外にしない。
++    """
++    p = Path(path)
++    try:
++        if not p.is_file():
++            return None
++        return p.read_text(encoding="utf-8", errors="replace")
++    except FileNotFoundError:
++        return None
+diff --git a/tests/test_rpt16_record_io.py b/tests/test_rpt16_record_io.py
+new file mode 100644
+index 0000000..d0a80d2
+--- /dev/null
++++ b/tests/test_rpt16_record_io.py
+@@ -0,0 +1,188 @@
++"""RPT-16: record_io.read_text_lenient と台帳・判定読み込みの寛容性・静的検査テスト。"""
++
++from __future__ import annotations
++
++import ast
++import io
++import json
++import sys
++import tempfile
++import unittest
++from contextlib import redirect_stdout
++from pathlib import Path
++
++_REPO_ROOT = Path(__file__).resolve().parent.parent
++_SRC_DIR = _REPO_ROOT / "src"
++if str(_SRC_DIR) not in sys.path:
++    sys.path.insert(0, str(_SRC_DIR))
++
++from auto_developer.cli import main
++
++
++def _write_finding(root: Path, finding_id: str, *, severity: str = "P1") -> None:
++    findings_dir = root / ".dev" / "audit" / "findings"
++    findings_dir.mkdir(parents=True, exist_ok=True)
++    payload = {
++        "finding_id": finding_id,
++        "severity": severity,
++        "spec_reference": "RPT-16",
++        "location": "src/mod.py:1",
++        "description": f"desc for {finding_id}",
++        "reproduction_test_code": "assert False",
++        "status": "REPORTED",
++        "target_commit": None,
++    }
++    (findings_dir / f"{finding_id}.json").write_text(
++        json.dumps(payload, ensure_ascii=False),
++        encoding="utf-8",
++    )
++
++
++class TestRPT16ReadTextLenient(unittest.TestCase):
++    """record_io.read_text_lenient の単体テスト。"""
++
++    def test_missing_and_directory_return_none(self) -> None:
++        from auto_developer.record_io import read_text_lenient
++
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            self.assertIsNone(read_text_lenient(root / "missing.txt"))
++            subdir = root / "subdir"
++            subdir.mkdir()
++            self.assertIsNone(read_text_lenient(subdir))
++
++    def test_invalid_utf8_bytes_are_replaced(self) -> None:
++        from auto_developer.record_io import read_text_lenient
++
++        with tempfile.TemporaryDirectory() as tmp:
++            p = Path(tmp) / "bad.txt"
++            p.write_bytes(b"ok-\xff\xfe-end\n")
++            result = read_text_lenient(p)
++            self.assertIsNotNone(result)
++            assert result is not None
++            self.assertIn("ok-", result)
++            self.assertIn("-end", result)
++            self.assertIn("\ufffd", result)
++
++
++class TestRPT16FailuresWithBadVerdicts(unittest.TestCase):
++    """verdicts.jsonl に不正バイトや不正 JSON があっても auto-dev failures が落ちない。"""
++
++    def test_auto_dev_failures_tolerates_non_utf8_and_invalid_json_in_verdicts(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            (root / ".git" / "nightly_evidence").mkdir(parents=True, exist_ok=True)
++            _write_finding(root, "AUD-201")
++            _write_finding(root, "AUD-202")
++
++            verdicts_path = root / ".dev" / "audit" / "verdicts.jsonl"
++            verdicts_path.parent.mkdir(parents=True, exist_ok=True)
++            valid_line = json.dumps(
++                {
++                    "finding_id": "AUD-201",
++                    "verdict": "real",
++                    "fixed_in": "abc1234",
++                    "note": "confirmed",
++                    "recorded_at": "2026-12-02T00:00:00+00:00",
++                }
++            ).encode("utf-8")
++            verdicts_path.write_bytes(
++                b"\xff\xfe{not-utf8-and-not-json\n"
++                + b"{broken json\n"
++                + valid_line
++                + b"\n"
++            )
++
++            buf = io.StringIO()
++            with redirect_stdout(buf):
++                rc = main(["--work-dir", str(root), "failures", "--json"])
++
++            self.assertEqual(rc, 0)
++            data = json.loads(buf.getvalue())
++            self.assertEqual(data["counts"]["audit_findings"], 2)
++            self.assertEqual(data["counts"]["audit_real"], 1)
++            self.assertEqual(data["counts"]["audit_unjudged"], 1)
++
++            by_id = {f["finding_id"]: f for f in data["audit_findings"]}
++            self.assertEqual(by_id["AUD-201"]["verdict"], "real")
++            self.assertEqual(by_id["AUD-201"]["fixed_in"], "abc1234")
++            self.assertIsNone(by_id["AUD-202"]["verdict"])
++
++    def test_verdicts_as_directory_returns_empty_and_exit_zero(self) -> None:
++        from auto_developer.audit.verdicts import load_latest_verdicts
++
++        with tempfile.TemporaryDirectory() as tmp:
++            root = Path(tmp)
++            (root / ".git" / "nightly_evidence").mkdir(parents=True, exist_ok=True)
++            _write_finding(root, "AUD-301")
++            (root / ".dev" / "audit" / "verdicts.jsonl").mkdir(parents=True, exist_ok=True)
++
++            self.assertEqual(load_latest_verdicts(root), {})
++            buf = io.StringIO()
++            with redirect_stdout(buf):
++                rc = main(["--work-dir", str(root), "failures", "--json"])
++            self.assertEqual(rc, 0)
++
++
++class TestRPT16StaticAstReadPolicy(unittest.TestCase):
++    """learning.py と audit/verdicts.py が read_text_lenient 以外でファイルを読まないことを AST で検証。"""
++
++    def _find_forbidden_reads(
++        self,
++        path: Path,
++        *,
++        allow_append_open_in_func: str | None = None,
++    ) -> list[str]:
++        source = path.read_text(encoding="utf-8")
++        tree = ast.parse(source, filename=str(path))
++        violations: list[str] = []
++
++        # Track parent function name for each node
++        parent_func: dict[int, str | None] = {}
++
++        def _visit(node: ast.AST, current_func: str | None) -> None:
++            parent_func[id(node)] = current_func
++            next_func = node.name if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else current_func
++            for child in ast.iter_child_nodes(node):
++                _visit(child, next_func)
++
++        _visit(tree, None)
++
++        for node in ast.walk(tree):
++            if not isinstance(node, ast.Call):
++                continue
++            func = node.func
++            if isinstance(func, ast.Name) and func.id == "open":
++                violations.append(f"line {node.lineno}: builtin open()")
++            elif isinstance(func, ast.Attribute) and func.attr in {"read_text", "read_bytes", "open"}:
++                if (
++                    func.attr == "open"
++                    and allow_append_open_in_func is not None
++                    and parent_func.get(id(node)) == allow_append_open_in_func
++                    and node.args
++                    and isinstance(node.args[0], ast.Constant)
++                    and node.args[0].value == "a"
++                ):
++                    continue
++                violations.append(f"line {node.lineno}: .{func.attr}()")
++
++        return violations
++
++    def test_learning_uses_only_read_text_lenient(self) -> None:
++        learning_path = _SRC_DIR / "auto_developer" / "learning.py"
++        violations = self._find_forbidden_reads(learning_path)
++        self.assertEqual(violations, [], f"Forbidden file reads in learning.py: {violations}")
++        self.assertIn("read_text_lenient", learning_path.read_text(encoding="utf-8"))
++
++    def test_verdicts_uses_only_read_text_lenient_for_reading(self) -> None:
++        verdicts_path = _SRC_DIR / "auto_developer" / "audit" / "verdicts.py"
++        violations = self._find_forbidden_reads(
++            verdicts_path,
++            allow_append_open_in_func="record_audit_verdict",
++        )
++        self.assertEqual(violations, [], f"Forbidden file reads in verdicts.py: {violations}")
++        self.assertIn("read_text_lenient", verdicts_path.read_text(encoding="utf-8"))
++
++
++if __name__ == "__main__":
++    unittest.main()

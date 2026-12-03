@@ -1,0 +1,77 @@
+diff --git a/PLAN.md b/PLAN.md
+index 36318fe..937c5db 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -70,7 +70,7 @@
+ ## ステップ
+ - [x] 1. `auto-dev audit-verdict <ID> --verdict {real,false_positive}` で、指摘への人間の判定を `.dev/audit/verdicts.jsonl` に足し、指摘の記録がない ID は終了コード 1 で拒む。`docs/cli.md` を作り直す（Red: `audit-verdict` のサブコマンドがない）（AUDIT-13）
+ - [x] 2. `auto-dev failures` の台帳に、`audit_stages`・`audit_findings`（フェーズと最後の判定つき）、`counts` の監査の数、`recency` の `audit_finding`、要約の監査の節を加える（Red: 台帳に `audit_findings` がない）（RPT-14）
+-- [ ] 3. `skills/nightly-learn/SKILL.md` に、`audit_findings` の `real` を材料にし、`false_positive` の繰り返しには監査役への依頼の案を出し、判定のない指摘は「判定のない監査の指摘」の節に挙げて `auto-dev audit-verdict` を求める手順を加える（Red: スキルに `audit_findings` がない）（RPT-15）
++- [x] 3. `skills/nightly-learn/SKILL.md` に、`audit_findings` の `real` を材料にし、`false_positive` の繰り返しには監査役への依頼の案を出し、判定のない指摘は「判定のない監査の指摘」の節に挙げて `auto-dev audit-verdict` を求める手順を加える（Red: スキルに `audit_findings` がない）（RPT-15）
+ 
+ 
+ ## 止まっていること・判断待ち
+diff --git a/skills/nightly-learn/SKILL.md b/skills/nightly-learn/SKILL.md
+index 4bb0d55..da91ed9 100644
+--- a/skills/nightly-learn/SKILL.md
++++ b/skills/nightly-learn/SKILL.md
+@@ -23,8 +23,12 @@ When the user runs `/nightly-learn`:
+    - `docs/history/LESSONS-mechanized.md` (lessons now enforced mechanically; skip if missing)
+    - `docs/history/BACKLOG-done.md` (completed backlog items; skip if missing)
+ 
+-2. **Group Recurring Failures**:
++2. **Group Recurring Failures & Audit Findings**:
+    - Identify failure patterns of the same kind occurring across **two or more (2つ以上)** distinct tasks or phases.
++   - Include `audit_findings` from `.dev/learn/failures.json` according to their `verdict`:
++     - **`real`**: Treat as failure material alongside other failures (use the finding's `phase` as its latest phase). If `fixed_in` (or `note`) indicates an omission in preparation (`SPEC.md`, plan, or contract / 準備: SPEC・計画・契約書), group it as a preparation-side failure (準備の側の失敗).
++     - **`false_positive`**: If findings of the same kind occur across **two or more (2つ以上)** distinct phases, group them and propose countermeasures for the auditor instructions/scope (監査役への依頼: 監査の範囲・依頼の文) using the same priority order in Step 3.
++     - **Unjudged (`verdict` is `null` / 判定のない指摘)**: Use them as proposal material as well, and also list them one line per finding (`finding_id`, `phase`, `location`) under the `判定のない監査の指摘` section in `.dev/learn/proposals.md`, and prompt the human to record verdicts with `auto-dev audit-verdict`.
+    - For each group, cite concrete evidence:
+      - Phase(s), including the **latest phase** (`phase` of the most recent record in the ledger for this group)
+      - Task(s)
+diff --git a/tests/test_rpt15_nightly_learn_skill.py b/tests/test_rpt15_nightly_learn_skill.py
+new file mode 100644
+index 0000000..ff0248d
+--- /dev/null
++++ b/tests/test_rpt15_nightly_learn_skill.py
+@@ -0,0 +1,40 @@
++from __future__ import annotations
++
++import unittest
++from pathlib import Path
++
++ROOT_DIR = Path(__file__).resolve().parents[1]
++NIGHTLY_LEARN_SKILL = ROOT_DIR / "skills" / "nightly-learn" / "SKILL.md"
++
++
++class TestRpt15NightlyLearnSkill(unittest.TestCase):
++    """RPT-15: /nightly-learn スキルにおける監査の指摘（audit_findings）の扱いの検証。"""
++
++    def test_skill_treats_real_audit_findings_as_failure_material(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("audit_findings", text)
++        self.assertIn("real", text)
++        self.assertIn("fixed_in", text)
++        self.assertTrue(
++            "準備" in text or "preparation" in text.lower(),
++            "Must instruct to group preparation omissions indicated by fixed_in",
++        )
++
++    def test_skill_proposes_auditor_request_for_repeated_false_positives(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("false_positive", text)
++        self.assertTrue(
++            "監査役への依頼" in text or "auditor" in text.lower(),
++            "Must instruct to propose updates to auditor instructions/scope for repeated false_positive",
++        )
++
++    def test_skill_lists_unjudged_findings_and_requests_audit_verdict(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("判定のない監査の指摘", text)
++        self.assertIn("auto-dev audit-verdict", text)
++        for detail in ("finding_id", "phase", "location"):
++            self.assertIn(detail, text)
++
++
++if __name__ == "__main__":
++    unittest.main()

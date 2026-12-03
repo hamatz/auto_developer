@@ -1,0 +1,109 @@
+diff --git a/PLAN.md b/PLAN.md
+index ef0acd1..6b59eae 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -70,7 +70,7 @@
+ 
+ ## ステップ
+ - [x] 1. `auto-dev failures` の台帳で、`unittest.loader._FailedTest` の行から読み込めなかったテストのモジュールの名前を記録し、検証のログごとに `failed_section`・`kind` を、種類ごとに `recency`（`last_phase`・`phases_since_last`）を加え、`by_phase` と要約をフェーズの番号の順にする（Red: `_FailedTest` の行から `unittest` を記録し、`recency` がない）（RPT-11）
+-- [ ] 2. `skills/nightly-learn/SKILL.md` に、`docs/history/LESSONS-mechanized.md`・`docs/history/BACKLOG-done.md` を読み、まとめごとに最後に起きたフェーズとすでにある対策を書き、対策があって 10 フェーズ以上前のものは「解決済みと見られるもの」の節に挙げ、案を新しい順に並べる手順を加える（Red: スキルに `docs/history/LESSONS-mechanized.md` がない）（RPT-12）
++- [x] 2. `skills/nightly-learn/SKILL.md` に、`docs/history/LESSONS-mechanized.md`・`docs/history/BACKLOG-done.md` を読み、まとめごとに最後に起きたフェーズとすでにある対策を書き、対策があって 10 フェーズ以上前のものは「解決済みと見られるもの」の節に挙げ、案を新しい順に並べる手順を加える（Red: スキルに `docs/history/LESSONS-mechanized.md` がない）（RPT-12）
+ 
+ 
+ ## 止まっていること・判断待ち
+diff --git a/skills/nightly-learn/SKILL.md b/skills/nightly-learn/SKILL.md
+index 171d13b..4bb0d55 100644
+--- a/skills/nightly-learn/SKILL.md
++++ b/skills/nightly-learn/SKILL.md
+@@ -20,16 +20,20 @@ When the user runs `/nightly-learn`:
+    - `LESSONS.md`
+    - The plan file's workflow procedure section (`PLAN.md` or `plans/*.md` `## 作業手順`, especially `【手順】` lines)
+    - `BACKLOG.md`
++   - `docs/history/LESSONS-mechanized.md` (lessons now enforced mechanically; skip if missing)
++   - `docs/history/BACKLOG-done.md` (completed backlog items; skip if missing)
+ 
+ 2. **Group Recurring Failures**:
+    - Identify failure patterns of the same kind occurring across **two or more (2つ以上)** distinct tasks or phases.
+    - For each group, cite concrete evidence:
+-     - Phase(s)
++     - Phase(s), including the **latest phase** (`phase` of the most recent record in the ledger for this group)
+      - Task(s)
+      - Record path(s) / location(s) (e.g., review history, verify logs, events, or `LESSONS.md` entries)
++     - **Existing countermeasures** already in place (completed `[x]` requirements in `SPEC.md`, `【機械】` lines in plan files, or items in `docs/history/LESSONS-mechanized.md` / `docs/history/BACKLOG-done.md`)
+ 
+ 3. **Select One Countermeasure per Group (Strict Priority Order)**:
+-   Choose **one** countermeasure per group in the following priority order:
++   - If a group already has an existing countermeasure **and** its latest phase is **3 or more phases older** than the current phase, **do not emit a proposal** for it; instead list it as one line per group (group name, latest phase, existing countermeasure) under the `解決済みと見られるもの` section in `.dev/learn/proposals.md`.
++   - For all remaining groups, choose **one** countermeasure per group in the following priority order:
+    1. **Structure** (構造): Eliminate the failure mode by design.
+    2. **Types** (型): Prevent invalid states through types or schemas.
+    3. **Mechanical checks** (機械の検査): Enforce via linters, static tests, verification scripts (`scripts/verify_local.sh`), or `auto-dev` checks.
+@@ -39,6 +43,6 @@ When the user runs `/nightly-learn`:
+    - When proposing to promote a `【手順】` line to `【機械】`, explicitly quote the `【手順】` line and describe how to verify that the proposed mechanical check fails on an actual recorded deviation.
+ 
+ 4. **Write Proposals & Do Not Modify Existing Files**:
+-   - Write the resulting proposals to `.dev/learn/proposals.md`.
+-   - **Never modify** `SPEC.md`, plan files (`PLAN.md`, `plans/*.md`), `LESSONS.md`, `BACKLOG.md`, protected files (`.github/**`, `scripts/verify_local.sh`, `tests/immunity/**`, `teams.json`, `docs/designs/*.ir.json`), or any tests.
++   - Write the resulting proposals to `.dev/learn/proposals.md`, ordered **newest-first** by each group's latest phase.
++   - **Never modify** `SPEC.md`, plan files (`PLAN.md`, `plans/*.md`), `LESSONS.md`, `BACKLOG.md`, `docs/history/`, protected files (`.github/**`, `scripts/verify_local.sh`, `tests/immunity/**`, `teams.json`, `docs/designs/*.ir.json`), or any tests.
+    - This skill only drafts proposals; a human decides which proposals to adopt and turns them into requirements when preparing a later phase.
+diff --git a/tests/test_rpt12_nightly_learn_skill.py b/tests/test_rpt12_nightly_learn_skill.py
+new file mode 100644
+index 0000000..47a707e
+--- /dev/null
++++ b/tests/test_rpt12_nightly_learn_skill.py
+@@ -0,0 +1,54 @@
++from __future__ import annotations
++
++import unittest
++from pathlib import Path
++
++ROOT_DIR = Path(__file__).resolve().parents[1]
++NIGHTLY_LEARN_SKILL = ROOT_DIR / "skills" / "nightly-learn" / "SKILL.md"
++
++
++class TestRpt12NightlyLearnSkill(unittest.TestCase):
++    """RPT-12: /nightly-learn スキルの解決済み失敗の扱いと新しい順の検証。"""
++
++    def test_skill_reads_history_files_if_present(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("docs/history/LESSONS-mechanized.md", text)
++        self.assertIn("docs/history/BACKLOG-done.md", text)
++        self.assertTrue(
++            "skip" in text.lower() or "if missing" in text.lower() or "なければ" in text,
++            "Must instruct to skip history files if they do not exist",
++        )
++
++    def test_skill_records_latest_phase_and_existing_countermeasures(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertTrue(
++            "latest phase" in text.lower() or "最後に起きたフェーズ" in text,
++            "Must instruct to record the latest phase for each group",
++        )
++        self.assertIn("[x]", text)
++        self.assertIn("【機械】", text)
++
++    def test_skill_resolved_section_and_10_phase_threshold(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("10", text)
++        self.assertIn("解決済みと見られるもの", text)
++
++    def test_skill_orders_proposals_newest_first(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertTrue(
++            "newest" in text.lower() or "descending" in text.lower() or "新しい順" in text,
++            "Must instruct to order proposals newest-first by latest phase",
++        )
++
++    def test_skill_never_modifies_docs_history(self) -> None:
++        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
++        self.assertIn("docs/history/", text)
++        never_modify_line = next(
++            (line for line in text.splitlines() if "never modify" in line.lower()),
++            "",
++        )
++        self.assertIn("docs/history/", never_modify_line)
++
++
++if __name__ == "__main__":
++    unittest.main()

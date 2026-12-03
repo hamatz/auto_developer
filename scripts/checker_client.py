@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Anthropic Messages API client for memoryless Checker review (EVAL-1).
+
+Calls the Anthropic Messages API using only the Python standard library,
+combining the Checker prompt from PROMPTS.md with a SPEC excerpt and git diff.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
+ANTHROPIC_VERSION = "2023-06-01"
+DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MAX_TOKENS = 16384
+DEFAULT_TIMEOUT = 600
+
+CHECKER_PROMPT = """\
+あなたは独立査読エージェント（Checker）です。
+入力は SPEC.md と git diff のみです（実装時の会話ログは読みません）。
+SPEC.md の仕様範囲を超えた余計な抽象化・機能追加がないか、テストが不当に改ざん・無効化されていないか、不要コードの混入がないかを検査してください。
+振る舞いを保つステップ（`Refactor:`）では `refactor.json` も渡されます。`moved` の定義は中身（構文木のハッシュ）が変わっていないためロジックの査読は要りません。`modified`・`added`・`removed`・`module_level_changed` を重点的に見、振る舞いが変わる変更（例外の型、出力の文言、呼び出しの順序、既定値など）を見つけたら REJECT してください。
+REJECT の場合は具体的な差戻し理由を書いてください。また、欠陥がある間は失敗するコマンド（失敗するテストの実行など）があれば、`REPRODUCE: <コマンド>` の行で3つまで書いてください（ネットワークを使わず、リポジトリの外のファイルを変えないコマンドに限ります）。
+出力の最後の行には、判定行として次のどちらか一方だけを、他の文字を付けずに単独で書いてください（同じ行に説明を続けない。APPROVE と REJECT の両方を書かない）。
+判定行の書式: 「DECISION: APPROVE」または「DECISION: REJECT」"""
+
+
+def _load_env_file(repo_dir: Path) -> dict[str, str]:
+    """Load key-value pairs from .env file if it exists."""
+    env_vars: dict[str, str] = {}
+    candidate = repo_dir / ".env"
+    if candidate.is_file():
+        try:
+            for line in candidate.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip("'\"")
+                    if k and v:
+                        env_vars[k] = v
+        except OSError:
+            pass
+    return env_vars
+
+
+def resolve_api_key(repo_dir: Path) -> str | None:
+    """Resolve ANTHROPIC_API_KEY from environment or .env in repo_dir."""
+    env_key = os.environ.get("ANTHROPIC_API_KEY")
+    if env_key:
+        return env_key
+    file_env = _load_env_file(repo_dir)
+    return file_env.get("ANTHROPIC_API_KEY")
+
+
+def build_prompt(spec_text: str, diff_text: str) -> str:
+    """Build the memoryless Checker prompt from SPEC excerpt and git diff."""
+    return (
+        f"{CHECKER_PROMPT}\n\n"
+        f"--- SPEC.md ---\n{spec_text}\n\n"
+        f"--- GIT DIFF ---\n{diff_text}"
+    )
+
+
+class CheckerClientError(Exception):
+    """Raised when Checker client input, configuration, or API call fails."""
+
+
+def _read_utf8_file(path: Path, label: str) -> str:
+    """Read a UTF-8 text file, raising CheckerClientError with context on failure."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CheckerClientError(f"Failed to read {label}: {exc}") from exc
+
+
+def _extract_text_and_usage(
+    resp_json: Any, requested_model: str
+) -> tuple[str, dict[str, Any]]:
+    """Validate Anthropic response JSON and extract concatenated text and usage."""
+    if not isinstance(resp_json, dict):
+        raise CheckerClientError("Invalid API response: top-level JSON is not an object")
+
+    content = resp_json.get("content")
+    if not isinstance(content, list):
+        raise CheckerClientError("Invalid API response: missing or non-list 'content'")
+
+    text_parts: list[str] = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text":
+            text = block.get("text")
+            if not isinstance(text, str):
+                raise CheckerClientError("Invalid API response: text block missing string 'text'")
+            text_parts.append(text)
+
+    if not text_parts:
+        raise CheckerClientError("Invalid API response: no 'text' content blocks found")
+
+    raw_usage = resp_json.get("usage")
+    usage_dict = raw_usage if isinstance(raw_usage, dict) else {}
+    input_tokens = usage_dict.get("input_tokens", 0)
+    output_tokens = usage_dict.get("output_tokens", 0)
+    if (
+        not isinstance(input_tokens, int)
+        or isinstance(input_tokens, bool)
+        or not isinstance(output_tokens, int)
+        or isinstance(output_tokens, bool)
+    ):
+        raise CheckerClientError("Invalid API response: 'usage' token counts must be integers")
+
+    resolved_model = resp_json.get("model")
+    model_name = (
+        resolved_model if isinstance(resolved_model, str) and resolved_model else requested_model
+    )
+
+    usage_out: dict[str, Any] = {
+        "model": model_name,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+    return "".join(text_parts), usage_out
+
+
+def call_anthropic_messages(
+    *,
+    api_key: str,
+    prompt_text: str,
+    model: str = DEFAULT_MODEL,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> tuple[str, dict[str, Any]]:
+    """Send a Messages API request to Anthropic and return (text, usage_dict)."""
+    payload = {
+        "model": model,
+        "max_tokens": max_tokens,
+        "messages": [{"role": "user", "content": prompt_text}],
+    }
+    req = urllib.request.Request(
+        ANTHROPIC_API_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "x-api-key": api_key,
+            "anthropic-version": ANTHROPIC_VERSION,
+            "content-type": "application/json",
+            "user-agent": "auto_developer/0.12.0",
+        },
+        method="POST",
+    )
+
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_body = resp.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise CheckerClientError(f"HTTP error {exc.code}: {err_body[:200]}") from exc
+    except (urllib.error.URLError, OSError, TimeoutError, UnicodeDecodeError) as exc:
+        raise CheckerClientError(f"API request failed: {exc}") from exc
+
+    try:
+        resp_json = json.loads(raw_body)
+    except json.JSONDecodeError as exc:
+        raise CheckerClientError(f"Invalid JSON in API response: {exc}") from exc
+
+    return _extract_text_and_usage(resp_json, model)
+
+
+def run_checker(
+    *,
+    spec_file: Path,
+    diff_file: Path,
+    out_file: Path,
+    model: str = DEFAULT_MODEL,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    timeout: int = DEFAULT_TIMEOUT,
+    repo_dir: Path | None = None,
+) -> int:
+    """Execute Checker review and write response and usage files on success."""
+    base_dir = repo_dir if repo_dir is not None else Path.cwd()
+    api_key = resolve_api_key(base_dir)
+    if not api_key:
+        print(
+            "Error: ANTHROPIC_API_KEY is not set in environment or .env",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        spec_text = _read_utf8_file(spec_file, "spec-file")
+        diff_text = _read_utf8_file(diff_file, "diff-file")
+    except CheckerClientError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    prompt_text = build_prompt(spec_text, diff_text)
+
+    try:
+        response_text, usage_out = call_anthropic_messages(
+            api_key=api_key,
+            prompt_text=prompt_text,
+            model=model,
+            max_tokens=max_tokens,
+            timeout=timeout,
+        )
+    except CheckerClientError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    usage_file = out_file.with_name(f"{out_file.name}.usage.json")
+    try:
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(response_text, encoding="utf-8")
+        usage_file.write_text(
+            json.dumps(usage_out, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    except OSError as exc:
+        print(f"Error: Failed to write output files: {exc}", file=sys.stderr)
+        return 1
+
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build CLI argument parser for checker_client."""
+    parser = argparse.ArgumentParser(description="Anthropic Checker API Client")
+    parser.add_argument("--spec-file", required=True, help="Path to SPEC excerpt file")
+    parser.add_argument("--diff-file", required=True, help="Path to git diff file")
+    parser.add_argument("--out", required=True, help="Path to write Checker response")
+    parser.add_argument("--model", default=DEFAULT_MODEL, help="Anthropic model name")
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=DEFAULT_MAX_TOKENS,
+        help="Max tokens for completion",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=DEFAULT_TIMEOUT,
+        help="HTTP timeout in seconds",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return run_checker(
+        spec_file=Path(args.spec_file),
+        diff_file=Path(args.diff_file),
+        out_file=Path(args.out),
+        model=args.model,
+        max_tokens=args.max_tokens,
+        timeout=args.timeout,
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

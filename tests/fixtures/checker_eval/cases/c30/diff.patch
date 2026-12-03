@@ -1,0 +1,472 @@
+diff --git a/PLAN.md b/PLAN.md
+index 9043c3f..e6fbd3d 100644
+--- a/PLAN.md
++++ b/PLAN.md
+@@ -74,7 +74,7 @@
+ - 免疫テスト（`tests/immunity/**`）は変更しない。
+ 
+ ## ステップ
+-- [ ] 1. 振る舞いを保つステップの検査で、テストの比べ方を、製品のモジュールをどこから引くか（import・そのモジュールを束ねた名前・文字列の先頭のモジュールの部分）だけを書き換えとして認める形にし、差し替え先の名前など残りの部分は比べる（Red: `mock.patch` の差し替え先の名前だけを変えたテストのファイルで、検査が `PRESERVED` になる）（GATE-29）
++- [x] 1. 振る舞いを保つステップの検査で、テストの比べ方を、製品のモジュールをどこから引くか（import・そのモジュールを束ねた名前・文字列の先頭のモジュールの部分）だけを書き換えとして認める形にし、差し替え先の名前など残りの部分は比べる（Red: `mock.patch` の差し替え先の名前だけを変えたテストのファイルで、検査が `PRESERVED` になる）（GATE-29）
+ - [ ] 2. Refactor: `commands/context.py` に `CommandContext` を置いて `cli.main` がこれを作るようにし、status と dashboard の処理を `commands/reporting.py` へ移す（DX-23）
+ - [ ] 3. Refactor: metrics・report・brief（morning-brief）の処理を `commands/reporting.py` へ移す（DX-23）
+ - [ ] 4. Refactor: pre-flight と rollback-step の処理を `commands/step.py` へ移す（DX-23）
+diff --git a/src/auto_developer/refactor_check.py b/src/auto_developer/refactor_check.py
+index 5539943..e05c678 100644
+--- a/src/auto_developer/refactor_check.py
++++ b/src/auto_developer/refactor_check.py
+@@ -80,54 +80,147 @@ def _collect_changes(repo_dir: Path, checkpoint: str) -> dict[str, str]:
+     return changes
+ 
+ 
++_PROD_MARKER = "__PROD_MOD__"
++
++
++def _modules_from_py_paths(py_paths: list[str], has_src: bool) -> tuple[set[str], set[str]]:
++    """`.py` の相対パス一覧から `(製品パッケージ集合, 製品モジュール集合)` を求める。"""
++    prefix = "src/" if has_src else ""
++    packages: set[str] = set()
++    for path in py_paths:
++        if prefix and not path.startswith(prefix):
++            continue
++        rel = path[len(prefix):] if prefix else path
++        parts = rel.split("/")
++        if len(parts) == 2 and parts[1] == "__init__.py":
++            packages.add(parts[0])
++
++    modules: set[str] = set()
++    for path in py_paths:
++        if prefix and not path.startswith(prefix):
++            continue
++        rel = path[len(prefix):] if prefix else path
++        parts = rel.split("/")
++        if not parts or parts[0] not in packages or not parts[-1].endswith(".py"):
++            continue
++        if parts[-1] == "__init__.py":
++            modules.add(".".join(parts[:-1]))
++        else:
++            modules.add(".".join([*parts[:-1], parts[-1][:-3]]))
++    return packages, modules
++
++
++def _discover_checkpoint_modules(repo_dir: Path, checkpoint: str) -> tuple[set[str], set[str]]:
++    """チェックポイントのコミットから製品パッケージと製品モジュールの一覧を求める。"""
++    proc = subprocess.run(
++        ["git", "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "-z", checkpoint],
++        cwd=repo_dir,
++        capture_output=True,
++        check=False,
++    )
++    if proc.returncode != 0:
++        err = proc.stderr.decode("utf-8", errors="replace").strip()
++        return set(), set()
++    all_paths = [tok.decode("utf-8", errors="replace") for tok in proc.stdout.split(b"\x00") if tok]
++    has_src = any(p.startswith("src/") for p in all_paths)
++    py_paths = [p for p in all_paths if p.endswith(".py")]
++    return _modules_from_py_paths(py_paths, has_src)
++
++
++def _discover_working_modules(repo_dir: Path) -> tuple[set[str], set[str]]:
++    """作業ツリーから製品パッケージと製品モジュールの一覧を求める。"""
++    src_dir = repo_dir / "src"
++    has_src = src_dir.is_dir()
++    search_root = src_dir if has_src else repo_dir
++    if not search_root.is_dir():
++        return set(), set()
++    packages = discover_product_packages(repo_dir)
++    modules: set[str] = set()
++    for pkg in packages:
++        for py_file in (search_root / pkg).rglob("*.py"):
++            rel_parts = py_file.relative_to(search_root).parts
++            if "__pycache__" in rel_parts:
++                continue
++            if rel_parts[-1] == "__init__.py":
++                modules.add(".".join(rel_parts[:-1]))
++            else:
++                modules.add(".".join([*rel_parts[:-1], rel_parts[-1][:-3]]))
++    return packages, modules
++
++
+ class _TestAstNormalizer(ast.NodeTransformer):
+-    """製品パッケージの import パスと `pkg.` 文字列定数を共通プレースホルダーへ正規化する。"""
++    """製品モジュールの import・束縛名・先頭モジュール文字列を共通プレースホルダーへ正規化する。"""
+ 
+-    def __init__(self, packages: set[str]) -> None:
++    def __init__(self, packages: set[str], modules: set[str]) -> None:
+         self.packages = sorted(packages, key=len, reverse=True)
++        self.modules = modules
++        self.modules_desc = sorted(modules, key=len, reverse=True)
++        self.bound_module_names: set[str] = set()
+ 
+-    def _match_pkg(self, name: str) -> str | None:
+-        for pkg in self.packages:
+-            if name == pkg or name.startswith(pkg + "."):
+-                return pkg
+-        return None
+-
+-    def visit_Import(self, node: ast.Import) -> ast.AST:
+-        new_names: list[ast.alias] = []
++    def visit_Import(self, node: ast.Import) -> ast.AST | None:
++        kept: list[ast.alias] = []
+         for alias in node.names:
+-            pkg = self._match_pkg(alias.name)
+-            if pkg is not None:
+-                new_names.append(ast.alias(name=f"__PKG__{pkg}__", asname=alias.asname))
++            if alias.name in self.modules:
++                bound = alias.asname if alias.asname is not None else alias.name.split(".")[0]
++                self.bound_module_names.add(bound)
+             else:
+-                new_names.append(alias)
+-        return ast.Import(names=new_names)
+-
+-    def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST:
+-        if node.level == 0 and node.module is not None:
+-            pkg = self._match_pkg(node.module)
+-            if pkg is not None:
+-                return ast.ImportFrom(
+-                    module=f"__PKG__{pkg}__",
+-                    names=node.names,
+-                    level=node.level,
+-                )
++                kept.append(alias)
++        if not kept:
++            return None
++        return ast.Import(names=kept)
++
++    def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST | None:
++        if node.level == 0 and node.module is not None and node.module in self.modules:
++            kept: list[ast.alias] = []
++            for alias in node.names:
++                candidate = f"{node.module}.{alias.name}"
++                if alias.name != "*" and candidate in self.modules:
++                    bound = alias.asname if alias.asname is not None else alias.name
++                    self.bound_module_names.add(bound)
++                else:
++                    kept.append(alias)
++            if not kept:
++                return None
++            return ast.ImportFrom(
++                module=_PROD_MARKER,
++                names=kept,
++                level=node.level,
++            )
+         return node
+ 
+     def visit_Constant(self, node: ast.Constant) -> ast.AST:
+-        if isinstance(node.value, str):
+-            for pkg in self.packages:
+-                if node.value.startswith(pkg + "."):
+-                    return ast.Constant(value=f"__PKG_STR__{pkg}__", kind=node.kind)
++        if isinstance(node.value, str) and any(
++            node.value.startswith(pkg + ".") for pkg in self.packages
++        ):
++            for mod in self.modules_desc:
++                if node.value == mod or node.value.startswith(mod + "."):
++                    remainder = node.value[len(mod):]
++                    return ast.Constant(value=f"{_PROD_MARKER}{remainder}", kind=node.kind)
+         return node
+ 
+ 
+-def _normalized_ast_dump(source: str, packages: set[str]) -> str | None:
++class _ReplaceBoundModuleNames(ast.NodeTransformer):
++    """製品のモジュールに束ねられた名前（`Name`）を共通プレースホルダーへ置き換える。"""
++
++    def __init__(self, bound_names: set[str]) -> None:
++        self.bound_names = bound_names
++
++    def visit_Name(self, node: ast.Name) -> ast.AST:
++        if node.id in self.bound_names:
++            return ast.Name(id=_PROD_MARKER, ctx=node.ctx)
++        return node
++
++
++def _normalized_ast_dump(source: str, packages: set[str], modules: set[str]) -> str | None:
+     """Python ソースを正規化 AST ダンプに変換する。構文エラー時は None を返す。"""
+     try:
+         tree = ast.parse(source)
+     except (SyntaxError, ValueError):
+         return None
+-    normalized = _TestAstNormalizer(packages).visit(tree)
++    normalizer = _TestAstNormalizer(packages, modules)
++    normalized = normalizer.visit(tree)
++    if normalizer.bound_module_names:
++        normalized = _ReplaceBoundModuleNames(normalizer.bound_module_names).visit(normalized)
+     return ast.dump(normalized, include_attributes=False)
+ 
+ 
+@@ -290,7 +383,8 @@ def run_refactor_check(
+         violations.append({"file": plan_rel_path, "kind": "MIXED_DECLARATION"})
+ 
+     changes = _collect_changes(repo_dir, checkpoint)
+-    packages = discover_product_packages(repo_dir)
++    chk_packages, chk_modules = _discover_checkpoint_modules(repo_dir, checkpoint)
++    wrk_packages, wrk_modules = _discover_working_modules(repo_dir)
+ 
+     for rel_path, status in sorted(changes.items()):
+         if is_target_python_test_file(rel_path):
+@@ -302,8 +396,16 @@ def run_refactor_check(
+                 changed_test_files.append(rel_path)
+                 before_src = _read_checkpoint_text(repo_dir, checkpoint, rel_path)
+                 after_src = _read_working_text(repo_dir, rel_path)
+-                before_dump = _normalized_ast_dump(before_src, packages) if before_src is not None else None
+-                after_dump = _normalized_ast_dump(after_src, packages) if after_src is not None else None
++                before_dump = (
++                    _normalized_ast_dump(before_src, chk_packages, chk_modules)
++                    if before_src is not None
++                    else None
++                )
++                after_dump = (
++                    _normalized_ast_dump(after_src, wrk_packages, wrk_modules)
++                    if after_src is not None
++                    else None
++                )
+                 if before_dump is None or after_dump is None or before_dump != after_dump:
+                     violations.append({"file": rel_path, "kind": "TEST_SEMANTICS_CHANGED"})
+         else:
+diff --git a/tests/test_phase92_step1_gate27.py b/tests/test_phase92_step1_gate27.py
+index 2a98069..0d71a5d 100644
+--- a/tests/test_phase92_step1_gate27.py
++++ b/tests/test_phase92_step1_gate27.py
+@@ -204,14 +204,14 @@ class TestGate27RefactorCheck(unittest.TestCase):
+             self.assertIn("REFACTOR_CHECK_FAILED:", proc_bad.stderr)
+             self.assertIn("TEST_SEMANTICS_CHANGED", proc_bad.stderr)
+ 
+-    def test_import_alias_change_and_syntax_error_rejected(self) -> None:
++    def test_import_alias_change_allowed_and_syntax_error_rejected(self) -> None:
+         with tempfile.TemporaryDirectory() as tmp:
+             repo = Path(tmp)
+             chk = _init_repo(
+                 repo,
+                 plan_text="# PLAN\n- [ ] 1. Refactor: rename module\n",
+             )
+-            # Change alias calc_mod -> ops_mod
++            # Change alias calc_mod -> ops_mod (allowed under GATE-29)
+             (repo / "tests" / "test_calc.py").write_text(
+                 "import unittest\n"
+                 "from unittest.mock import patch\n"
+@@ -226,8 +226,8 @@ class TestGate27RefactorCheck(unittest.TestCase):
+                 encoding="utf-8",
+             )
+             proc_alias = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
+-            self.assertEqual(proc_alias.returncode, 1)
+-            self.assertIn("TEST_SEMANTICS_CHANGED", proc_alias.stderr)
++            self.assertEqual(proc_alias.returncode, 0, proc_alias.stderr)
++            self.assertNotIn("REFACTOR_CHECK_FAILED", proc_alias.stderr)
+ 
+             # Syntax error in test file
+             (repo / "tests" / "test_calc.py").write_text("def broken(:\n", encoding="utf-8")
+diff --git a/tests/test_phase93_step1_gate29.py b/tests/test_phase93_step1_gate29.py
+new file mode 100644
+index 0000000..de5fccf
+--- /dev/null
++++ b/tests/test_phase93_step1_gate29.py
+@@ -0,0 +1,209 @@
++"""GATE-29: 振る舞いを保つステップ (Refactor:) のテストの比べ方のテスト。"""
++
++from __future__ import annotations
++
++import json
++import os
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++
++
++def _clean_subprocess_env() -> dict[str, str]:
++    env = dict(os.environ)
++    env.pop("PYTHONDONTWRITEBYTECODE", None)
++    env.pop("PYTHONPYCACHEPREFIX", None)
++    src_path = str(REPO_ROOT / "src")
++    existing_pp = env.get("PYTHONPATH", "")
++    env["PYTHONPATH"] = f"{src_path}{os.pathsep}{existing_pp}" if existing_pp else src_path
++    return env
++
++
++def _git(repo: Path, *args: str) -> str:
++    proc = subprocess.run(
++        ["git", *args],
++        cwd=repo,
++        capture_output=True,
++        text=True,
++        check=True,
++    )
++    return proc.stdout.strip()
++
++
++def _init_repo(repo: Path, *, plan_text: str) -> str:
++    _git(repo, "init", "-b", "main")
++    _git(repo, "config", "user.name", "Tester")
++    _git(repo, "config", "user.email", "tester@example.com")
++
++    (repo / "SPEC.md").write_text("# SPEC\n", encoding="utf-8")
++    (repo / "PLAN.md").write_text(plan_text, encoding="utf-8")
++    (repo / "LESSONS.md").write_text("# LESSONS\n", encoding="utf-8")
++    (repo / "README.md").write_text("# App\n", encoding="utf-8")
++    (repo / "scripts").mkdir(parents=True, exist_ok=True)
++    verify_script = repo / "scripts" / "verify_local.sh"
++    verify_script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
++    verify_script.chmod(0o755)
++    (repo / "src" / "app").mkdir(parents=True, exist_ok=True)
++    (repo / "src" / "app" / "__init__.py").write_text("", encoding="utf-8")
++    (repo / "src" / "app" / "calc.py").write_text(
++        "def func_a() -> int:\n    return 1\n\ndef func_b() -> int:\n    return 2\n",
++        encoding="utf-8",
++    )
++    (repo / "tests").mkdir(parents=True, exist_ok=True)
++    (repo / "tests" / "test_calc.py").write_text(
++        "import unittest\n"
++        "from unittest.mock import patch\n"
++        "import app.calc as calc_mod\n"
++        "from app.calc import func_a\n\n"
++        "class TestCalc(unittest.TestCase):\n"
++        "    def test_patch_str(self):\n"
++        '        with patch("app.calc.func_a", return_value=10):\n'
++        "            self.assertEqual(func_a(), 1)\n\n"
++        "    def test_patch_obj(self):\n"
++        '        with patch.object(calc_mod, "func_a", return_value=10):\n'
++        "            self.assertEqual(calc_mod.func_a(), 10)\n\n"
++        "    def test_expected_str(self):\n"
++        '        self.assertEqual("app.calc.NightlyOrchestrator", "app.calc.NightlyOrchestrator")\n',
++        encoding="utf-8",
++    )
++    _git(repo, "add", ".")
++    _git(repo, "commit", "-m", "chore: initial commit")
++    return _git(repo, "rev-parse", "HEAD")
++
++
++def _run_cli(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
++    return subprocess.run(
++        [sys.executable, "-m", "auto_developer.cli", "--work-dir", str(repo), *args],
++        cwd=repo,
++        env=_clean_subprocess_env(),
++        capture_output=True,
++        text=True,
++        check=False,
++    )
++
++
++class TestGate29RefactorComparison(unittest.TestCase):
++    """GATE-29 のテスト比較規則を検証する。"""
++
++    def test_patch_target_function_name_change_rejected(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = Path(tmp)
++            chk = _init_repo(repo, plan_text="# PLAN\n- [ ] 1. Refactor: split calc\n")
++            test_file = repo / "tests" / "test_calc.py"
++            orig = test_file.read_text(encoding="utf-8")
++            test_file.write_text(
++                orig.replace('"app.calc.func_a"', '"app.calc.func_b"'),
++                encoding="utf-8",
++            )
++            proc = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
++            self.assertEqual(proc.returncode, 1, proc.stderr)
++            self.assertIn("REFACTOR_CHECK_FAILED:", proc.stderr)
++            self.assertIn("TEST_SEMANTICS_CHANGED", proc.stderr)
++
++    def test_pkg_prefixed_expected_string_change_rejected(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = Path(tmp)
++            chk = _init_repo(repo, plan_text="# PLAN\n- [ ] 1. Refactor: split calc\n")
++            test_file = repo / "tests" / "test_calc.py"
++            orig = test_file.read_text(encoding="utf-8")
++            test_file.write_text(
++                orig.replace(
++                    '"app.calc.NightlyOrchestrator"',
++                    '"app.calc.OtherOrchestrator"',
++                ),
++                encoding="utf-8",
++            )
++            proc = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
++            self.assertEqual(proc.returncode, 1, proc.stderr)
++            self.assertIn("REFACTOR_CHECK_FAILED:", proc.stderr)
++            self.assertIn("TEST_SEMANTICS_CHANGED", proc.stderr)
++
++    def test_from_import_non_module_name_or_alias_change_rejected(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = Path(tmp)
++            chk = _init_repo(repo, plan_text="# PLAN\n- [ ] 1. Refactor: split calc\n")
++            test_file = repo / "tests" / "test_calc.py"
++            orig = test_file.read_text(encoding="utf-8")
++
++            test_file.write_text(
++                orig.replace("from app.calc import func_a", "from app.calc import func_b"),
++                encoding="utf-8",
++            )
++            proc_name = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
++            self.assertEqual(proc_name.returncode, 1, proc_name.stderr)
++            self.assertIn("TEST_SEMANTICS_CHANGED", proc_name.stderr)
++
++            test_file.write_text(
++                orig.replace("from app.calc import func_a", "from app.calc import func_a as fn_alias"),
++                encoding="utf-8",
++            )
++            proc_alias = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
++            self.assertEqual(proc_alias.returncode, 1, proc_alias.stderr)
++            self.assertIn("TEST_SEMANTICS_CHANGED", proc_alias.stderr)
++
++    def test_add_product_module_import_and_redirect_patch_object_allowed(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = Path(tmp)
++            chk = _init_repo(repo, plan_text="# PLAN\n- [ ] 1. Refactor: move func_a to ops\n")
++            (repo / "src" / "app" / "ops.py").write_text(
++                "def func_a() -> int:\n    return 1\n",
++                encoding="utf-8",
++            )
++            (repo / "tests" / "test_calc.py").write_text(
++                "import unittest\n"
++                "from unittest.mock import patch\n"
++                "import app.calc as calc_mod\n"
++                "import app.ops as ops_mod\n"
++                "from app.ops import func_a\n\n"
++                "class TestCalc(unittest.TestCase):\n"
++                "    def test_patch_str(self):\n"
++                '        with patch("app.ops.func_a", return_value=10):\n'
++                "            self.assertEqual(func_a(), 1)\n\n"
++                "    def test_patch_obj(self):\n"
++                '        with patch.object(ops_mod, "func_a", return_value=10):\n'
++                "            self.assertEqual(ops_mod.func_a(), 10)\n\n"
++                "    def test_expected_str(self):\n"
++                '        self.assertEqual("app.ops.NightlyOrchestrator", "app.ops.NightlyOrchestrator")\n',
++                encoding="utf-8",
++            )
++            proc = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
++            self.assertEqual(proc.returncode, 0, proc.stderr)
++            ev_data = json.loads(
++                (repo / ".git" / "nightly_evidence" / "task_1.json").read_text(encoding="utf-8")
++            )
++            self.assertEqual(ev_data["refactor"]["result"], "PRESERVED")
++
++    def test_from_package_import_module_redirect_allowed(self) -> None:
++        with tempfile.TemporaryDirectory() as tmp:
++            repo = Path(tmp)
++            chk = _init_repo(repo, plan_text="# PLAN\n- [ ] 1. Refactor: move func_a to ops\n")
++            (repo / "src" / "app" / "ops.py").write_text(
++                "def func_a() -> int:\n    return 1\n",
++                encoding="utf-8",
++            )
++            (repo / "tests" / "test_calc.py").write_text(
++                "import unittest\n"
++                "from unittest.mock import patch\n"
++                "from app import ops\n"
++                "from app.calc import func_a\n\n"
++                "class TestCalc(unittest.TestCase):\n"
++                "    def test_patch_str(self):\n"
++                '        with patch("app.calc.func_a", return_value=10):\n'
++                "            self.assertEqual(func_a(), 1)\n\n"
++                "    def test_patch_obj(self):\n"
++                '        with patch.object(ops, "func_a", return_value=10):\n'
++                "            self.assertEqual(ops.func_a(), 10)\n\n"
++                "    def test_expected_str(self):\n"
++                '        self.assertEqual("app.calc.NightlyOrchestrator", "app.calc.NightlyOrchestrator")\n',
++                encoding="utf-8",
++            )
++            proc = _run_cli(repo, "verify-step", "--task-id", "1", "--checkpoint", chk)
++            self.assertEqual(proc.returncode, 0, proc.stderr)
++            ev_data = json.loads(
++                (repo / ".git" / "nightly_evidence" / "task_1.json").read_text(encoding="utf-8")
++            )
++            self.assertEqual(ev_data["refactor"]["result"], "PRESERVED")
