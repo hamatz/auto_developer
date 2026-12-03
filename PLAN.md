@@ -69,7 +69,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `checker-eval` が Checker のコマンドの標準出力・標準エラーを文字として解釈せずに受け取り、UTF-8 でないバイトを出すコマンドでも評価を止めない（Red: UTF-8 でないバイトで UnicodeDecodeError）（EVAL-3）
+- [x] 1. `checker-eval` が Checker のコマンドの標準出力・標準エラーを文字として解釈せずに受け取り、UTF-8 でないバイトを出すコマンドでも評価を止めない（Red: UTF-8 でないバイトで UnicodeDecodeError）（EVAL-3）
 - [ ] 2. `checker-eval` の採点に、`APPROVE` だが `keywords` を含む `noticed_but_approved` を加えて数え、`results.json` に `expected_version` を残す（Red: 採点に `noticed_but_approved` がない）（EVAL-4）
 - [ ] 3. `auto-dev checker-eval --regrade <前の結果>` で、Checker を呼ばずに、保存した出力を今の `expected.json` で採点し直し、`regrade_<時刻>.json` と集計を出す。`docs/cli.md` を作り直す（Red: `--regrade` がない）（EVAL-5）
 

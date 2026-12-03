@@ -268,7 +268,6 @@ def run_single_case(
                 cmd,
                 shell=True,
                 capture_output=True,
-                text=True,
                 check=False,
                 timeout=timeout_sec,
             )
