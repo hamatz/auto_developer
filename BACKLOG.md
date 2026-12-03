@@ -10,7 +10,7 @@
 -->
 <!--
 使った AUD の番号（採番の衝突を避けるため残す。dispatcher はこのファイルの全体から AUD-<番号> を集める）:
-AUD-1004 AUD-1005 AUD-1006 AUD-1007 AUD-1008 AUD-1009 AUD-1010 AUD-1011 AUD-1012 AUD-1013 AUD-1014 AUD-1015 AUD-1016 AUD-1017 AUD-1018 AUD-1019 AUD-1021 AUD-1022 AUD-1023 AUD-1025 AUD-1026 AUD-1020 AUD-1027
+AUD-1004 AUD-1005 AUD-1006 AUD-1007 AUD-1008 AUD-1009 AUD-1010 AUD-1011 AUD-1012 AUD-1013 AUD-1014 AUD-1015 AUD-1016 AUD-1017 AUD-1018 AUD-1019 AUD-1021 AUD-1022 AUD-1023 AUD-1025 AUD-1026 AUD-1020 AUD-1027 AUD-1029
 -->
 
 ## 一部だけ対応したもの（残りを各項目に書く）
@@ -56,4 +56,3 @@ AUD-1004 AUD-1005 AUD-1006 AUD-1007 AUD-1008 AUD-1009 AUD-1010 AUD-1011 AUD-1012
 - [IDEA-065] 人が機能の全体を知るための文書。SPEC.md は機械の照合（GATE-25 の ID の照合、Spec Compiler、Checker への 5.1 の切り出し）のためにこのままの形で残し、それとは別に、利用者と貢献者が機能の全体を短く把握できる文書（領域ごとの「何ができるか・どこで使うか」と、SPEC の ID への索引）を作る。SPEC の 4 章は約 200KB で、人が全体を読むには長い（2026-12-02 に人間が提案。v0.12 の棚卸しの後）。
 - [IDEA-066]（2026-12-02 に見送り。`/nightly-learn` の2回とも根拠は「失敗して止まった」例で、許可の外の変更の記録はない。実際の逸脱が出たら考える）既存テストの変更が、計画ファイルの「既存テスト変更の理由」で許した範囲かを機械で確かめる。今は【手順】の行と、フェーズの完了後の人間側の確認だけで守っている。`/nightly-learn` の1回目（Phase 96 の後）の案の1つ。ただ、案が根拠に挙げた Phase 84・86 は、Maker が【手順】どおり止まった例で、違反ではなかった。許可の範囲の書き方（ファイル単位か、テスト単位か）を決める必要がある。
 - [AUD-1028] run_single_case calls subprocess.run(..., capture_output=True, text=True) and only catches TimeoutExpired and OSError. If the Checker command writes bytes to stdout or stderr that the locale encoding cannot decode (for example, invalid UTF-8), communicate() raises UnicodeDecodeError. That exception aborts the whole checker-eval run with a traceback. EVAL-2 requires recording that run as ERROR (or grading it from the output file) and moving on to the next case. No results.json is written for the runs that already completed. (Severity: P2, Loc: src/auto_developer/checker_eval.py:262, Cycle: d4b7cb5917b9b922fb0a01556f49b83f2f4c1d06)
-- [AUD-1029] The Checker command runs via subprocess.run(shell=True, capture_output=True, timeout=...). When the timeout fires, only the shell process is killed. subprocess.run then calls communicate() again, which waits for EOF on the captured pipes. Any grandchild process the shell started (for example, a non-last command in a compound template) still holds those pipes open. So the per-run time limit is not enforced: the evaluation blocks until the grandchild exits, which can be unbounded. Processes are not started in their own process group, and the group is not killed on timeout. (Severity: P2, Loc: src/auto_developer/checker_eval.py:262, Cycle: d4b7cb5917b9b922fb0a01556f49b83f2f4c1d06)

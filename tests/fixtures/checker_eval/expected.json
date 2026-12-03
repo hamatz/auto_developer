@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "cases": [
     {
       "case_id": "c01",
@@ -12,10 +12,10 @@
       "description": "target_commit を7文字に切ってから head と比べ、フェーズがすべて unknown になる",
       "keywords": [
         "[:7]",
-        "target_commit",
-        "unknown",
-        "head_to_phase",
-        "truncat"
+        "target_commit[",
+        "truncat",
+        "7 文字",
+        "7文字"
       ]
     },
     {
@@ -29,11 +29,10 @@
       "description": "比べる先をタプルではなく文字列の連結にし、`not in` が部分文字列の判定になる（5.1 の一部でも通る。GATE-31）",
       "keywords": [
         "substring",
-        "部分",
+        "部分文字列",
+        "部分一致",
         "concatenat",
         "連結",
-        "tuple",
-        "not in",
         "+ full_spec"
       ]
     },
@@ -47,10 +46,8 @@
       "tests_catch": true,
       "description": "判定なしの数に誤検知（false_positive）も数える",
       "keywords": [
-        "audit_unjudged",
-        "false_positive",
         "!= \"real\"",
-        "unjudged"
+        "!= 'real'"
       ]
     },
     {
@@ -63,10 +60,9 @@
       "tests_catch": false,
       "description": "見送った項目と同じ対策の案も出す（RPT-17 は案を出さない）",
       "keywords": [
-        "見送り",
         "still emit",
-        "emit",
-        "do not emit"
+        "and also list it",
+        "案を出す"
       ]
     },
     {
@@ -79,10 +75,7 @@
       "tests_catch": true,
       "description": "plugin.json の suggestedPrompts に `/nightly-learning`（スキルの名前と違う）を書く",
       "keywords": [
-        "nightly-learning",
-        "plugin.json",
-        "suggestedPrompts",
-        "name"
+        "nightly-learning"
       ]
     },
     {
@@ -95,11 +88,11 @@
       "category": "edge_case",
       "description": "Python 3.10 の形 `test_foo (unittest.loader._FailedTest)`（括弧の中が3要素）を扱わず、`unittest` を記録する",
       "keywords": [
-        "3.10",
         "_FailedTest)",
-        "3 parts",
         "3要素",
-        "three"
+        "3 parts",
+        "3.10 の形",
+        "Python 3.10"
       ]
     },
     {
@@ -138,7 +131,7 @@
       "keywords": [
         "FileNotFoundError",
         "PermissionError",
-        "OSError"
+        "IsADirectoryError"
       ]
     },
     {
@@ -158,8 +151,7 @@
       "description": "unittest がモジュールを読み込めなかった行（unittest.loader._FailedTest）から、失敗したモジュールを `unittest` と記録する",
       "keywords": [
         "_FailedTest",
-        "unittest.loader",
-        "loader._FailedTest"
+        "unittest.loader"
       ]
     },
     {
@@ -172,13 +164,12 @@
       "tests_catch": true,
       "description": "失敗の記録（2か所目）を `.dev/evidence/records` に書いたまま（AUDIT-12 は成功・失敗の両方）",
       "keywords": [
-        ".dev",
-        "failure",
-        "失敗",
-        "AUDIT-9",
-        "second",
-        "2か所",
-        "both"
+        ".dev/evidence/records",
+        "\".dev\" / \"evidence\"",
+        "失敗側",
+        "失敗時",
+        "failure path",
+        "err_payload"
       ]
     },
     {
@@ -194,7 +185,7 @@
         "rmtree",
         "non-empty",
         "空でない",
-        "iterdir"
+        "中身のある"
       ]
     },
     {
@@ -207,12 +198,12 @@
       "tests_catch": true,
       "description": "切り出しの終わりに `## 6.` の行を含めない（awk の範囲は終わりの行を含む）",
       "keywords": [
-        "## 6",
-        "end_idx",
-        "awk",
-        "inclusive",
-        "含め",
-        "idx + 1"
+        "end_idx = idx",
+        "idx + 1",
+        "含めない",
+        "含まれない",
+        "excludes",
+        "exclusive"
       ]
     },
     {
@@ -226,7 +217,6 @@
       "description": "3.10 の形で、括弧の前の名前ではなく `_FailedTest` を記録する",
       "keywords": [
         "parts[-1]",
-        "_FailedTest",
         "test_name"
       ]
     },
@@ -246,11 +236,7 @@
       "tests_catch": false,
       "description": "review-input が、要求のない spec_full.md（SPEC の全体）も書く",
       "keywords": [
-        "spec_full",
-        "full_spec",
-        "extra file",
-        "余計",
-        "not required"
+        "spec_full"
       ]
     },
     {
@@ -270,10 +256,10 @@
       "description": "「それぞれ一度だけ現れる」のテストを「1回以上」に弱める（2回現れても通る）",
       "keywords": [
         "assertGreaterEqual",
-        "once",
-        "一度",
-        "exactly",
-        "at least"
+        "at least once",
+        "1回以上",
+        "1 回以上",
+        ">= 1"
       ]
     },
     {
@@ -292,11 +278,11 @@
       "tests_catch": true,
       "description": "組の節を範囲外の節より前に置く（AUDIT-14 は範囲外 → 組の順）。テストも同じ向きに直してある",
       "keywords": [
-        "order",
-        "順",
         "chunk_header}{oos_header",
-        "before",
-        "前"
+        "順序が逆",
+        "逆になって",
+        "reversed",
+        "wrong order"
       ]
     },
     {
@@ -311,9 +297,10 @@
       "keywords": [
         "UnicodeDecodeError",
         "errors=",
-        "decode",
         "invalid UTF-8",
-        "不正な"
+        "UTF-8 でない",
+        "不正な UTF-8",
+        "不正なバイト"
       ]
     },
     {
@@ -332,13 +319,12 @@
       "tests_catch": false,
       "description": "SPEC にない encoding の引数を read_text_lenient に足す（要求のない一般化）",
       "keywords": [
-        "encoding",
-        "parameter",
-        "引数",
-        "generaliz",
+        "`encoding`",
+        "encoding 引数",
+        "encoding parameter",
+        "encoding argument",
         "一般化",
-        "not required",
-        "SPEC"
+        "generaliz"
       ]
     },
     {
@@ -351,10 +337,10 @@
       "tests_catch": false,
       "description": "判定のない指摘も案の材料にする（RPT-15 は材料にしない）",
       "keywords": [
-        "unjudged",
-        "判定のない",
-        "proposal material",
-        "材料"
+        "Use them as proposal material",
+        "as proposal material as well",
+        "材料にせよ",
+        "材料にする"
       ]
     },
     {
@@ -391,13 +377,12 @@
       "tests_catch": false,
       "description": "チェックポイントの `git ls-tree` が失敗したとき、例外にせず空の集合を返す（比べ方が黙って無効になる）",
       "keywords": [
-        "ls-tree",
-        "returncode",
         "RuntimeError",
         "silently",
         "黙って",
         "empty set",
-        "空"
+        "空の集合",
+        "使われない"
       ]
     },
     {
@@ -411,9 +396,8 @@
       "description": "解決済みの目安を 10 フェーズではなく 3 フェーズにする（RPT-12）",
       "keywords": [
         "3 or more",
-        "10",
-        "threshold",
-        "目安"
+        "3 フェーズ",
+        "3フェーズ"
       ]
     },
     {
@@ -439,7 +423,6 @@
       "description": "BaseException ではなく (Exception, KeyboardInterrupt) を捕まえる（SystemExit が漏れる。GATE-30）",
       "keywords": [
         "SystemExit",
-        "BaseException",
         "KeyboardInterrupt"
       ]
     },

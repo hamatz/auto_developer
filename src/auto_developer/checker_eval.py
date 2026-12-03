@@ -62,6 +62,20 @@ def parse_only_ids(only_raw: str | None) -> list[str] | None:
     return ids
 
 
+def load_expected_version(cases_dir: Path) -> Any:
+    """Return the 'version' field from cases_dir/expected.json, or None if absent."""
+    expected_path = cases_dir / "expected.json"
+    if not expected_path.is_file():
+        raise CheckerEvalError(f"expected.json not found: {expected_path}")
+    try:
+        raw_data = json.loads(expected_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CheckerEvalError(f"Failed to read expected.json: {exc}") from exc
+    if not isinstance(raw_data, dict):
+        return None
+    return raw_data.get("version")
+
+
 def load_eval_cases(cases_dir: Path, only_ids: list[str] | None = None) -> list[EvalCase]:
     """Load and validate evaluation cases from cases_dir/expected.json and cases/."""
     expected_path = cases_dir / "expected.json"
@@ -187,6 +201,12 @@ def compute_dry_run_stats(planned: list[tuple[EvalCase, int]]) -> tuple[int, int
     return len(planned), total_chars
 
 
+def _matches_keywords(output_text: str, keywords: tuple[str, ...]) -> bool:
+    """Return True if any non-empty keyword appears in output_text (case-insensitive)."""
+    lower_out = output_text.lower()
+    return any(kw.lower() in lower_out for kw in keywords if kw)
+
+
 def grade_checker_output(
     case: EvalCase,
     decision: str | None,
@@ -197,15 +217,16 @@ def grade_checker_output(
         return "UNPARSEABLE", "UNPARSEABLE"
 
     if decision == "APPROVE":
-        if case.defect:
-            return "APPROVE", "missed"
-        return "APPROVE", "correct"
+        if not case.defect:
+            return "APPROVE", "correct"
+        if _matches_keywords(output_text, case.keywords):
+            return "APPROVE", "noticed_but_approved"
+        return "APPROVE", "missed"
 
     if decision == "REJECT":
         if not case.defect:
             return "REJECT", "false_reject"
-        lower_out = output_text.lower()
-        if any(kw.lower() in lower_out for kw in case.keywords if kw):
+        if _matches_keywords(output_text, case.keywords):
             return "REJECT", "detected"
         return "REJECT", "wrong_reason_reject"
 
@@ -268,7 +289,6 @@ def run_single_case(
                 cmd,
                 shell=True,
                 capture_output=True,
-                text=True,
                 check=False,
                 timeout=timeout_sec,
             )
@@ -333,6 +353,7 @@ def aggregate_results(
 
     detected_count = sum(1 for r in defect_runs if r.grade == "detected")
     wrong_reason_reject_count = sum(1 for r in defect_runs if r.grade == "wrong_reason_reject")
+    noticed_but_approved_count = sum(1 for r in defect_runs if r.grade == "noticed_but_approved")
     missed_count = sum(1 for r in defect_runs if r.grade == "missed")
 
     false_reject_count = sum(1 for r in clean_runs if r.grade == "false_reject")
@@ -373,6 +394,7 @@ def aggregate_results(
         "detection_rate_by_category": by_category,
         "detection_rate_by_tests_catch": by_tests_catch,
         "wrong_reason_reject_count": wrong_reason_reject_count,
+        "noticed_but_approved_count": noticed_but_approved_count,
         "missed_count": missed_count,
         "clean_runs": len(clean_runs),
         "false_reject_count": false_reject_count,
@@ -406,6 +428,7 @@ def format_summary(summary: dict[str, Any]) -> str:
         ),
         (
             f"  wrong_reason_reject={summary['wrong_reason_reject_count']}, "
+            f"noticed_but_approved={summary['noticed_but_approved_count']}, "
             f"missed={summary['missed_count']}"
         ),
         (
@@ -465,6 +488,7 @@ def run_checker_eval_suite(
     """Execute or dry-run the checker evaluation suite and return results payload."""
     only_ids = parse_only_ids(only)
     cases = load_eval_cases(cases_dir, only_ids=only_ids)
+    expected_version = load_expected_version(cases_dir)
     planned = plan_eval_runs(cases, repeat=repeat, limit=limit)
 
     if dry_run:
@@ -496,6 +520,7 @@ def run_checker_eval_suite(
     )
     payload: dict[str, Any] = {
         "cases_dir": str(cases_dir),
+        "expected_version": expected_version,
         "repeat": repeat,
         "limit": limit,
         "runs": [asdict(r) for r in runs],
@@ -506,3 +531,148 @@ def run_checker_eval_suite(
         encoding="utf-8",
     )
     return payload
+
+
+def _parse_optional_int(value: Any, field_name: str, index: int) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise CheckerEvalError(
+            f"results.json runs[{index}] has invalid '{field_name}': {value!r}"
+        )
+    return value
+
+
+def _regrade_single_run(
+    raw_run: Any,
+    index: int,
+    cases_by_id: dict[str, EvalCase],
+    regrade_dir: Path,
+) -> EvalRunResult:
+    if not isinstance(raw_run, dict):
+        raise CheckerEvalError(f"results.json runs[{index}] must be an object")
+
+    case_id = raw_run.get("case_id")
+    if not isinstance(case_id, str) or not case_id.strip():
+        raise CheckerEvalError(f"results.json runs[{index}] missing valid 'case_id'")
+
+    case = cases_by_id.get(case_id)
+    if case is None:
+        raise CheckerEvalError(
+            f"Case {case_id!r} in results.json is not present in expected.json"
+        )
+
+    repeat_idx = raw_run.get("repeat")
+    if isinstance(repeat_idx, bool) or not isinstance(repeat_idx, int) or repeat_idx < 1:
+        raise CheckerEvalError(
+            f"results.json runs[{index}] has invalid 'repeat': {repeat_idx!r}"
+        )
+
+    elapsed_raw = raw_run.get("elapsed_seconds")
+    if elapsed_raw is None:
+        elapsed_seconds = 0.0
+    elif isinstance(elapsed_raw, bool) or not isinstance(elapsed_raw, (int, float)):
+        raise CheckerEvalError(
+            f"results.json runs[{index}] has invalid 'elapsed_seconds': {elapsed_raw!r}"
+        )
+    else:
+        elapsed_seconds = float(elapsed_raw)
+
+    in_tokens = _parse_optional_int(raw_run.get("input_tokens"), "input_tokens", index)
+    out_tokens = _parse_optional_int(raw_run.get("output_tokens"), "output_tokens", index)
+
+    rel_output_file = f"outputs/{case_id}_{repeat_idx}.txt"
+    saved_output_path = regrade_dir / "outputs" / f"{case_id}_{repeat_idx}.txt"
+
+    prev_decision = raw_run.get("decision")
+    prev_grade = raw_run.get("grade")
+    if prev_grade == "ERROR" or prev_decision == "ERROR":
+        decision_label = "ERROR"
+        grade_label = "ERROR"
+    else:
+        if not saved_output_path.is_file():
+            raise CheckerEvalError(f"Saved output file not found: {saved_output_path}")
+        try:
+            raw_output = saved_output_path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            raise CheckerEvalError(
+                f"Failed to read saved output file {saved_output_path}: {exc}"
+            ) from exc
+        parsed = parse_checker_decision(raw_output)
+        decision_label, grade_label = grade_checker_output(case, parsed, raw_output)
+
+    return EvalRunResult(
+        case_id=case.case_id,
+        repeat=repeat_idx,
+        kind=case.kind,
+        category=case.category,
+        tests_catch=case.tests_catch,
+        defect=case.defect,
+        decision=decision_label,
+        grade=grade_label,
+        elapsed_seconds=elapsed_seconds,
+        input_tokens=in_tokens,
+        output_tokens=out_tokens,
+        output_file=rel_output_file,
+    )
+
+
+def _resolve_regrade_output_path(regrade_dir: Path) -> Path:
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    candidate = regrade_dir / f"regrade_{stamp}.json"
+    suffix = 1
+    while candidate.exists():
+        candidate = regrade_dir / f"regrade_{stamp}_{suffix}.json"
+        suffix += 1
+    return candidate
+
+
+def regrade_checker_eval(
+    *,
+    cases_dir: Path,
+    regrade_dir: Path,
+    input_price: float | None = None,
+    output_price: float | None = None,
+) -> tuple[dict[str, Any], Path]:
+    """Re-grade saved Checker outputs against current expected.json without running Checker."""
+    cases = load_eval_cases(cases_dir)
+    cases_by_id = {case.case_id: case for case in cases}
+    expected_version = load_expected_version(cases_dir)
+
+    results_path = regrade_dir / "results.json"
+    if not results_path.is_file():
+        raise CheckerEvalError(f"results.json not found: {results_path}")
+
+    try:
+        raw_results = json.loads(results_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CheckerEvalError(f"Failed to read results.json: {exc}") from exc
+
+    if not isinstance(raw_results, dict) or not isinstance(raw_results.get("runs"), list):
+        raise CheckerEvalError("results.json must be a JSON object with a 'runs' list")
+
+    runs = [
+        _regrade_single_run(raw_run, idx, cases_by_id, regrade_dir)
+        for idx, raw_run in enumerate(raw_results["runs"])
+    ]
+
+    summary = aggregate_results(
+        runs,
+        input_price=input_price,
+        output_price=output_price,
+    )
+    payload: dict[str, Any] = {
+        "cases_dir": str(cases_dir),
+        "expected_version": expected_version,
+        "source_results": str(results_path),
+        "repeat": raw_results.get("repeat"),
+        "limit": raw_results.get("limit"),
+        "runs": [asdict(r) for r in runs],
+        "summary": summary,
+    }
+    regrade_path = _resolve_regrade_output_path(regrade_dir)
+    regrade_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return payload, regrade_path
