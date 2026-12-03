@@ -4,18 +4,18 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 100 は 47be37c 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 101 は d4b7cb5 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 101: Checker を呼ぶクライアントと、Checker の評価のコマンド（SPEC.md 5.1: EVAL-1、EVAL-2）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase101.md を参照する。
-  - v0.12 の後半の E（Checker の質を測る。IDEA-036）の最初。欠陥を入れた差分の集まり（`tests/fixtures/checker_eval/`。35 件）は準備で置いた。結果は記録だけにし、Checker の判定は変えない。
+- Phase 102: Checker の評価の道具の手直し（SPEC.md 5.1: EVAL-3、EVAL-4、EVAL-5）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase102.md を参照する。
+  - E の2つ目。Checker の評価の1回目（2026-12-03、Sonnet 5.5、70 回、2.48 ドル）で、欠陥に気づいたのに承認した出力が「見逃し」に数えられていた。監査の指摘 AUD-1028 も直す。採点の言葉は準備で見直した（`tests/fixtures/checker_eval/expected.json` の version 2）。
 - 主な使い方は、エージェントが auto-dev を呼ぶ経路。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: 評価の結果で Checker の判定を変えること、評価を CI や verify-step に入れること（費用がかかる）、別系統のモデルによる採点、`run`・`teams run` の経路で Checker のクライアントを使うこと、集まり（`tests/fixtures/checker_eval/`）を変えること、T・S、orchestrator・multi_team の分割。
+- スコープ外: Checker の指示（PROMPTS.md）やモデルを変えること（このフェーズの後に評価で比べる）、別系統のモデルによる採点、時間切れのときに孫のプロセスを止めること（AUD-1029 は誤検知と判定）、集まりのケースと差分を変えること、T・S、orchestrator・multi_team の分割。
 
-## 作業手順（Phase 101・LESSONS.md に基づく）
+## 作業手順（Phase 102・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -31,8 +31,8 @@
 - 【手順】 **設計の指針**: 新しいモジュール・クラス・関数を書くとき、大きな関数に書き足すときは、`skills/agent-friendly-python/SKILL.md` に従う（入口を薄く保つ、分岐はすべての道で値を返す、環境ごとの処理は関数に分ける、テストの差し替えは名前を引く場所に向ける、など）。Checker には、このスキルの最後のチェックリストでも差分を見るよう求める。指針から外れる書き方が要るときは、理由を「止まっていること・判断待ち」に書く。
 - 【機械: GATE-13・GATE-31】 Checker への入力は、要約・再構成しない。SPEC の節は `review-input` が書く `spec_excerpt.md`（5.1 の全体）をそのまま渡す（`record-review` が、それか SPEC.md の全体でなければ拒む）。
   1. SPEC の該当節: 下の 2 の `review-input` が出力先に書く `spec_excerpt.md`（Checker と `record-review` の `--spec-file` に、変えずに渡す）。
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p101_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p101_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p102_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p102_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -62,30 +62,32 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase101.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase102.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- 準備の試しの実装（`checker-eval` のサブコマンドの引数と、`tests/fixtures/checker_eval/` を置いた状態）では、既存テストの変更は要らなかった（`docs/cli.md` の作り直しと、文書のコマンドの検査も通った）。新しい要件のテストは新しいファイルに書く。失敗した既存テストがあれば、変えずに止まって報告する。
-- `tests/fixtures/checker_eval/` の下は変えない（評価の集まり。テストで使うときは読むだけにするか、一時のディレクトリに小さな集まりを作る）。
+- 準備の試しの実装（EVAL-3 の出力をバイトで受け取ること、EVAL-4 の `noticed_but_approved`）では、既存テスト（`tests/test_checker_eval.py` を含む）の変更は要らなかった。新しい要件のテストは新しいファイルに書く。失敗した既存テストがあれば、変えずに止まって報告する。
+- `tests/fixtures/checker_eval/` の下は変えない（評価の集まり）。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. `scripts/checker_client.py` で、PROMPTS.md の Checker のプロンプトに SPEC の切り出しと差分を続けた依頼で Anthropic の API を呼び、応答を `--out` に、トークン数を `<--out>.usage.json` に書く。誤りのときは何も書かずに終了コード 1（Red: `scripts/checker_client.py` がない）（EVAL-1）
-- [x] 2. `auto-dev checker-eval` で、集まりの各ケースを一時のディレクトリに写して Checker のコマンドに査読させ、判定を読んで採点し、`results.json` と集計を出す。`docs/cli.md` を作り直す（Red: `checker-eval` のサブコマンドがない）（EVAL-2）
+- [ ] 1. `checker-eval` が Checker のコマンドの標準出力・標準エラーを文字として解釈せずに受け取り、UTF-8 でないバイトを出すコマンドでも評価を止めない（Red: UTF-8 でないバイトで UnicodeDecodeError）（EVAL-3）
+- [ ] 2. `checker-eval` の採点に、`APPROVE` だが `keywords` を含む `noticed_but_approved` を加えて数え、`results.json` に `expected_version` を残す（Red: 採点に `noticed_but_approved` がない）（EVAL-4）
+- [ ] 3. `auto-dev checker-eval --regrade <前の結果>` で、Checker を呼ばずに、保存した出力を今の `expected.json` で採点し直し、`regrade_<時刻>.json` と集計を出す。`docs/cli.md` を作り直す（Red: `--regrade` がない）（EVAL-5）
 
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 101 の準備コミット: SPEC.md（Phase 100 の要件を 4 章へ移す。5.1 に Phase 101 の要件）、PLAN.md、BACKLOG.md、docs/history/BACKLOG-done.md、docs/contracts/v0.12-draft.md、docs/contracts/phase101.md、`tests/fixtures/checker_eval/`（評価の集まり）。
-- [ ] 準備のコミットの前に: Phase 100 の Evidence の記録（`records/task_*.json`）・査読の記録・検証のログを `.git/nightly_evidence/archive/phase100/` に退かせる（監査の記録 `records/audit_stage.json` と `.dev/audit/verdicts.jsonl` は残す）。
-- [ ] ステップ 2 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
+- [ ] Phase 102 の準備コミット: SPEC.md（Phase 101 の要件を 4.13 EVAL へ移す。5.1 に Phase 102 の要件）、PLAN.md、BACKLOG.md、docs/contracts/v0.12-draft.md、docs/contracts/phase102.md、`tests/fixtures/checker_eval/expected.json`・`README.md`（採点の言葉の見直し、version 2）。
+- [ ] 準備のコミットの前に: Phase 101 の Evidence の記録（`records/task_*.json`）・査読の記録・検証のログを `.git/nightly_evidence/archive/phase101/` に退かせる（監査の記録 `records/audit_stage.json`、`.dev/audit/verdicts.jsonl`、`.dev/checker_eval/` は残す）。
+- [ ] ステップ 3 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
-  - 独立監査は `--audit-baseline <Phase 101 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
-  - Checker の評価を実行する（費用は全体で 5〜7 ドルまで。手順は docs/contracts/phase101.md の 7 章）。
+  - 独立監査は `--audit-baseline <Phase 102 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
+  - 1回目の評価の結果（`.dev/checker_eval/20261203_214307/`）を `--regrade` で採点し直す（費用はかからない）。
 
 ## 記録
+- 2026-12-03: Phase 102（Checker の評価の道具の手直し）の準備。Phase 101 は2ステップとも1回で通り、Bundle は VERIFIED。監査の指摘 AUD-1028（本物）・AUD-1029（誤検知。POSIX の subprocess.run は時間切れの後 communicate() をやり直さない）。Checker の評価の1回目: 欠陥の検出 70%（仕様の違反 100%、テストで落ちない欠陥 72%、もともと欠陥 0%）、誤った REJECT 1/26、2.48 ドル。
 - 2026-12-02: Phase 101（Checker を呼ぶクライアントと、Checker の評価のコマンド）の準備。Phase 100 は3ステップとも1回で通り、監査は指摘0件、Bundle は VERIFIED。L（Phase 96〜100）はここで区切り、E に進む。評価の集まり（35 件: 欠陥なし 13、もともと欠陥があった 3（AUD-1025・1026・1027）、欠陥を入れた 19）は、Phase 93〜100 の実際の査読の入力から Claude が作った。
 - 2026-12-02: Phase 100（読むだけの処理の読み込み、監査の依頼の置き換え、見送った案の扱い）の準備。Phase 99 は3ステップとも1回で通り、Bundle は VERIFIED。監査の指摘 AUD-1027（P2、本物）。過去の指摘 23 件に判定を記録し（本物 20・誤検知 3）、`/nightly-learn` で監査の指摘を材料にした最初の案が出た。そこから3つを選んだ。準備の書き漏らし（AUD-1018・1025・1026）は、準備の側の手順（影響分析で形式の違いを確かめる）で受ける。
 - 2026-12-02: Phase 99（独立監査の指摘と人間の判定を、失敗の台帳に入れる）の準備。Phase 98 は2ステップとも1回で通り、監査は指摘0件、Bundle は VERIFIED。判定の置き場所は、指摘の記録（AuditStore が不変として扱う）を変えない別のファイル `.dev/audit/verdicts.jsonl` にした（人間が b 案「判定を書くコマンド」を選んだ）。

@@ -929,25 +929,15 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `review_docs`・`verify_script`: 通常のファイルがなければ、ないとする（ディレクトリは、ないとして扱う）。
   - スキルの `path`（チームの `skills` と、`maker`・`checker` の `skills`）: ファイルかディレクトリがあれば、あるとする（TEAM-36 は、スキルの `path` にディレクトリを許す）。
 
+### 4.13 EVAL — Checker の評価
 
-## 5. 次のリリース（v0.12.0）で追加する要件
-
-<!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 101 は、v0.12 の後半の E（Checker の質を測る。IDEA-036）の最初。影響分析と設計の判断は docs/contracts/phase101.md を参照。
-     EVAL は新しい領域（Checker の評価）。このフェーズの後、4 章に「4.13 EVAL」として移す。 -->
-
-### 5.1 Phase 101 — Checker を呼ぶクライアントと、Checker の評価のコマンド（E）
-
-<!-- 欠陥を入れた差分の集まり（tests/fixtures/checker_eval/。準備で置いた）で、Checker がどれだけ欠陥を見つけるかを測る。
-     結果は記録だけにし、Checker の判定は変えない。Checker のモデルや指示を変えたときの回帰の確認に使う。影響分析と設計の判断は docs/contracts/phase101.md を参照。 -->
-
-- [ ] **EVAL-1 Checker を呼ぶクライアント**: `scripts/checker_client.py` を加える（IDEA-063 の Checker の側。独立監査の `scripts/auditor_client.py` と同じく、標準ライブラリだけで API を呼ぶ）。
+- [x] **EVAL-1 Checker を呼ぶクライアント**: `scripts/checker_client.py` を加える（IDEA-063 の Checker の側。独立監査の `scripts/auditor_client.py` と同じく、標準ライブラリだけで API を呼ぶ）。
   - 使い方: `python scripts/checker_client.py --spec-file <SPEC の切り出し> --diff-file <差分> --out <出力ファイル> [--model claude-sonnet-5-5] [--max-tokens 16384] [--timeout 600]`。
   - 依頼の文: PROMPTS.md の「Checker 無記憶査読プロンプト」のコードブロックの本文に、`--- SPEC.md ---`（改行の後に SPEC の切り出しの中身）と `--- GIT DIFF ---`（改行の後に差分の中身）を、この順で続けたもの。依頼の文には、ファイルのパスや名前を入れない。プロンプトの本文はクライアントの中に持ち、PROMPTS.md のコードブロックと一致することをテストで確かめる。
   - Anthropic の Messages API を呼ぶ。鍵は環境変数 `ANTHROPIC_API_KEY`、なければリポジトリの `.env`（`auditor_client.py` と同じ読み方）。応答の文字（text のブロックをつなげたもの）を `--out` に書き、使ったトークン数を `<--out>.usage.json`（`model`・`input_tokens`・`output_tokens`）に書いて、終了コード 0。
   - 鍵がない、入力のファイルが読めない、API の誤り（HTTP の誤り・時間切れ・応答の形の誤り）のときは、`--out` を書かず、理由を標準エラーに出して終了コード 1。
   - テストはネットワークを使わない（API の呼び出しを差し替える）。
-- [ ] **EVAL-2 Checker の評価のコマンド**: `auto-dev checker-eval --cases <ディレクトリ> --checker-cmd "<コマンドの雛形>" [--repeat N] [--limit N] [--only <ID,...>] [--out-dir <ディレクトリ>] [--input-price <USD/100万トークン>] [--output-price <USD/100万トークン>] [--dry-run]` を加える。
+- [x] **EVAL-2 Checker の評価のコマンド**: `auto-dev checker-eval --cases <ディレクトリ> --checker-cmd "<コマンドの雛形>" [--repeat N] [--limit N] [--only <ID,...>] [--out-dir <ディレクトリ>] [--input-price <USD/100万トークン>] [--output-price <USD/100万トークン>] [--dry-run]` を加える。
   - 集まりの形: `<ディレクトリ>/cases/<ID>/spec_excerpt.md`・`diff.patch` と、答えの `<ディレクトリ>/expected.json`（`cases` の各項目に `case_id`・`kind`（`clean`・`natural`・`injected`）・`defect`（真偽）・`category`・`tests_catch`・`keywords` など）。
   - 各ケースを ID の順に、`--repeat` 回（既定 1）ずつ Checker に査読させる。Checker に渡す前に、`spec_excerpt.md` と `diff.patch` を、集まりの場所やケースの ID を含まない新しい一時のディレクトリに同じ名前で写す。雛形の `{spec_file}`・`{diff_file}`・`{out_file}` をその一時のパスに置き換えてシェルで実行する（1回の制限時間は 900 秒）。答え（expected.json）は Checker に渡さない。
   - 出力から判定を、査読の記録と同じ規則（GATE-5 の `parse_checker_decision`）で読む（`APPROVE`・`REJECT`・読めなければ `UNPARSEABLE`）。コマンドが失敗したとき（終了コードが 0 でない、出力がない）は `ERROR` とし、次のケースに進む。
@@ -956,6 +946,25 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `--limit N` は Checker の実行を N 回で止める（集計はそこまでの分）。`--only` は指定した ID だけ。`--dry-run` は Checker を実行せず、実行の回数と、渡す入力の文字数の合計を出す。
   - 終了コードは、集まりが読めないとき（`expected.json` がない、`cases` の下のケースと答えが合わない）は 1、それ以外は 0（見つけた割合で失敗にしない）。SPEC・計画ファイル・Evidence・査読の記録には書かない。
   - 処理は `src/auto_developer/checker_eval.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。テストは、決まった判定を返す偽の Checker のコマンドで行う（ネットワークを使わない）。
+
+## 5. 次のリリース（v0.12.0）で追加する要件
+
+<!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
+     Phase 102 は、E の2つ目。Checker の評価の1回目（2026-12-03）の結果から、評価の道具を直す。影響分析と設計の判断は docs/contracts/phase102.md を参照。 -->
+
+### 5.1 Phase 102 — Checker の評価の道具の手直し（E）
+
+<!-- 1回目の評価で、「欠陥に気づいたが承認した」出力が「見逃し」に数えられていた。採点の言葉は準備で見直した（expected.json の version 2）。
+     前の結果を、Checker を呼ばずに採点し直せるようにする。影響分析と設計の判断は docs/contracts/phase102.md を参照。 -->
+
+- [ ] **EVAL-3 Checker のコマンドの出力の文字（AUD-1028）**: `checker-eval`（EVAL-2）は、Checker のコマンドの標準出力と標準エラーを、文字として解釈せずに受け取る（または、UTF-8 として読めないバイトを置き換えて読む）。UTF-8 でないバイトを出すコマンドでも評価を止めず、そのケースは出力ファイルから採点する。
+- [ ] **EVAL-4 「気づいたが承認」の採点**: `checker-eval` の採点に、欠陥のあるケースで判定が `APPROVE` だが出力に `keywords` のどれかが含まれるものを `noticed_but_approved` として加え、`missed`（`keywords` が含まれない `APPROVE`）と分けて数える。
+  - 集計に `noticed_but_approved_count` を加える。見つけた割合（`detection_rate`）の定義（`REJECT` で `keywords` が含まれる実行の割合）は変えない。人が読む集計にも件数を出す。
+  - `results.json` に、使った答えの版（`expected.json` の `version`。なければ null）を `expected_version` として残す。
+- [ ] **EVAL-5 採点し直し**: `auto-dev checker-eval --cases <ディレクトリ> --regrade <前の結果のディレクトリ>` を加える。
+  - Checker を実行せず、前の結果の `results.json` の各実行を、保存した出力（`outputs/<ID>_<回>.txt`）と今の `expected.json` で採点し直す（判定の読み取りと採点は EVAL-2・EVAL-4 と同じ。前の結果が `ERROR` の実行は `ERROR` のまま）。トークン数と秒数は前の結果のまま使う。
+  - 結果を `<前の結果のディレクトリ>/regrade_<時刻>.json`（`results.json` と同じ形。`expected_version` と、採点し直した元の `results.json` の場所を含む）に書き、集計を人が読む形で標準出力に出す。前の `results.json` は変えない。
+  - 前の結果に、今の `expected.json` にないケースがある、`results.json` が読めない、ときは終了コード 1。`--regrade` と一緒に指定した `--checker-cmd`・`--repeat`・`--limit` などは使わない（`--checker-cmd` は `--regrade` のときは要らない）。
 
 ## 6. スコープ外
 
