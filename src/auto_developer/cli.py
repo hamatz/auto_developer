@@ -558,8 +558,15 @@ def build_parser() -> argparse.ArgumentParser:
     checker_eval_parser.add_argument(
         "--checker-cmd",
         type=str,
-        required=True,
+        default=None,
         help="Checker command template with {spec_file}, {diff_file}, and {out_file}",
+    )
+    checker_eval_parser.add_argument(
+        "--regrade",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="Re-grade saved outputs from a previous checker-eval directory without invoking Checker",
     )
     checker_eval_parser.add_argument(
         "--repeat",

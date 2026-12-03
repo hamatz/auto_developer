@@ -166,7 +166,8 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | Argument / Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--cases CASES` | Yes | - | Path to cases directory containing expected.json and cases/ |
-| `--checker-cmd CHECKER_CMD` | Yes | - | Checker command template with {spec_file}, {diff_file}, and {out_file} |
+| `--checker-cmd CHECKER_CMD` | No | - | Checker command template with {spec_file}, {diff_file}, and {out_file} |
+| `--regrade DIR` | No | - | Re-grade saved outputs from a previous checker-eval directory without invoking Checker |
 | `--repeat REPEAT` | No | `1` | Number of times to run Checker per case (default: 1) |
 | `--limit LIMIT` | No | - | Stop after N Checker executions |
 | `--only ONLY` | No | - | Comma-separated list of case IDs to run |

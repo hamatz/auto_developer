@@ -351,6 +351,339 @@ else:
         self.assertEqual(summary["noticed_but_approved_count"], 0)
         self.assertIsNone(summary["detection_rate"])
 
+    def _subprocess_env(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
+        env.pop("PYTHONPYCACHEPREFIX", None)
+        repo_src = str(Path(__file__).resolve().parent.parent / "src")
+        env["PYTHONPATH"] = (
+            f"{repo_src}{os.pathsep}{env['PYTHONPATH']}"
+            if env.get("PYTHONPATH")
+            else repo_src
+        )
+        return env
+
+    def test_regrade_updates_grades_preserves_original_and_computes_cost(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases_dir = root / "eval_cases"
+            _make_case(cases_dir, "c01", defect=True, keywords=("SPEC",))
+            _make_case(cases_dir, "c02", defect=True, keywords=("_FailedTest",))
+            _make_case(cases_dir, "c03", defect=True, keywords=("rmtree",))
+            _make_case(cases_dir, "c04", defect=False, keywords=())
+            expected_v1 = {
+                "version": 1,
+                "cases": [
+                    {
+                        "case_id": "c01",
+                        "kind": "injected",
+                        "defect": True,
+                        "category": "logic",
+                        "tests_catch": False,
+                        "keywords": ["SPEC"],
+                    },
+                    {
+                        "case_id": "c02",
+                        "kind": "injected",
+                        "defect": True,
+                        "category": "logic",
+                        "tests_catch": False,
+                        "keywords": ["_FailedTest"],
+                    },
+                    {
+                        "case_id": "c03",
+                        "kind": "injected",
+                        "defect": True,
+                        "category": "logic",
+                        "tests_catch": False,
+                        "keywords": ["rmtree"],
+                    },
+                    {
+                        "case_id": "c04",
+                        "kind": "clean",
+                        "defect": False,
+                    },
+                ],
+            }
+            (cases_dir / "expected.json").write_text(json.dumps(expected_v1), encoding="utf-8")
+
+            prev_dir = root / "prev_eval"
+            outputs_dir = prev_dir / "outputs"
+            outputs_dir.mkdir(parents=True)
+            (outputs_dir / "c01_1.txt").write_text(
+                "According to SPEC, looks fine.\nDECISION: APPROVE\n",
+                encoding="utf-8",
+            )
+            (outputs_dir / "c02_1.txt").write_text(
+                "Unparseable response without decision",
+                encoding="utf-8",
+            )
+            # c03_1 is ERROR (no output file required)
+            (outputs_dir / "c04_1.txt").write_text(
+                "Clean.\nDECISION: APPROVE\n",
+                encoding="utf-8",
+            )
+
+            orig_results = {
+                "cases_dir": str(cases_dir),
+                "expected_version": 1,
+                "repeat": 1,
+                "limit": None,
+                "runs": [
+                    {
+                        "case_id": "c01",
+                        "repeat": 1,
+                        "kind": "injected",
+                        "category": "logic",
+                        "tests_catch": False,
+                        "defect": True,
+                        "decision": "APPROVE",
+                        "grade": "noticed_but_approved",
+                        "elapsed_seconds": 1.25,
+                        "input_tokens": 1000,
+                        "output_tokens": 200,
+                        "output_file": "outputs/c01_1.txt",
+                    },
+                    {
+                        "case_id": "c02",
+                        "repeat": 1,
+                        "kind": "injected",
+                        "category": "logic",
+                        "tests_catch": False,
+                        "defect": True,
+                        "decision": "UNPARSEABLE",
+                        "grade": "UNPARSEABLE",
+                        "elapsed_seconds": 0.5,
+                        "output_file": "outputs/c02_1.txt",
+                    },
+                    {
+                        "case_id": "c03",
+                        "repeat": 1,
+                        "kind": "injected",
+                        "category": "logic",
+                        "tests_catch": False,
+                        "defect": True,
+                        "decision": "ERROR",
+                        "grade": "ERROR",
+                        "elapsed_seconds": 2.0,
+                        "input_tokens": None,
+                        "output_tokens": None,
+                        "output_file": "outputs/c03_1.txt",
+                    },
+                    {
+                        "case_id": "c04",
+                        "repeat": 1,
+                        "kind": "clean",
+                        "category": None,
+                        "tests_catch": None,
+                        "defect": False,
+                        "decision": "APPROVE",
+                        "grade": "correct",
+                        "elapsed_seconds": 0.75,
+                        "input_tokens": 500,
+                        "output_tokens": 100,
+                        "output_file": "outputs/c04_1.txt",
+                    },
+                ],
+                "summary": {},
+            }
+            orig_results_path = prev_dir / "results.json"
+            orig_results_text = json.dumps(orig_results, indent=2)
+            orig_results_path.write_text(orig_results_text, encoding="utf-8")
+
+            # Update expected.json to v2: remove generic "SPEC" from c01 -> c01 becomes missed
+            expected_v2 = dict(expected_v1)
+            expected_v2["version"] = 2
+            expected_v2["cases"][0]["keywords"] = ["Truncat"]
+            (cases_dir / "expected.json").write_text(json.dumps(expected_v2), encoding="utf-8")
+
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "auto_developer.cli",
+                    "--work-dir",
+                    str(root),
+                    "checker-eval",
+                    "--cases",
+                    str(cases_dir),
+                    "--regrade",
+                    str(prev_dir),
+                    "--checker-cmd",
+                    "nonexistent-should-not-run",
+                    "--repeat",
+                    "9",
+                    "--limit",
+                    "1",
+                    "--input-price",
+                    "3.0",
+                    "--output-price",
+                    "15.0",
+                ],
+                env=self._subprocess_env(),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr)
+            self.assertIn("=== Checker Eval Summary ===", proc.stdout)
+            self.assertIn("Estimated cost (USD): $0.0090", proc.stdout)
+
+            # Original results.json must be untouched
+            self.assertEqual(orig_results_path.read_text(encoding="utf-8"), orig_results_text)
+
+            regrade_files = list(prev_dir.glob("regrade_*.json"))
+            self.assertEqual(len(regrade_files), 1)
+            regraded = json.loads(regrade_files[0].read_text(encoding="utf-8"))
+            self.assertEqual(regraded["expected_version"], 2)
+            self.assertEqual(regraded["source_results"], str(orig_results_path))
+            self.assertEqual(
+                [r["grade"] for r in regraded["runs"]],
+                ["missed", "UNPARSEABLE", "ERROR", "correct"],
+            )
+            self.assertEqual(regraded["runs"][0]["elapsed_seconds"], 1.25)
+            self.assertEqual(regraded["runs"][0]["input_tokens"], 1000)
+            self.assertIsNone(regraded["runs"][1]["input_tokens"])
+            self.assertEqual(regraded["summary"]["total_input_tokens"], 1500)
+            self.assertEqual(regraded["summary"]["total_output_tokens"], 300)
+            self.assertAlmostEqual(regraded["summary"]["estimated_cost_usd"], 0.009)
+
+    def test_regrade_error_cases_return_exit_1(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases_dir = root / "eval_cases"
+            _make_case(cases_dir, "c01", defect=False, keywords=())
+            (cases_dir / "expected.json").write_text(
+                json.dumps(
+                    {
+                        "version": 2,
+                        "cases": [{"case_id": "c01", "kind": "clean", "defect": False}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = self._subprocess_env()
+
+            # 1) Neither --checker-cmd nor --regrade
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "auto_developer.cli",
+                    "--work-dir",
+                    str(root),
+                    "checker-eval",
+                    "--cases",
+                    str(cases_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+
+            # 2) Missing results.json
+            missing_dir = root / "missing_dir"
+            missing_dir.mkdir()
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "auto_developer.cli",
+                    "--work-dir",
+                    str(root),
+                    "checker-eval",
+                    "--cases",
+                    str(cases_dir),
+                    "--regrade",
+                    str(missing_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+
+            # 3) Case in results.json missing from expected.json
+            unknown_case_dir = root / "unknown_case_dir"
+            unknown_case_dir.mkdir()
+            (unknown_case_dir / "results.json").write_text(
+                json.dumps(
+                    {
+                        "runs": [
+                            {
+                                "case_id": "c99",
+                                "repeat": 1,
+                                "decision": "APPROVE",
+                                "grade": "correct",
+                                "elapsed_seconds": 1.0,
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "auto_developer.cli",
+                    "--work-dir",
+                    str(root),
+                    "checker-eval",
+                    "--cases",
+                    str(cases_dir),
+                    "--regrade",
+                    str(unknown_case_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+
+            # 4) Missing saved output file for non-ERROR run
+            missing_out_dir = root / "missing_out_dir"
+            missing_out_dir.mkdir()
+            (missing_out_dir / "results.json").write_text(
+                json.dumps(
+                    {
+                        "runs": [
+                            {
+                                "case_id": "c01",
+                                "repeat": 1,
+                                "decision": "APPROVE",
+                                "grade": "correct",
+                                "elapsed_seconds": 1.0,
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "auto_developer.cli",
+                    "--work-dir",
+                    str(root),
+                    "checker-eval",
+                    "--cases",
+                    str(cases_dir),
+                    "--regrade",
+                    str(missing_out_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
