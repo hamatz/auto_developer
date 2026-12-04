@@ -70,7 +70,7 @@
 
 ## ステップ
 - [x] 1. Checker の指示（PROMPTS.md の無記憶査読プロンプトと「差分を査読する」の節、PROMPTS.en.md、スキル `/nightly-run`、`scripts/checker_client.py`）に `NOTE:` の行を加え、`record-review` が `NOTE:` の行を査読の記録と履歴の `checker_notes` に残す（Red: `record-review` が `checker_notes` を残さない）（GATE-32）
-- [ ] 2. `auto-dev failures` の台帳に査読の記録の `checker_notes` と数、要約の新しい 10 行を加え、スキル `/nightly-learn` の読むものに加える（Red: 台帳に `checker_notes` がない）（RPT-18）
+- [x] 2. `auto-dev failures` の台帳に査読の記録の `checker_notes` と数、要約の新しい 10 行を加え、スキル `/nightly-learn` の読むものに加える（Red: 台帳に `checker_notes` がない）（RPT-18）
 - [ ] 3. `checker-eval` の採点に、`APPROVE` で `NOTE:` の行に `keywords` を含む `noted` と、`detected_or_noted_rate` を加える（Red: 採点に `noted` がない）（EVAL-6）
 
 

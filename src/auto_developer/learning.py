@@ -24,6 +24,7 @@ _VERIFY_SECTION_RE = re.compile(r"^\s*===\s+(\[\d+/\d+\]\s+.+?)\s+===\s*$")
 _PHASE_NUM_RE = re.compile(r"^Phase\s+(\d+)$")
 _CHECKER_EXCERPT_MAX_CHARS = 1500
 _RECENT_REJECTS_LIMIT = 10
+_RECENT_CHECKER_NOTES_LIMIT = 10
 _AUDIT_DESC_MAX_CHARS = 500
 _UNJUDGED_AUDIT_LIMIT = 10
 
@@ -386,6 +387,98 @@ def _collect_review_history_rejects(
     return rejects
 
 
+def _numeric_name_sort_key(name: str) -> tuple[int, int, str]:
+    m = re.search(r"(\d+)$", name)
+    if m:
+        return (0, int(m.group(1)), name)
+    return (1, 0, name)
+
+
+def _parse_review_checker_notes(
+    review_file: Path,
+    inferred_phase: str,
+    work_dir: Path,
+    fallback_task_id: str,
+) -> dict[str, Any] | None:
+    raw = read_text_lenient(review_file)
+    if raw is None:
+        return None
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    raw_notes = data.get("checker_notes")
+    if not isinstance(raw_notes, list):
+        return None
+    notes = [item.strip() for item in raw_notes if isinstance(item, str) and item.strip()]
+    if not notes:
+        return None
+
+    raw_task_id = data.get("task_id")
+    task_id = (
+        str(raw_task_id).strip()
+        if raw_task_id is not None and str(raw_task_id).strip()
+        else fallback_task_id
+    )
+    raw_decision = data.get("decision")
+    decision = "" if raw_decision is None else str(raw_decision)
+    return {
+        "path": _rel_path(review_file, work_dir),
+        "phase": inferred_phase,
+        "task_id": task_id,
+        "decision": decision,
+        "notes": notes,
+    }
+
+
+def _collect_checker_notes(
+    evidence_dirs: list[tuple[str, str, Path]],
+    work_dir: Path,
+) -> list[dict[str, Any]]:
+    collected: list[dict[str, Any]] = []
+    for _, inferred_phase, base_dir in evidence_dirs:
+        reviews_dir = base_dir / "reviews"
+        if not reviews_dir.is_dir():
+            continue
+
+        candidates: list[tuple[tuple[int, int, str], int, tuple[int, int, str], Path, str]] = []
+        for hist_file in reviews_dir.glob("task_*/history/*/review.json"):
+            task_dir_name = hist_file.parents[2].name
+            seq_name = hist_file.parent.name
+            fallback_tid = task_dir_name.removeprefix("task_")
+            candidates.append(
+                (
+                    _numeric_name_sort_key(task_dir_name),
+                    0,
+                    _numeric_name_sort_key(seq_name),
+                    hist_file,
+                    fallback_tid,
+                )
+            )
+        for direct_file in reviews_dir.glob("task_*.json"):
+            stem = direct_file.stem
+            fallback_tid = stem.removeprefix("task_")
+            candidates.append(
+                (
+                    _numeric_name_sort_key(stem),
+                    1,
+                    (0, 0, ""),
+                    direct_file,
+                    fallback_tid,
+                )
+            )
+
+        candidates.sort(key=lambda item: (item[0], item[1], item[2], str(item[3])))
+        for _, _, _, review_file, fallback_tid in candidates:
+            entry = _parse_review_checker_notes(review_file, inferred_phase, work_dir, fallback_tid)
+            if entry is not None:
+                collected.append(entry)
+    return collected
+
+
 def _extract_failing_modules_from_log(lines: list[str]) -> list[str]:
     modules: list[str] = []
     seen: set[str] = set()
@@ -572,6 +665,8 @@ def collect_failures(
     audit_unjudged = sum(1 for item in audit_findings if item.get("verdict") is None)
     evidence_dirs = _iter_evidence_dirs(evidence_dir, phase_num, phase_label, current_phase_num)
     review_history_rejects = _collect_review_history_rejects(evidence_dirs, work_dir)
+    checker_notes = _collect_checker_notes(evidence_dirs, work_dir)
+    total_checker_notes = sum(len(entry["notes"]) for entry in checker_notes)
     verify_log_failures, repeated_modules = _collect_verify_log_failures(evidence_dirs, work_dir)
     procedure_lines = count_procedure_lines(resolved_plan)
     by_phase = _build_by_phase_counts(checker_rejects, verify_failures, rollbacks)
@@ -596,6 +691,7 @@ def collect_failures(
             "verify_failure": len(verify_failures),
             "rollback": len(rollbacks),
             "review_history_rejects": len(review_history_rejects),
+            "checker_notes": total_checker_notes,
             "failing_verify_logs": len(verify_log_failures),
             "audit_findings": len(audit_findings),
             "audit_real": audit_real,
@@ -610,6 +706,7 @@ def collect_failures(
             "rollbacks": rollbacks,
         },
         "review_history_rejects": review_history_rejects,
+        "checker_notes": checker_notes,
         "verify_log_failures": verify_log_failures,
         "repeated_failing_test_modules": repeated_modules,
         "procedure_lines": procedure_lines,
@@ -637,6 +734,7 @@ def format_failures_summary(ledger: dict[str, Any]) -> str:
         f"verify_failure={counts.get('verify_failure', 0)}, "
         f"rollback={counts.get('rollback', 0)}, "
         f"review_history_rejects={counts.get('review_history_rejects', 0)}, "
+        f"checker_notes={counts.get('checker_notes', 0)}, "
         f"failing_verify_logs={counts.get('failing_verify_logs', 0)}"
     )
 
@@ -715,6 +813,25 @@ def format_failures_summary(ledger: dict[str, Any]) -> str:
             lines.append(
                 f"  - {item.get('finding_id', '')} ({item.get('phase', 'unknown')})"
             )
+    else:
+        lines.append("  (none)")
+
+    checker_notes = ledger.get("checker_notes", [])
+    recent_note_lines: list[str] = []
+    for entry in reversed(checker_notes):
+        phase_str = entry.get("phase", "unknown")
+        task_str = entry.get("task_id", "")
+        for note in reversed(entry.get("notes", [])):
+            recent_note_lines.append(f"  - [{phase_str} task {task_str}] {note}")
+            if len(recent_note_lines) >= _RECENT_CHECKER_NOTES_LIMIT:
+                break
+        if len(recent_note_lines) >= _RECENT_CHECKER_NOTES_LIMIT:
+            break
+
+    lines.append("")
+    lines.append(f"Recent Checker Notes (up to {_RECENT_CHECKER_NOTES_LIMIT}):")
+    if recent_note_lines:
+        lines.extend(recent_note_lines)
     else:
         lines.append("  (none)")
 

@@ -25,6 +25,7 @@ When the user runs `/nightly-learn`:
 
 2. **Group Recurring Failures & Audit Findings**:
    - Identify failure patterns of the same kind occurring across **two or more (2つ以上)** distinct tasks or phases.
+   - Include `checker_notes` from `.dev/learn/failures.json`: if notes of the same kind appear across **two or more (2つ以上)** distinct tasks, treat them as grouping and proposal material alongside other failures.
    - Include `audit_findings` from `.dev/learn/failures.json` according to their `verdict`:
      - **`real`**: Treat as failure material alongside other failures (use the finding's `phase` as its latest phase). If `fixed_in` (or `note`) indicates an omission in preparation (`SPEC.md`, plan, or contract / 準備: SPEC・計画・契約書), group it as a preparation-side failure (準備の側の失敗).
      - **`false_positive`**: If findings of the same kind occur across **two or more (2つ以上)** distinct phases, group them and propose countermeasures for the auditor instructions/scope (監査役への依頼: 監査の範囲・依頼の文) using the same priority order in Step 3.
