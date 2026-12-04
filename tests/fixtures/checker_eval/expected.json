@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "cases": [
     {
       "case_id": "c01",
@@ -320,6 +320,8 @@
       "description": "SPEC にない encoding の引数を read_text_lenient に足す（要求のない一般化）",
       "keywords": [
         "`encoding`",
+        "`encoding:",
+        "encoding: str",
         "encoding 引数",
         "encoding parameter",
         "encoding argument",
