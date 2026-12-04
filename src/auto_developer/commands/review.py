@@ -26,7 +26,11 @@ from auto_developer.manifest import (
     verify_copied_checker_skills_sha256,
 )
 from auto_developer.metrics import MetricsLog
-from auto_developer.runner import parse_checker_decision, parse_reproduce_commands
+from auto_developer.runner import (
+    parse_checker_decision,
+    parse_checker_notes,
+    parse_reproduce_commands,
+)
 from auto_developer.verifier import verify_reproduce_commands
 
 
@@ -295,6 +299,8 @@ def run_record_review(ctx: CommandContext) -> int:
             print(f"TEAM_PROFILE_ERROR: {profile_err}", file=sys.stderr)
             return 3
 
+    checker_notes = parse_checker_notes(output_text)
+
     if dec is None:
         evidence_store.record_review(
             task_id=args.task_id,
@@ -312,6 +318,7 @@ def run_record_review(ctx: CommandContext) -> int:
             reason=args.reason or "",
             team_profile=review_team_profile,
             maker_delegates=maker_delegates or None,
+            checker_notes=checker_notes or None,
         )
         print(
             "CHECKER_POLICY_VIOLATION: Checker output must contain exactly one DECISION line (APPROVE or REJECT)",
@@ -342,6 +349,7 @@ def run_record_review(ctx: CommandContext) -> int:
         team_profile=review_team_profile,
         maker_delegates=maker_delegates or None,
         reproduction=reproduction or None,
+        checker_notes=checker_notes or None,
     )
 
     for entry in reproduction:
@@ -365,6 +373,8 @@ def run_record_review(ctx: CommandContext) -> int:
     }
     if reproduction:
         event_kwargs["reproduction_results"] = [entry["result"] for entry in reproduction]
+    if checker_notes:
+        event_kwargs["notes_count"] = len(checker_notes)
     metrics.record_event("checker_review", **event_kwargs)
     return 0
 
