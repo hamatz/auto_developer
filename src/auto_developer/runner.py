@@ -10,6 +10,21 @@ from auto_developer.models import Task
 
 _CHECKER_DECISION_LINE_RE = re.compile(r"^\s*(?:DECISION:\s*)?(APPROVE|REJECT)\s*$", re.IGNORECASE)
 _CHECKER_REPRODUCE_LINE_RE = re.compile(r"^\s*REPRODUCE:\s*(.+?)\s*$")
+_CHECKER_NOTE_LINE_RE = re.compile(r"^\s*NOTE:\s*(.+?)\s*$")
+
+
+def parse_checker_notes(output: str, limit: int = 10, max_chars: int = 500) -> list[str]:
+    """GATE-32: Checker 出力から NOTE: <内容> 行を先頭から limit 件まで（各 max_chars 文字まで）抽出する。"""
+    notes: list[str] = []
+    for line in output.splitlines():
+        m = _CHECKER_NOTE_LINE_RE.match(line)
+        if m:
+            note = m.group(1).strip()
+            if note:
+                notes.append(note[:max_chars])
+                if len(notes) >= limit:
+                    break
+    return notes
 
 
 def parse_reproduce_commands(output: str, limit: int = 3) -> list[str]:

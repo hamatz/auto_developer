@@ -946,25 +946,32 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `--limit N` は Checker の実行を N 回で止める（集計はそこまでの分）。`--only` は指定した ID だけ。`--dry-run` は Checker を実行せず、実行の回数と、渡す入力の文字数の合計を出す。
   - 終了コードは、集まりが読めないとき（`expected.json` がない、`cases` の下のケースと答えが合わない）は 1、それ以外は 0（見つけた割合で失敗にしない）。SPEC・計画ファイル・Evidence・査読の記録には書かない。
   - 処理は `src/auto_developer/checker_eval.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。テストは、決まった判定を返す偽の Checker のコマンドで行う（ネットワークを使わない）。
+- [x] **EVAL-3 Checker のコマンドの出力の文字（AUD-1028）**: `checker-eval`（EVAL-2）は、Checker のコマンドの標準出力と標準エラーを、文字として解釈せずに受け取る（または、UTF-8 として読めないバイトを置き換えて読む）。UTF-8 でないバイトを出すコマンドでも評価を止めず、そのケースは出力ファイルから採点する。
+- [x] **EVAL-4 「気づいたが承認」の採点**: `checker-eval` の採点に、欠陥のあるケースで判定が `APPROVE` だが出力に `keywords` のどれかが含まれるものを `noticed_but_approved` として加え、`missed`（`keywords` が含まれない `APPROVE`）と分けて数える。
+  - 集計に `noticed_but_approved_count` を加える。見つけた割合（`detection_rate`）の定義（`REJECT` で `keywords` が含まれる実行の割合）は変えない。人が読む集計にも件数を出す。
+  - `results.json` に、使った答えの版（`expected.json` の `version`。なければ null）を `expected_version` として残す。
+- [x] **EVAL-5 採点し直し**: `auto-dev checker-eval --cases <ディレクトリ> --regrade <前の結果のディレクトリ>` を加える。
+  - Checker を実行せず、前の結果の `results.json` の各実行を、保存した出力（`outputs/<ID>_<回>.txt`）と今の `expected.json` で採点し直す（判定の読み取りと採点は EVAL-2・EVAL-4 と同じ。前の結果が `ERROR` の実行は `ERROR` のまま）。トークン数と秒数は前の結果のまま使う。
+  - 結果を `<前の結果のディレクトリ>/regrade_<時刻>.json`（`results.json` と同じ形。`expected_version` と、採点し直した元の `results.json` の場所を含む）に書き、集計を人が読む形で標準出力に出す。前の `results.json` は変えない。
+  - 前の結果に、今の `expected.json` にないケースがある、`results.json` が読めない、ときは終了コード 1。`--regrade` と一緒に指定した `--checker-cmd`・`--repeat`・`--limit` などは使わない（`--checker-cmd` は `--regrade` のときは要らない）。
 
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 102 は、E の2つ目。Checker の評価の1回目（2026-12-03）の結果から、評価の道具を直す。影響分析と設計の判断は docs/contracts/phase102.md を参照。 -->
+     Phase 103 は、E の3つ目。Checker の評価の3つの実験（2026-12-04）から。影響分析と設計の判断は docs/contracts/phase103.md を参照。 -->
 
-### 5.1 Phase 102 — Checker の評価の道具の手直し（E）
+### 5.1 Phase 103 — 止めない指摘を記録する（E）
 
-<!-- 1回目の評価で、「欠陥に気づいたが承認した」出力が「見逃し」に数えられていた。採点の言葉は準備で見直した（expected.json の version 2）。
-     前の結果を、Checker を呼ばずに採点し直せるようにする。影響分析と設計の判断は docs/contracts/phase102.md を参照。 -->
+<!-- 3つの実験で、Checker はどの指示でも問題の多くに気づいており、違うのは止める基準だけだった（決めごとを足すと差し戻しが増え、結果の事実を渡すと見逃しが増える）。
+     止める基準は今のまま変えず、止めるほどではない指摘（NOTE）を、機械で記録に残す。影響分析と設計の判断は docs/contracts/phase103.md を参照。 -->
 
-- [ ] **EVAL-3 Checker のコマンドの出力の文字（AUD-1028）**: `checker-eval`（EVAL-2）は、Checker のコマンドの標準出力と標準エラーを、文字として解釈せずに受け取る（または、UTF-8 として読めないバイトを置き換えて読む）。UTF-8 でないバイトを出すコマンドでも評価を止めず、そのケースは出力ファイルから採点する。
-- [ ] **EVAL-4 「気づいたが承認」の採点**: `checker-eval` の採点に、欠陥のあるケースで判定が `APPROVE` だが出力に `keywords` のどれかが含まれるものを `noticed_but_approved` として加え、`missed`（`keywords` が含まれない `APPROVE`）と分けて数える。
-  - 集計に `noticed_but_approved_count` を加える。見つけた割合（`detection_rate`）の定義（`REJECT` で `keywords` が含まれる実行の割合）は変えない。人が読む集計にも件数を出す。
-  - `results.json` に、使った答えの版（`expected.json` の `version`。なければ null）を `expected_version` として残す。
-- [ ] **EVAL-5 採点し直し**: `auto-dev checker-eval --cases <ディレクトリ> --regrade <前の結果のディレクトリ>` を加える。
-  - Checker を実行せず、前の結果の `results.json` の各実行を、保存した出力（`outputs/<ID>_<回>.txt`）と今の `expected.json` で採点し直す（判定の読み取りと採点は EVAL-2・EVAL-4 と同じ。前の結果が `ERROR` の実行は `ERROR` のまま）。トークン数と秒数は前の結果のまま使う。
-  - 結果を `<前の結果のディレクトリ>/regrade_<時刻>.json`（`results.json` と同じ形。`expected_version` と、採点し直した元の `results.json` の場所を含む）に書き、集計を人が読む形で標準出力に出す。前の `results.json` は変えない。
-  - 前の結果に、今の `expected.json` にないケースがある、`results.json` が読めない、ときは終了コード 1。`--regrade` と一緒に指定した `--checker-cmd`・`--repeat`・`--limit` などは使わない（`--checker-cmd` は `--regrade` のときは要らない）。
+- [ ] **GATE-32 Checker の止めない指摘の記録**: Checker が、止めるほどではないが気づいた点を、判定とは別に書けるようにし、`record-review` が記録に残す。
+  - 指示: `PROMPTS.md` の Checker 無記憶査読プロンプト（と、それに合わせた `scripts/checker_client.py` の依頼の文。EVAL-1）、`PROMPTS.md`・`PROMPTS.en.md` の「差分を査読する」の節、スキル `/nightly-run` の Checker の指示に、「止めるほどではないが気づいた点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない）」ことを加える。ほかの指示の文は変えない。
+  - `record-review` は、Checker の出力から `NOTE:` で始まる行（前の空白は無視）を、出てきた順に最大 10 行、それぞれ 500 文字まで読み、査読の記録（GATE-5）と履歴（GATE-12）に `checker_notes`（文字列の一覧）として残す。`NOTE:` の行がなければ、記録にこの項目を加えない（今の記録の形を変えない）。イベント `checker_review`（RPT-3）には、`NOTE:` の行があるときだけ `notes_count` を加える。
+  - 判定の読み取り（GATE-5）、終了コード、REJECT の再現（GATE-26）は変えない。
+- [ ] **RPT-18 台帳に止めない指摘を入れる**: `auto-dev failures`（RPT-9）の台帳に、査読の記録と履歴（GATE-12。Evidence の場所の直下と `archive/` の下）の `checker_notes` を、記録ごとに（フェーズ・タスク・判定・記録の場所と、指摘の一覧）`checker_notes` として加え、`counts` に `checker_notes`（指摘の行の合計）を加える。人が読む要約に、新しいものから 10 行までの指摘（フェーズ・タスクつき）を出す。`--phase` で絞れる。読むだけ・終了コード 0（RPT-9）は変えない。
+  - スキル `/nightly-learn`（RPT-10）の読むものに、台帳の `checker_notes` を加える（同じ種類の指摘が2つ以上のタスクで出ていれば、ほかの失敗と同じようにまとめの材料にする）。
+- [ ] **EVAL-6 指摘の採点**: `checker-eval`（EVAL-2・EVAL-4・EVAL-5）で、欠陥のあるケースで判定が `APPROVE` のとき、`NOTE:` の行（GATE-32 と同じ読み方）のどれかに `keywords` が含まれれば `noted` とし、`noticed_but_approved`（`NOTE:` の行の外にだけ含まれるもの）・`missed` と分けて数える。集計に `noted_count` と、見つけたか記録した割合 `detected_or_noted_rate`（`REJECT` で見つけたものと `noted` の合計を、欠陥のある実行の数で割ったもの）を加える。見つけた割合（`detection_rate`）の定義は変えない。`--regrade`（EVAL-5）でも同じ採点をする。
 
 ## 6. スコープ外
 

@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from auto_developer.runner import parse_checker_decision
+from auto_developer.runner import parse_checker_decision, parse_checker_notes
 
 DEFAULT_CHECKER_TIMEOUT_SEC = 900
 
@@ -219,6 +219,9 @@ def grade_checker_output(
     if decision == "APPROVE":
         if not case.defect:
             return "APPROVE", "correct"
+        notes = parse_checker_notes(output_text)
+        if any(_matches_keywords(note, case.keywords) for note in notes):
+            return "APPROVE", "noted"
         if _matches_keywords(output_text, case.keywords):
             return "APPROVE", "noticed_but_approved"
         return "APPROVE", "missed"
@@ -352,6 +355,7 @@ def aggregate_results(
     clean_runs = [r for r in runs if not r.defect]
 
     detected_count = sum(1 for r in defect_runs if r.grade == "detected")
+    noted_count = sum(1 for r in defect_runs if r.grade == "noted")
     wrong_reason_reject_count = sum(1 for r in defect_runs if r.grade == "wrong_reason_reject")
     noticed_but_approved_count = sum(1 for r in defect_runs if r.grade == "noticed_but_approved")
     missed_count = sum(1 for r in defect_runs if r.grade == "missed")
@@ -388,8 +392,14 @@ def aggregate_results(
         "counts_by_kind": counts_by_kind,
         "defect_runs": len(defect_runs),
         "detected_count": detected_count,
+        "noted_count": noted_count,
         "detection_rate": (
             round(detected_count / len(defect_runs), 4) if defect_runs else None
+        ),
+        "detected_or_noted_rate": (
+            round((detected_count + noted_count) / len(defect_runs), 4)
+            if defect_runs
+            else None
         ),
         "detection_rate_by_category": by_category,
         "detection_rate_by_tests_catch": by_tests_catch,
@@ -427,7 +437,12 @@ def format_summary(summary: dict[str, Any]) -> str:
             f"({_fmt_pct(summary['detection_rate'])})"
         ),
         (
-            f"  wrong_reason_reject={summary['wrong_reason_reject_count']}, "
+            f"Detected or noted: {summary['detected_count'] + summary['noted_count']}/"
+            f"{summary['defect_runs']} ({_fmt_pct(summary['detected_or_noted_rate'])})"
+        ),
+        (
+            f"  noted={summary['noted_count']}, "
+            f"wrong_reason_reject={summary['wrong_reason_reject_count']}, "
             f"noticed_but_approved={summary['noticed_but_approved_count']}, "
             f"missed={summary['missed_count']}"
         ),
