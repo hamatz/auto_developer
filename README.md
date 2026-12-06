@@ -118,7 +118,7 @@ agy plugin install https://github.com/hamatz/auto_developer
 | `/nightly-verify <zip>` | Bundle を検証する |
 | `/nightly-learn` | 失敗の台帳から繰り返しの失敗をまとめ、規則の案を `.dev/learn/proposals.md` に書く |
 
-この方法では、エージェント自身が Maker を務め、`verify-step` → `review-input` → Checker の査読 → `record-review` → `commit-step` の順に、低レベルのコマンドを呼びます。
+この方法では、エージェント自身が Maker を務め、`verify-step` → `review-input` → Checker の査読 → `record-review` → `commit-step` の順に、低レベルのコマンドを呼びます。Checker は `scripts/checker_client.py`（Anthropic の API を呼ぶ小さなクライアント）で呼ぶと、使ったモデルと、入力・出力のハッシュが来歴として残り、`record-review` が申告と照らし合わせます（食い違えば止まります）。
 
 **方法 B: CLI から外部のエージェントのコマンドを呼ぶ**
 
@@ -156,6 +156,18 @@ auto-dev dashboard --disable
 ```
 
 ダッシュボードは、Auto Developer 自身が書いた記録（イベント、Evidence、査読の記録、Git）だけから作ります。エージェントが自己申告で書いたファイルは使いません。
+
+### 5. 失敗から学ぶ
+
+<!-- readme-test: skip（実行の記録があると中身が出る） -->
+```bash
+auto-dev failures                    # 失敗の台帳（REJECT・検証の失敗・隔離・監査の指摘・Checker の指摘）
+auto-dev audit-verdict AUD-1024 --verdict false_positive --note "理由"   # 監査の指摘への人間の判定
+```
+
+失敗の台帳は、フェーズをまたいで記録を読むだけで、何も変えません。スキル `/nightly-learn` が台帳を読み、繰り返しの失敗から規則の案（構造 → 型 → 機械の検査 → テスト → 文書の順）を `.dev/learn/proposals.md` に書きます。案を採るかは人間が決めます。
+
+Checker の質は、欠陥を入れた差分の集まりで `auto-dev checker-eval` を実行して測れます（モデルの呼び出しの費用がかかります。手順は [docs/cli.md](docs/cli.md)）。
 
 ## 設計書から始める（Spec Compiler）
 
