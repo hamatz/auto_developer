@@ -52,6 +52,24 @@ def extract_spec_excerpt(spec_text: str) -> str:
     return "".join(lines[start_idx:end_idx])
 
 
+def extract_invariants_excerpt(spec_text: str) -> str | None:
+    """SPEC.md から不変条件の ## 節を切り出す（見出しがなければ None、終端がなければ最後まで）。"""
+    lines = spec_text.splitlines(keepends=True)
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if line.startswith("## ") and ("不変条件" in line or "invariant" in line.lower()):
+            start_idx = idx
+            break
+    if start_idx is None:
+        return None
+    end_idx = len(lines)
+    for idx in range(start_idx + 1, len(lines)):
+        if lines[idx].startswith("## "):
+            end_idx = idx
+            break
+    return "".join(lines[start_idx:end_idx])
+
+
 def run_review_input(ctx: CommandContext) -> int:
     """review-input サブコマンド の処理。"""
     args = ctx.args
@@ -104,6 +122,13 @@ def run_review_input(ctx: CommandContext) -> int:
     full_spec = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
     spec_excerpt_out = out_dir / "spec_excerpt.md"
     spec_excerpt_out.write_text(extract_spec_excerpt(full_spec), encoding="utf-8")
+
+    invariants_out = out_dir / "invariants.md"
+    invariants_excerpt = extract_invariants_excerpt(full_spec)
+    if invariants_excerpt is not None:
+        invariants_out.write_text(invariants_excerpt, encoding="utf-8")
+    elif invariants_out.is_symlink() or invariants_out.is_file():
+        invariants_out.unlink()
 
     red_first_data = review_evidence.get("red_first")
     if not isinstance(red_first_data, dict):
@@ -307,7 +332,6 @@ def run_record_review(ctx: CommandContext) -> int:
         diff_file=diff_file,
         spec_file=spec_excerpt_file,
         checker_model=args.checker_model,
-        checker_family=args.checker_family,
         resolved_checker_family=checker_fam,
     )
     if provenance_err is not None or checker_provenance is None:
@@ -402,7 +426,6 @@ def _verify_checker_provenance(
     diff_file: Path,
     spec_file: Path,
     checker_model: str,
-    checker_family: str | None,
     resolved_checker_family: str,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """GATE-35: Checker の来歴ファイル（usage.json）を出力・SPEC・差分・モデルと照合する。"""
@@ -467,8 +490,13 @@ def _verify_checker_provenance(
     if response_model is not None:
         if not isinstance(response_model, str) or not response_model.strip():
             return None, "Checker usage response_model must be a non-empty string or null"
-        resp_fam, _, resp_fam_err = resolve_model_family_safe(response_model, checker_family)
-        if resp_fam_err is not None or resp_fam != resolved_checker_family:
+        resp_fam, _, resp_fam_err = resolve_model_family_safe(response_model, None)
+        if resp_fam_err is not None or resp_fam == "unknown":
+            return (
+                None,
+                f"Checker usage response_model '{response_model}' has unknown model family",
+            )
+        if resp_fam != resolved_checker_family:
             return (
                 None,
                 (

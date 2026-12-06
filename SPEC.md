@@ -257,6 +257,17 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `record-review` は、Checker の出力から `NOTE:` で始まる行（前の空白は無視）を、出てきた順に最大 10 行、それぞれ 500 文字まで読み、査読の記録（GATE-5）と履歴（GATE-12）に `checker_notes`（文字列の一覧）として残す。`NOTE:` の行がなければ、記録にこの項目を加えない（今の記録の形を変えない）。イベント `checker_review`（RPT-3）には、`NOTE:` の行があるときだけ `notes_count` を加える。
   - 判定の読み取り（GATE-5）、終了コード、REJECT の再現（GATE-26）は変えない。
 - [x] **GATE-33 止めない指摘は問題だけにする**: GATE-32 の指示の文（PROMPTS.md の無記憶査読プロンプトと「差分を査読する」の節、PROMPTS.en.md、スキル `/nightly-run`、`scripts/checker_client.py`）を、「止めるほどではないが問題だと思う点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない。SPEC どおりであることの確認など、問題でないことは NOTE に書かない）」に変える。`record-review` の読み方（GATE-32）は変えない。
+- [x] **GATE-34 Checker のクライアントの来歴**: `scripts/checker_client.py`（EVAL-1）を、次のように直す。
+  - `--extra-file <パス>`（何度でも指定できる）を加える。依頼の文は、今の `--- SPEC.md ---` と `--- GIT DIFF ---` の後に、指定した順に `--- <ファイルの名前（パスの最後の部分）> ---`（改行の後に中身）を続けたもの（振る舞いを保つステップの `refactor.json`、Red-First の `red_first.json` などを渡すため）。指定しなければ、依頼の文は今と同じ。
+  - 使ったトークン数のファイル（`<--out>.usage.json`）に、今の項目（`model`・`input_tokens`・`output_tokens`）に加えて、`request_model`（依頼に使ったモデルの名前）、`response_model`（API の応答の `model`。なければ null）、`response_id`（応答の `id`。なければ null）、`stop_reason`（応答の `stop_reason`。なければ null）、`spec_sha256`・`diff_sha256`（読んだ SPEC の切り出しと差分のファイルのバイト列の SHA-256）、`extra_files`（`--extra-file` ごとの `name` と `sha256`）、`output_sha256`（`--out` に書いたバイト列の SHA-256）、`client`（`"scripts/checker_client.py"`）を書く。
+- [x] **GATE-35 record-review での Checker の来歴の照合**: `record-review` に `--checker-usage <ファイル>` を加える。指定しなければ、`--checker-output` のファイルの名前に `.usage.json` を足したファイルがあれば、それを使う。
+  - 来歴のファイルがあれば、次をすべて確かめる: `output_sha256` が `--checker-output` のファイルのバイト列の SHA-256 と一致する、`spec_sha256` が `--spec-file` の、`diff_sha256` が `--diff-file` のバイト列の SHA-256 と一致する、`request_model` が `--checker-model` と同じ、`response_model` があればその系統（INV-6 の系統の判定）が `--checker-model` の系統と同じ。
+  - すべて合えば、査読の記録と履歴（GATE-5・GATE-12）に `checker_provenance`（`status: "VERIFIED"` と、`request_model`・`response_model`・`response_id`・`stop_reason`・`extra_files`）を残す。
+  - 1つでも合わなければ、記録を書かずに、合わなかった項目を `CHECKER_POLICY_VIOLATION:` で標準エラーに出し、終了コード 4（commit-step の INV-6 の拒否と同じ扱い）。来歴のファイルが読めない・JSON でない・項目が足りないときも同じ。
+  - 来歴のファイルがなければ、`checker_provenance` に `status: "ABSENT"` を残して、今までどおり記録する（クライアントを使わない Checker の呼び方を止めない）。
+  - イベント `checker_review`（RPT-3）に `checker_provenance`（`VERIFIED` か `ABSENT`）を加える。判定の読み取り（GATE-5）、NOTE（GATE-32）、REJECT の再現（GATE-26）は変えない。
+- [x] **GATE-36 主な経路での Checker のクライアントの使い方**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）に、`python scripts/checker_client.py --model <Checker のモデル> --spec-file <review_dir>/spec_excerpt.md --diff-file <review_dir>/diff.patch --extra-file <review_dir>/red_first.json [--extra-file <review_dir>/refactor.json ...] --out <Checker の出力>` で Checker を呼ぶこと（クライアントの使えない Checker の呼び方では来歴が `ABSENT` になること）を書く。PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節にも同じことを1文で書く。要点をテストで確かめる。
+- [x] **GATE-37 応答のモデルの系統は、組み込みの判定だけで決める（AUD-1031）**: `record-review` の来歴の照合（GATE-35）で、`response_model` の系統は、`--checker-family`（明示の系統）を使わずに、モデルの名前からの組み込みの判定（INV-6）だけで決める。系統が分からない（`unknown`）ときは、一致としない（記録を書かずに `CHECKER_POLICY_VIOLATION:` で終了コード 4）。`request_model` と `--checker-model` の比べ方、ハッシュの照合、来歴がないときの `ABSENT` は変えない。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -972,23 +983,19 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 105 は、v0.12 の後半の T・S の最初。影響分析と設計の判断は docs/contracts/phase105.md を参照。 -->
+     Phase 107 は、T・S の3つ目（IDEA-054 の1段目）。影響分析と設計の判断は docs/contracts/phase107.md を参照。 -->
 
-### 5.1 Phase 105 — Checker の来歴（T）
+### 5.1 Phase 107 — 不変条件を Checker に渡す（S）
 
-<!-- 今の査読の記録の Checker のモデル（--checker-model）は、エージェントの申告だけで、実際にどのモデルが査読したかの証拠がない（IDEA-063 の関連）。
-     Checker のクライアント（EVAL-1）が、使ったモデルと、読んだ入力・書いた出力のハッシュを残し、record-review が申告と照らし合わせる。影響分析と設計の判断は docs/contracts/phase105.md を参照。 -->
+<!-- Checker に渡す SPEC は 5.1 の節だけ（GATE-31）で、SPEC の不変条件の節は Checker の目に入っていない。
+     ad-team-trial では、文書だけで守られている不変条件（「cli は core の公開関数だけを使う」）の違反を、Checker が2回とも見落とした（IDEA-054）。
+     まず不変条件の節を Checker に渡す。機械で守れるもの（読み込んでよいモジュールの宣言など）は、次の段で扱う。影響分析と設計の判断は docs/contracts/phase107.md を参照。 -->
 
-- [ ] **GATE-34 Checker のクライアントの来歴**: `scripts/checker_client.py`（EVAL-1）を、次のように直す。
-  - `--extra-file <パス>`（何度でも指定できる）を加える。依頼の文は、今の `--- SPEC.md ---` と `--- GIT DIFF ---` の後に、指定した順に `--- <ファイルの名前（パスの最後の部分）> ---`（改行の後に中身）を続けたもの（振る舞いを保つステップの `refactor.json`、Red-First の `red_first.json` などを渡すため）。指定しなければ、依頼の文は今と同じ。
-  - 使ったトークン数のファイル（`<--out>.usage.json`）に、今の項目（`model`・`input_tokens`・`output_tokens`）に加えて、`request_model`（依頼に使ったモデルの名前）、`response_model`（API の応答の `model`。なければ null）、`response_id`（応答の `id`。なければ null）、`stop_reason`（応答の `stop_reason`。なければ null）、`spec_sha256`・`diff_sha256`（読んだ SPEC の切り出しと差分のファイルのバイト列の SHA-256）、`extra_files`（`--extra-file` ごとの `name` と `sha256`）、`output_sha256`（`--out` に書いたバイト列の SHA-256）、`client`（`"scripts/checker_client.py"`）を書く。
-- [ ] **GATE-35 record-review での Checker の来歴の照合**: `record-review` に `--checker-usage <ファイル>` を加える。指定しなければ、`--checker-output` のファイルの名前に `.usage.json` を足したファイルがあれば、それを使う。
-  - 来歴のファイルがあれば、次をすべて確かめる: `output_sha256` が `--checker-output` のファイルのバイト列の SHA-256 と一致する、`spec_sha256` が `--spec-file` の、`diff_sha256` が `--diff-file` のバイト列の SHA-256 と一致する、`request_model` が `--checker-model` と同じ、`response_model` があればその系統（INV-6 の系統の判定）が `--checker-model` の系統と同じ。
-  - すべて合えば、査読の記録と履歴（GATE-5・GATE-12）に `checker_provenance`（`status: "VERIFIED"` と、`request_model`・`response_model`・`response_id`・`stop_reason`・`extra_files`）を残す。
-  - 1つでも合わなければ、記録を書かずに、合わなかった項目を `CHECKER_POLICY_VIOLATION:` で標準エラーに出し、終了コード 4（commit-step の INV-6 の拒否と同じ扱い）。来歴のファイルが読めない・JSON でない・項目が足りないときも同じ。
-  - 来歴のファイルがなければ、`checker_provenance` に `status: "ABSENT"` を残して、今までどおり記録する（クライアントを使わない Checker の呼び方を止めない）。
-  - イベント `checker_review`（RPT-3）に `checker_provenance`（`VERIFIED` か `ABSENT`）を加える。判定の読み取り（GATE-5）、NOTE（GATE-32）、REJECT の再現（GATE-26）は変えない。
-- [ ] **GATE-36 主な経路での Checker のクライアントの使い方**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）に、`python scripts/checker_client.py --model <Checker のモデル> --spec-file <review_dir>/spec_excerpt.md --diff-file <review_dir>/diff.patch --extra-file <review_dir>/red_first.json [--extra-file <review_dir>/refactor.json ...] --out <Checker の出力>` で Checker を呼ぶこと（クライアントの使えない Checker の呼び方では来歴が `ABSENT` になること）を書く。PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節にも同じことを1文で書く。要点をテストで確かめる。
+- [ ] **GATE-38 不変条件の節の書き出し**: `review-input` は、`spec_excerpt.md`（GATE-31）に加えて、SPEC の不変条件の節を出力先の `invariants.md` に書く。
+  - 不変条件の節は、`## ` で始まり、見出しに「不変条件」か「invariant」（大文字と小文字を区別しない）を含む最初の行から、次の `## ` で始まる行の前まで（なければ最後まで）。そのような見出しがなければ、`invariants.md` を書かない。
+  - チームの worktree の中で実行したときは、`spec_excerpt.md` と同じく、その worktree の SPEC.md から切り出す。
+  - `spec_excerpt.md`・`diff.patch` など、ほかの出力と `record-review` の照合（GATE-31・GATE-35）は変えない。
+- [ ] **GATE-39 不変条件を Checker に渡す手順**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）と、PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節の Checker のクライアントの使い方（GATE-36）に、`<review_dir>/invariants.md` があれば `--extra-file <review_dir>/invariants.md` で Checker に渡すことを書く。要点をテストで確かめる。
 
 ## 6. スコープ外
 
