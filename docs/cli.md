@@ -126,6 +126,7 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | --- | --- | --- | --- |
 | `--task-id TASK_ID` | Yes | - | Task ID |
 | `--checker-output CHECKER_OUTPUT` | No | - | Path to Checker output file |
+| `--checker-usage CHECKER_USAGE` | No | - | Path to Checker usage/provenance JSON file (defaults to <checker-output>.usage.json if present) |
 | `--diff-file DIFF_FILE` | No | - | Path to canonical diff file |
 | `--spec-file SPEC_FILE` | No | - | Path to SPEC excerpt file |
 | `--decision DECISION` | No | - | Optional declared decision (verified against --checker-output) |

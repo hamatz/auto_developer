@@ -873,6 +873,7 @@ class NightlyOrchestrator:
                     maker_family=m_fam,
                     maker_family_source=m_src,
                     reason=reject_reason,
+                    checker_provenance="ABSENT",
                 )
                 self._save_rejected_gate7_review(
                     job_id=job_state.job_id,
@@ -908,6 +909,7 @@ class NightlyOrchestrator:
                 maker_family=m_fam,
                 maker_family_source=m_src,
                 reason=checker_reason,
+                checker_provenance="ABSENT",
             )
 
             # Phase E: 確定とコミット (Evidence & Commit)
