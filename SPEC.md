@@ -256,6 +256,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 指示: `PROMPTS.md` の Checker 無記憶査読プロンプト（と、それに合わせた `scripts/checker_client.py` の依頼の文。EVAL-1）、`PROMPTS.md`・`PROMPTS.en.md` の「差分を査読する」の節、スキル `/nightly-run` の Checker の指示に、「止めるほどではないが気づいた点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない）」ことを加える。ほかの指示の文は変えない。
   - `record-review` は、Checker の出力から `NOTE:` で始まる行（前の空白は無視）を、出てきた順に最大 10 行、それぞれ 500 文字まで読み、査読の記録（GATE-5）と履歴（GATE-12）に `checker_notes`（文字列の一覧）として残す。`NOTE:` の行がなければ、記録にこの項目を加えない（今の記録の形を変えない）。イベント `checker_review`（RPT-3）には、`NOTE:` の行があるときだけ `notes_count` を加える。
   - 判定の読み取り（GATE-5）、終了コード、REJECT の再現（GATE-26）は変えない。
+- [x] **GATE-33 止めない指摘は問題だけにする**: GATE-32 の指示の文（PROMPTS.md の無記憶査読プロンプトと「差分を査読する」の節、PROMPTS.en.md、スキル `/nightly-run`、`scripts/checker_client.py`）を、「止めるほどではないが問題だと思う点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない。SPEC どおりであることの確認など、問題でないことは NOTE に書かない）」に変える。`record-review` の読み方（GATE-32）は変えない。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -352,6 +353,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 上の要点（「見送り」の印、「人間が見送ったもの」の節）をテストで確かめる。
 - [x] **RPT-18 台帳に止めない指摘を入れる**: `auto-dev failures`（RPT-9）の台帳に、査読の記録と履歴（GATE-12。Evidence の場所の直下と `archive/` の下）の `checker_notes` を、記録ごとに（フェーズ・タスク・判定・記録の場所と、指摘の一覧）`checker_notes` として加え、`counts` に `checker_notes`（指摘の行の合計）を加える。人が読む要約に、新しいものから 10 行までの指摘（フェーズ・タスクつき）を出す。`--phase` で絞れる。読むだけ・終了コード 0（RPT-9）は変えない。
   - スキル `/nightly-learn`（RPT-10）の読むものに、台帳の `checker_notes` を加える（同じ種類の指摘が2つ以上のタスクで出ていれば、ほかの失敗と同じようにまとめの材料にする）。
+- [x] **RPT-19 台帳で同じ査読を二度数えない（AUD-1030）**: `auto-dev failures` の `checker_notes`（RPT-18）は、査読の記録の履歴（`reviews/task_*/history/*/review.json`。GATE-12）があるタスクでは履歴だけを読み、最新の記録（`reviews/task_*.json`）は読まない。履歴のないタスクだけ、最新の記録を読む（GATE-12 より前の記録のため）。Evidence の場所の直下と `archive/` の下の両方で同じ。`counts` の `checker_notes` と要約もこの一覧から数える。
 
 ### 4.5 BDL — 提出パッケージ（Evidence Bundle）
 
@@ -476,6 +478,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 対象は `git status --porcelain -z --untracked-files=all` に出る項目。ステージした削除・ステージしていない削除・名前の変更（元のパス）のどれも同じに扱う。名前の変更の新しいパスは、これまでどおり写す。
   - 作業ツリーにあるファイルの写し方（SBX-11）と、写さないファイルの規則は変えない。チェックポイントを指定した一時クローン（未コミットの変更を写さない）の動きも変えない。
   - Red-First の確認の「今のコードでの成功の確認」（GATE-18・GATE-22）、REJECT の再現のコマンド（GATE-26）、監査の再現テストの実行（SBX-1）が、同じ写し方を使う。モジュールを消したり移したりしたステップで、今の作業ツリーにない古いファイルが一時クローンに残り、判定（`NOT_GREEN`・`CONFIRMED`）を誤ることはない。
+- [x] **SBX-13 一時クローンへの同期で、作業ツリーにあるファイルを消さない（IDEA-068）**: 一時クローンへの未コミットの変更の同期（SBX-11・SBX-12。Red-First の確認、GATE-26 の REJECT の再現、監査の再現テストが使う）で、`git status` の XY に `D` を含んでいても、作業ツリーにそのパスのファイル（またはシンボリックリンク）があるとき（マージの衝突中の `DU`・`UD` など）は、消さずに写す。削除は、作業ツリーにそのパスがないときだけにする。名前変更の元のパスの扱い（SBX-12）は変えない。
 
 ### 4.8 TEAM — マルチチーム実行
 
@@ -748,6 +751,10 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **DX-23 `cli.py` のコマンドの処理の置き場所**: `cli.main` は、引数を読み、`CommandContext`（`src/auto_developer/commands/context.py`。`args`・`parser`・`work_dir`・`plan_path`・`spec_path`・`verify_script`・`report_path`・`state_file`・`git_guard`・`dispatcher`・`verifier`・`reporter`・`evidence_store`）を作り、サブコマンドごとの処理の関数 `run_<名前>(ctx: CommandContext) -> int`（`src/auto_developer/commands/` の下）を呼ぶだけにする。compile は文脈を作る前に処理するので `run_compile(args)` とする。外から見える動き（引数、出力、終了コード、イベント、記録、Evidence）は、分ける前と同じ。
   - 置き場所: status・dashboard・metrics・report・brief は `commands/reporting.py`、pre-flight・rollback-step は `commands/step.py`、verify-step は `commands/verify_step.py`、commit-step は `commands/commit_step.py`、review-input・record-review は `commands/review.py`、teams は `commands/teams.py`、recover は `commands/recovery.py`、bundle・verify-bundle は `commands/bundle.py`、run（サブコマンドなしを含む）は `commands/run.py`、compile は `commands/compile.py`。複数のコマンドで使う補助は `commands/context.py`。
   - `init` の雛形（`DEFAULT_VERIFY_SH` など）、`VERSION`、`build_parser`、`init_project` は `cli.py` に置く。`from auto_developer.cli import main`（と `__all__` に挙げた名前）、`python -m auto_developer.cli`、`pyproject.toml` の入口 `auto_developer.cli:main` は使える。
+- [x] **DX-24 スキルの文書のテストを、要点を消すと落ちるものにする（IDEA-069）**: `tests/test_rpt10_nightly_learn_skill.py`・`tests/test_rpt12_nightly_learn_skill.py`・`tests/test_rpt15_nightly_learn_skill.py`・`tests/test_rpt17_nightly_learn_skill.py` の、スキルの文書（`skills/nightly-learn/SKILL.md`）の要点の確かめ方を、ほかの場所にも出る語の部分一致（`"10"`、`"id"`、`phase`・`location`・`real` など）から、要点の文に固有の書き方（たとえば「10 or more phases older」）に変える。優先順位の確かめ方は、frontmatter（`---` で囲んだ先頭）を除いた本文で語の順を見る。
+  - 確かめ方: 要点ごとに、SKILL.md の本文と、その要点の文を消した写しの両方で、同じ確かめ方を試すテストを置く（本文では通り、消した写しでは落ちる）。
+  - GATE-29 の比べ方で、`import <製品のモジュール>`（`as` なし）の形の import を変えた場合の確かめを、新しいテストに加える（GATE-29 は「`as` の有無によらない」と書いている）。
+  - スキルの文書と製品のコードは変えない。
 
 ### 4.11 STAT — 状態の表示
 
@@ -965,19 +972,23 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 104 は、E の区切り。E の評価と Phase 103 の監査で見つかったものを直す。影響分析と設計の判断は docs/contracts/phase104.md を参照。 -->
+     Phase 105 は、v0.12 の後半の T・S の最初。影響分析と設計の判断は docs/contracts/phase105.md を参照。 -->
 
-### 5.1 Phase 104 — 評価と監査で見つかったものの修正（E の区切り）
+### 5.1 Phase 105 — Checker の来歴（T）
 
-<!-- 影響分析と設計の判断は docs/contracts/phase104.md を参照。 -->
+<!-- 今の査読の記録の Checker のモデル（--checker-model）は、エージェントの申告だけで、実際にどのモデルが査読したかの証拠がない（IDEA-063 の関連）。
+     Checker のクライアント（EVAL-1）が、使ったモデルと、読んだ入力・書いた出力のハッシュを残し、record-review が申告と照らし合わせる。影響分析と設計の判断は docs/contracts/phase105.md を参照。 -->
 
-- [ ] **RPT-19 台帳で同じ査読を二度数えない（AUD-1030）**: `auto-dev failures` の `checker_notes`（RPT-18）は、査読の記録の履歴（`reviews/task_*/history/*/review.json`。GATE-12）があるタスクでは履歴だけを読み、最新の記録（`reviews/task_*.json`）は読まない。履歴のないタスクだけ、最新の記録を読む（GATE-12 より前の記録のため）。Evidence の場所の直下と `archive/` の下の両方で同じ。`counts` の `checker_notes` と要約もこの一覧から数える。
-- [ ] **SBX-13 一時クローンへの同期で、作業ツリーにあるファイルを消さない（IDEA-068）**: 一時クローンへの未コミットの変更の同期（SBX-11・SBX-12。Red-First の確認、GATE-26 の REJECT の再現、監査の再現テストが使う）で、`git status` の XY に `D` を含んでいても、作業ツリーにそのパスのファイル（またはシンボリックリンク）があるとき（マージの衝突中の `DU`・`UD` など）は、消さずに写す。削除は、作業ツリーにそのパスがないときだけにする。名前変更の元のパスの扱い（SBX-12）は変えない。
-- [ ] **GATE-33 止めない指摘は問題だけにする**: GATE-32 の指示の文（PROMPTS.md の無記憶査読プロンプトと「差分を査読する」の節、PROMPTS.en.md、スキル `/nightly-run`、`scripts/checker_client.py`）を、「止めるほどではないが問題だと思う点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない。SPEC どおりであることの確認など、問題でないことは NOTE に書かない）」に変える。`record-review` の読み方（GATE-32）は変えない。
-- [ ] **DX-24 スキルの文書のテストを、要点を消すと落ちるものにする（IDEA-069）**: `tests/test_rpt10_nightly_learn_skill.py`・`tests/test_rpt12_nightly_learn_skill.py`・`tests/test_rpt15_nightly_learn_skill.py`・`tests/test_rpt17_nightly_learn_skill.py` の、スキルの文書（`skills/nightly-learn/SKILL.md`）の要点の確かめ方を、ほかの場所にも出る語の部分一致（`"10"`、`"id"`、`phase`・`location`・`real` など）から、要点の文に固有の書き方（たとえば「10 or more phases older」）に変える。優先順位の確かめ方は、frontmatter（`---` で囲んだ先頭）を除いた本文で語の順を見る。
-  - 確かめ方: 要点ごとに、SKILL.md の本文と、その要点の文を消した写しの両方で、同じ確かめ方を試すテストを置く（本文では通り、消した写しでは落ちる）。
-  - GATE-29 の比べ方で、`import <製品のモジュール>`（`as` なし）の形の import を変えた場合の確かめを、新しいテストに加える（GATE-29 は「`as` の有無によらない」と書いている）。
-  - スキルの文書と製品のコードは変えない。
+- [ ] **GATE-34 Checker のクライアントの来歴**: `scripts/checker_client.py`（EVAL-1）を、次のように直す。
+  - `--extra-file <パス>`（何度でも指定できる）を加える。依頼の文は、今の `--- SPEC.md ---` と `--- GIT DIFF ---` の後に、指定した順に `--- <ファイルの名前（パスの最後の部分）> ---`（改行の後に中身）を続けたもの（振る舞いを保つステップの `refactor.json`、Red-First の `red_first.json` などを渡すため）。指定しなければ、依頼の文は今と同じ。
+  - 使ったトークン数のファイル（`<--out>.usage.json`）に、今の項目（`model`・`input_tokens`・`output_tokens`）に加えて、`request_model`（依頼に使ったモデルの名前）、`response_model`（API の応答の `model`。なければ null）、`response_id`（応答の `id`。なければ null）、`stop_reason`（応答の `stop_reason`。なければ null）、`spec_sha256`・`diff_sha256`（読んだ SPEC の切り出しと差分のファイルのバイト列の SHA-256）、`extra_files`（`--extra-file` ごとの `name` と `sha256`）、`output_sha256`（`--out` に書いたバイト列の SHA-256）、`client`（`"scripts/checker_client.py"`）を書く。
+- [ ] **GATE-35 record-review での Checker の来歴の照合**: `record-review` に `--checker-usage <ファイル>` を加える。指定しなければ、`--checker-output` のファイルの名前に `.usage.json` を足したファイルがあれば、それを使う。
+  - 来歴のファイルがあれば、次をすべて確かめる: `output_sha256` が `--checker-output` のファイルのバイト列の SHA-256 と一致する、`spec_sha256` が `--spec-file` の、`diff_sha256` が `--diff-file` のバイト列の SHA-256 と一致する、`request_model` が `--checker-model` と同じ、`response_model` があればその系統（INV-6 の系統の判定）が `--checker-model` の系統と同じ。
+  - すべて合えば、査読の記録と履歴（GATE-5・GATE-12）に `checker_provenance`（`status: "VERIFIED"` と、`request_model`・`response_model`・`response_id`・`stop_reason`・`extra_files`）を残す。
+  - 1つでも合わなければ、記録を書かずに、合わなかった項目を `CHECKER_POLICY_VIOLATION:` で標準エラーに出し、終了コード 4（commit-step の INV-6 の拒否と同じ扱い）。来歴のファイルが読めない・JSON でない・項目が足りないときも同じ。
+  - 来歴のファイルがなければ、`checker_provenance` に `status: "ABSENT"` を残して、今までどおり記録する（クライアントを使わない Checker の呼び方を止めない）。
+  - イベント `checker_review`（RPT-3）に `checker_provenance`（`VERIFIED` か `ABSENT`）を加える。判定の読み取り（GATE-5）、NOTE（GATE-32）、REJECT の再現（GATE-26）は変えない。
+- [ ] **GATE-36 主な経路での Checker のクライアントの使い方**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）に、`python scripts/checker_client.py --model <Checker のモデル> --spec-file <review_dir>/spec_excerpt.md --diff-file <review_dir>/diff.patch --extra-file <review_dir>/red_first.json [--extra-file <review_dir>/refactor.json ...] --out <Checker の出力>` で Checker を呼ぶこと（クライアントの使えない Checker の呼び方では来歴が `ABSENT` になること）を書く。PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節にも同じことを1文で書く。要点をテストで確かめる。
 
 ## 6. スコープ外
 
