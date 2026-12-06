@@ -53,7 +53,7 @@ __all__ = [
     "main",
 ]
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 
 DEFAULT_VERIFY_SH = """#!/usr/bin/env bash
 # auto-dev: verify-timeout=300

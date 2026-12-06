@@ -67,7 +67,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. 版の表記を 0.12.0 にそろえる（`pyproject.toml`、`plugin.json`、`__version__`、`cli.py` の `VERSION`）。`CHANGELOG.md` の `## [0.12.0]` と `docs/releases/v0.12.0.md` があることを確かめる（Red: `test_version_consistency.py` の新しい期待）（REL-8）
+- [x] 1. 版の表記を 0.12.0 にそろえる（`pyproject.toml`、`plugin.json`、`__version__`、`cli.py` の `VERSION`）。`CHANGELOG.md` の `## [0.12.0]` と `docs/releases/v0.12.0.md` があることを確かめる（Red: `test_version_consistency.py` の新しい期待）（REL-8）
 
 
 ## 止まっていること・判断待ち
