@@ -64,6 +64,7 @@
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
 <!-- docs/contracts/phase105.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
+- ステップ 1（GATE-34）: `tests/test_checker_client.py` の `test_success_with_env_key_and_multiple_text_blocks` は、`usage.json` の中身を3項目（`model`・`input_tokens`・`output_tokens`）との完全一致で確かめている。GATE-34 で項目が増えるので、この確かめを「今の3項目の値は今と同じ（`model` は応答のモデル `claude-sonnet-5-5-20260101`）で、GATE-34 の項目もある」形に直してよい。今の3項目の確かめは減らさない（準備で GATE-34 の試しをしておらず、Phase 105 のステップ 1 で Maker が止まって報告した。2026-12-06 に人間が許可）。
 - 準備の試しの実装（査読の記録とイベントに `checker_provenance` の `ABSENT` を加える）では、既存テストの変更は要らなかった。新しい要件のテストは新しいファイルに書く。失敗した既存テストがあれば、変えずに止まって報告する。
 - `tests/fixtures/checker_eval/` の下は変えない（評価の集まり）。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
