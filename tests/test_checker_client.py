@@ -131,14 +131,21 @@ class TestCheckerClient(unittest.TestCase):
             usage_file = Path(f"{out_file}.usage.json")
             self.assertTrue(usage_file.is_file())
             usage = json.loads(usage_file.read_text(encoding="utf-8"))
-            self.assertEqual(
-                usage,
-                {
-                    "model": "claude-sonnet-5-5-20260101",
-                    "input_tokens": 1234,
-                    "output_tokens": 56,
-                },
-            )
+            self.assertEqual(usage["model"], "claude-sonnet-5-5-20260101")
+            self.assertEqual(usage["input_tokens"], 1234)
+            self.assertEqual(usage["output_tokens"], 56)
+            for key in (
+                "request_model",
+                "response_model",
+                "response_id",
+                "stop_reason",
+                "spec_sha256",
+                "diff_sha256",
+                "extra_files",
+                "output_sha256",
+                "client",
+            ):
+                self.assertIn(key, usage)
 
             self.assertEqual(len(captured_requests), 1)
             req, timeout = captured_requests[0]

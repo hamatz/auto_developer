@@ -301,6 +301,19 @@ def run_record_review(ctx: CommandContext) -> int:
 
     checker_notes = parse_checker_notes(output_text)
 
+    checker_provenance, provenance_err = _verify_checker_provenance(
+        explicit_usage_path=args.checker_usage,
+        checker_output_path=checker_output_path,
+        diff_file=diff_file,
+        spec_file=spec_excerpt_file,
+        checker_model=args.checker_model,
+        checker_family=args.checker_family,
+        resolved_checker_family=checker_fam,
+    )
+    if provenance_err is not None or checker_provenance is None:
+        print(f"CHECKER_POLICY_VIOLATION: {provenance_err}", file=sys.stderr)
+        return 4
+
     if dec is None:
         evidence_store.record_review(
             task_id=args.task_id,
@@ -319,6 +332,7 @@ def run_record_review(ctx: CommandContext) -> int:
             team_profile=review_team_profile,
             maker_delegates=maker_delegates or None,
             checker_notes=checker_notes or None,
+            checker_provenance=checker_provenance,
         )
         print(
             "CHECKER_POLICY_VIOLATION: Checker output must contain exactly one DECISION line (APPROVE or REJECT)",
@@ -350,6 +364,7 @@ def run_record_review(ctx: CommandContext) -> int:
         maker_delegates=maker_delegates or None,
         reproduction=reproduction or None,
         checker_notes=checker_notes or None,
+        checker_provenance=checker_provenance,
     )
 
     for entry in reproduction:
@@ -375,8 +390,101 @@ def run_record_review(ctx: CommandContext) -> int:
         event_kwargs["reproduction_results"] = [entry["result"] for entry in reproduction]
     if checker_notes:
         event_kwargs["notes_count"] = len(checker_notes)
+    event_kwargs["checker_provenance"] = checker_provenance["status"]
     metrics.record_event("checker_review", **event_kwargs)
     return 0
+
+
+def _verify_checker_provenance(
+    *,
+    explicit_usage_path: Path | None,
+    checker_output_path: Path,
+    diff_file: Path,
+    spec_file: Path,
+    checker_model: str,
+    checker_family: str | None,
+    resolved_checker_family: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """GATE-35: Checker の来歴ファイル（usage.json）を出力・SPEC・差分・モデルと照合する。"""
+    if explicit_usage_path is not None:
+        if not explicit_usage_path.is_file():
+            return None, f"Checker usage file not found: {explicit_usage_path}"
+        usage_path = explicit_usage_path
+    else:
+        sidecar = Path(f"{checker_output_path}.usage.json")
+        if not sidecar.exists():
+            return {"status": "ABSENT"}, None
+        if not sidecar.is_file():
+            return None, f"Checker usage path is not a file: {sidecar}"
+        usage_path = sidecar
+
+    try:
+        raw_text = usage_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return None, f"Failed to read checker usage file {usage_path}: {e}"
+
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as e:
+        return None, f"Invalid JSON in checker usage file {usage_path}: {e}"
+
+    if not isinstance(data, dict):
+        return None, f"Checker usage file must contain a JSON object: {usage_path}"
+
+    for required_key in ("output_sha256", "spec_sha256", "diff_sha256", "request_model"):
+        val = data.get(required_key)
+        if not isinstance(val, str) or not val:
+            return None, f"Checker usage file missing required field '{required_key}': {usage_path}"
+
+    actual_output_sha = hashlib.sha256(checker_output_path.read_bytes()).hexdigest()
+    if data["output_sha256"] != actual_output_sha:
+        return (
+            None,
+            f"Checker usage output_sha256 mismatch (expected {actual_output_sha}, got {data['output_sha256']})",
+        )
+
+    actual_spec_sha = hashlib.sha256(spec_file.read_bytes()).hexdigest()
+    if data["spec_sha256"] != actual_spec_sha:
+        return (
+            None,
+            f"Checker usage spec_sha256 mismatch (expected {actual_spec_sha}, got {data['spec_sha256']})",
+        )
+
+    actual_diff_sha = hashlib.sha256(diff_file.read_bytes()).hexdigest()
+    if data["diff_sha256"] != actual_diff_sha:
+        return (
+            None,
+            f"Checker usage diff_sha256 mismatch (expected {actual_diff_sha}, got {data['diff_sha256']})",
+        )
+
+    if data["request_model"] != checker_model:
+        return (
+            None,
+            f"Checker usage request_model '{data['request_model']}' does not match --checker-model '{checker_model}'",
+        )
+
+    response_model = data.get("response_model")
+    if response_model is not None:
+        if not isinstance(response_model, str) or not response_model.strip():
+            return None, "Checker usage response_model must be a non-empty string or null"
+        resp_fam, _, resp_fam_err = resolve_model_family_safe(response_model, checker_family)
+        if resp_fam_err is not None or resp_fam != resolved_checker_family:
+            return (
+                None,
+                (
+                    f"Checker usage response_model '{response_model}' family '{resp_fam}' "
+                    f"does not match --checker-model family '{resolved_checker_family}'"
+                ),
+            )
+
+    return {
+        "status": "VERIFIED",
+        "request_model": data["request_model"],
+        "response_model": response_model,
+        "response_id": data.get("response_id"),
+        "stop_reason": data.get("stop_reason"),
+        "extra_files": data.get("extra_files", []),
+    }, None
 
 
 def _verify_evidence_matches_working_tree(work_dir: Path, evidence: dict[str, Any]) -> bool:

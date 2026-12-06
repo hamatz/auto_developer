@@ -478,6 +478,12 @@ def build_parser() -> argparse.ArgumentParser:
     review_parser = subparsers.add_parser("record-review", help="Record Checker review outcome from output file")
     review_parser.add_argument("--task-id", type=str, required=True, help="Task ID")
     review_parser.add_argument("--checker-output", type=Path, default=None, help="Path to Checker output file")
+    review_parser.add_argument(
+        "--checker-usage",
+        type=Path,
+        default=None,
+        help="Path to Checker usage/provenance JSON file (defaults to <checker-output>.usage.json if present)",
+    )
     review_parser.add_argument("--diff-file", type=Path, default=None, help="Path to canonical diff file")
     review_parser.add_argument("--spec-file", type=Path, default=None, help="Path to SPEC excerpt file")
     review_parser.add_argument(

@@ -143,6 +143,8 @@ AGENTS.md の「査読（Checker）」に従って査読してください。
 
 **人間がやること** —— CI が通っていることを確かめ、テストや仕様の差分と、認証・決済・データ削除など被害の大きい箇所の差分を読んでから承認します。
 
+`scripts/checker_client.py` を使う場合は `python scripts/checker_client.py --model <Checker のモデル> --spec-file <review_dir>/spec_excerpt.md --diff-file <review_dir>/diff.patch --extra-file <review_dir>/red_first.json [--extra-file <review_dir>/refactor.json ...] --out <Checker の出力>` で Checker を呼びます（クライアントを使えない呼び方では来歴が `ABSENT` になります）。
+
 ---
 
 ## 6. 不具合を直す
