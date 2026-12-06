@@ -67,7 +67,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. `record-review` の来歴の照合で、`response_model` の系統を `--checker-family` を使わずに決め、`unknown` を一致としない（Red: 未知の `response_model` と `--checker-family` で `VERIFIED` になる）（GATE-37）
+- [x] 1. `record-review` の来歴の照合で、`response_model` の系統を `--checker-family` を使わずに決め、`unknown` を一致としない（Red: 未知の `response_model` と `--checker-family` で `VERIFIED` になる）（GATE-37）
 
 
 ## 止まっていること・判断待ち

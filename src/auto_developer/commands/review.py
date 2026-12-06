@@ -307,7 +307,6 @@ def run_record_review(ctx: CommandContext) -> int:
         diff_file=diff_file,
         spec_file=spec_excerpt_file,
         checker_model=args.checker_model,
-        checker_family=args.checker_family,
         resolved_checker_family=checker_fam,
     )
     if provenance_err is not None or checker_provenance is None:
@@ -402,7 +401,6 @@ def _verify_checker_provenance(
     diff_file: Path,
     spec_file: Path,
     checker_model: str,
-    checker_family: str | None,
     resolved_checker_family: str,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """GATE-35: Checker の来歴ファイル（usage.json）を出力・SPEC・差分・モデルと照合する。"""
@@ -467,8 +465,13 @@ def _verify_checker_provenance(
     if response_model is not None:
         if not isinstance(response_model, str) or not response_model.strip():
             return None, "Checker usage response_model must be a non-empty string or null"
-        resp_fam, _, resp_fam_err = resolve_model_family_safe(response_model, checker_family)
-        if resp_fam_err is not None or resp_fam != resolved_checker_family:
+        resp_fam, _, resp_fam_err = resolve_model_family_safe(response_model, None)
+        if resp_fam_err is not None or resp_fam == "unknown":
+            return (
+                None,
+                f"Checker usage response_model '{response_model}' has unknown model family",
+            )
+        if resp_fam != resolved_checker_family:
             return (
                 None,
                 (
