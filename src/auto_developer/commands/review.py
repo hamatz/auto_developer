@@ -52,6 +52,24 @@ def extract_spec_excerpt(spec_text: str) -> str:
     return "".join(lines[start_idx:end_idx])
 
 
+def extract_invariants_excerpt(spec_text: str) -> str | None:
+    """SPEC.md から不変条件の ## 節を切り出す（見出しがなければ None、終端がなければ最後まで）。"""
+    lines = spec_text.splitlines(keepends=True)
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if line.startswith("## ") and ("不変条件" in line or "invariant" in line.lower()):
+            start_idx = idx
+            break
+    if start_idx is None:
+        return None
+    end_idx = len(lines)
+    for idx in range(start_idx + 1, len(lines)):
+        if lines[idx].startswith("## "):
+            end_idx = idx
+            break
+    return "".join(lines[start_idx:end_idx])
+
+
 def run_review_input(ctx: CommandContext) -> int:
     """review-input サブコマンド の処理。"""
     args = ctx.args
@@ -104,6 +122,13 @@ def run_review_input(ctx: CommandContext) -> int:
     full_spec = spec_path.read_text(encoding="utf-8") if spec_path.exists() else ""
     spec_excerpt_out = out_dir / "spec_excerpt.md"
     spec_excerpt_out.write_text(extract_spec_excerpt(full_spec), encoding="utf-8")
+
+    invariants_out = out_dir / "invariants.md"
+    invariants_excerpt = extract_invariants_excerpt(full_spec)
+    if invariants_excerpt is not None:
+        invariants_out.write_text(invariants_excerpt, encoding="utf-8")
+    elif invariants_out.is_symlink() or invariants_out.is_file():
+        invariants_out.unlink()
 
     red_first_data = review_evidence.get("red_first")
     if not isinstance(red_first_data, dict):
