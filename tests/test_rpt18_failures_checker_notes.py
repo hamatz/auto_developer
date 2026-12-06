@@ -98,9 +98,9 @@ class TestRPT18FailuresCheckerNotes(unittest.TestCase):
             with mock.patch("subprocess.run", side_effect=AssertionError("git must not be called")):
                 ledger = collect_failures(root)
 
-            self.assertEqual(ledger["counts"]["checker_notes"], 5)
+            self.assertEqual(ledger["counts"]["checker_notes"], 3)
             notes_entries = ledger["checker_notes"]
-            self.assertEqual(len(notes_entries), 3)
+            self.assertEqual(len(notes_entries), 2)
 
             by_path = {entry["path"]: entry for entry in notes_entries}
             arch_entry = by_path[".git/nightly_evidence/archive/phase101/reviews/task_1/history/1/review.json"]
@@ -114,12 +114,7 @@ class TestRPT18FailuresCheckerNotes(unittest.TestCase):
             self.assertEqual(hist_entry["task_id"], "3")
             self.assertEqual(hist_entry["decision"], "")
             self.assertEqual(hist_entry["notes"], ["direct-hist-note"])
-
-            latest_entry = by_path[".git/nightly_evidence/reviews/task_3.json"]
-            self.assertEqual(latest_entry["phase"], "Phase 103")
-            self.assertEqual(latest_entry["task_id"], "3")
-            self.assertEqual(latest_entry["decision"], "REJECT")
-            self.assertEqual(latest_entry["notes"], ["direct-latest-note-1", "direct-latest-note-2"])
+            self.assertNotIn(".git/nightly_evidence/reviews/task_3.json", by_path)
 
     def test_phase_filter_scopes_checker_notes_and_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

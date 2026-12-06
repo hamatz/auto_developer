@@ -445,8 +445,10 @@ def _collect_checker_notes(
             continue
 
         candidates: list[tuple[tuple[int, int, str], int, tuple[int, int, str], Path, str]] = []
+        tasks_with_history: set[str] = set()
         for hist_file in reviews_dir.glob("task_*/history/*/review.json"):
             task_dir_name = hist_file.parents[2].name
+            tasks_with_history.add(task_dir_name)
             seq_name = hist_file.parent.name
             fallback_tid = task_dir_name.removeprefix("task_")
             candidates.append(
@@ -460,6 +462,8 @@ def _collect_checker_notes(
             )
         for direct_file in reviews_dir.glob("task_*.json"):
             stem = direct_file.stem
+            if stem in tasks_with_history:
+                continue
             fallback_tid = stem.removeprefix("task_")
             candidates.append(
                 (
