@@ -8,11 +8,13 @@ combining the Checker prompt from PROMPTS.md with a SPEC excerpt and git diff.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -61,25 +63,35 @@ def resolve_api_key(repo_dir: Path) -> str | None:
     return file_env.get("ANTHROPIC_API_KEY")
 
 
-def build_prompt(spec_text: str, diff_text: str) -> str:
-    """Build the memoryless Checker prompt from SPEC excerpt and git diff."""
-    return (
+def build_prompt(
+    spec_text: str,
+    diff_text: str,
+    extra_sections: Sequence[tuple[str, str]] | None = None,
+) -> str:
+    """Build the memoryless Checker prompt from SPEC excerpt, git diff, and optional extra files."""
+    base = (
         f"{CHECKER_PROMPT}\n\n"
         f"--- SPEC.md ---\n{spec_text}\n\n"
         f"--- GIT DIFF ---\n{diff_text}"
     )
+    if not extra_sections:
+        return base
+    extra_parts = [f"--- {name} ---\n{text}" for name, text in extra_sections]
+    return base + "\n\n" + "\n\n".join(extra_parts)
 
 
 class CheckerClientError(Exception):
     """Raised when Checker client input, configuration, or API call fails."""
 
 
-def _read_utf8_file(path: Path, label: str) -> str:
-    """Read a UTF-8 text file, raising CheckerClientError with context on failure."""
+def _read_utf8_file_with_sha256(path: Path, label: str) -> tuple[str, str]:
+    """Read a UTF-8 text file and return (decoded_text, sha256_hex)."""
     try:
-        return path.read_text(encoding="utf-8")
+        raw_bytes = path.read_bytes()
+        text = raw_bytes.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         raise CheckerClientError(f"Failed to read {label}: {exc}") from exc
+    return text, hashlib.sha256(raw_bytes).hexdigest()
 
 
 def _extract_text_and_usage(
@@ -116,15 +128,24 @@ def _extract_text_and_usage(
     ):
         raise CheckerClientError("Invalid API response: 'usage' token counts must be integers")
 
-    resolved_model = resp_json.get("model")
-    model_name = (
-        resolved_model if isinstance(resolved_model, str) and resolved_model else requested_model
-    )
+    raw_model = resp_json.get("model")
+    response_model = raw_model if isinstance(raw_model, str) and raw_model else None
+    model_name = response_model if response_model is not None else requested_model
+
+    raw_id = resp_json.get("id")
+    response_id = raw_id if isinstance(raw_id, str) and raw_id else None
+
+    raw_stop_reason = resp_json.get("stop_reason")
+    stop_reason = raw_stop_reason if isinstance(raw_stop_reason, str) and raw_stop_reason else None
 
     usage_out: dict[str, Any] = {
         "model": model_name,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        "request_model": requested_model,
+        "response_model": response_model,
+        "response_id": response_id,
+        "stop_reason": stop_reason,
     }
     return "".join(text_parts), usage_out
 
@@ -177,6 +198,7 @@ def run_checker(
     spec_file: Path,
     diff_file: Path,
     out_file: Path,
+    extra_files: Sequence[Path] | None = None,
     model: str = DEFAULT_MODEL,
     max_tokens: int = DEFAULT_MAX_TOKENS,
     timeout: int = DEFAULT_TIMEOUT,
@@ -192,14 +214,22 @@ def run_checker(
         )
         return 1
 
+    extra_sections: list[tuple[str, str]] = []
+    extra_entries: list[dict[str, str]] = []
     try:
-        spec_text = _read_utf8_file(spec_file, "spec-file")
-        diff_text = _read_utf8_file(diff_file, "diff-file")
+        spec_text, spec_sha256 = _read_utf8_file_with_sha256(spec_file, "spec-file")
+        diff_text, diff_sha256 = _read_utf8_file_with_sha256(diff_file, "diff-file")
+        for extra_path in extra_files or ():
+            extra_text, extra_sha256 = _read_utf8_file_with_sha256(
+                extra_path, f"extra-file ({extra_path.name})"
+            )
+            extra_sections.append((extra_path.name, extra_text))
+            extra_entries.append({"name": extra_path.name, "sha256": extra_sha256})
     except CheckerClientError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
-    prompt_text = build_prompt(spec_text, diff_text)
+    prompt_text = build_prompt(spec_text, diff_text, extra_sections=extra_sections)
 
     try:
         response_text, usage_out = call_anthropic_messages(
@@ -213,10 +243,17 @@ def run_checker(
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
+    output_bytes = response_text.encode("utf-8")
+    usage_out["spec_sha256"] = spec_sha256
+    usage_out["diff_sha256"] = diff_sha256
+    usage_out["extra_files"] = extra_entries
+    usage_out["output_sha256"] = hashlib.sha256(output_bytes).hexdigest()
+    usage_out["client"] = "scripts/checker_client.py"
+
     usage_file = out_file.with_name(f"{out_file.name}.usage.json")
     try:
         out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(response_text, encoding="utf-8")
+        out_file.write_bytes(output_bytes)
         usage_file.write_text(
             json.dumps(usage_out, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -233,6 +270,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Anthropic Checker API Client")
     parser.add_argument("--spec-file", required=True, help="Path to SPEC excerpt file")
     parser.add_argument("--diff-file", required=True, help="Path to git diff file")
+    parser.add_argument(
+        "--extra-file",
+        action="append",
+        default=[],
+        help="Path to additional context file (can be specified multiple times)",
+    )
     parser.add_argument("--out", required=True, help="Path to write Checker response")
     parser.add_argument("--model", default=DEFAULT_MODEL, help="Anthropic model name")
     parser.add_argument(
@@ -258,6 +301,7 @@ def main(argv: list[str] | None = None) -> int:
         spec_file=Path(args.spec_file),
         diff_file=Path(args.diff_file),
         out_file=Path(args.out),
+        extra_files=[Path(p) for p in args.extra_file],
         model=args.model,
         max_tokens=args.max_tokens,
         timeout=args.timeout,
