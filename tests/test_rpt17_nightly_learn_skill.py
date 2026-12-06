@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -7,41 +8,41 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 NIGHTLY_LEARN_SKILL = ROOT_DIR / "skills" / "nightly-learn" / "SKILL.md"
 
 
+def _strip_frontmatter(text: str) -> str:
+    return re.sub(r"^---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
+
+
+def _normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text)
+
+
 class TestRpt17NightlyLearnSkill(unittest.TestCase):
     """RPT-17: /nightly-learn スキルにおける BACKLOG の「見送り」項目の扱いの検証。"""
 
     def test_skill_reads_deferred_backlog_items_marked_miokuri(self) -> None:
-        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
-        self.assertIn("BACKLOG.md", text)
-        self.assertIn("見送り", text)
-        self.assertTrue(
-            "（）" in text or "()" in text or "parenthes" in text.lower(),
-            "Must describe reading the leading parentheses () marker in BACKLOG.md",
+        norm_body = _normalize_ws(_strip_frontmatter(NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")))
+        self.assertIn(
+            "- `BACKLOG.md` (including items marked `見送り` in leading parentheses `（）`, i.e., human-deferred proposals)",
+            norm_body,
         )
 
     def test_skill_lists_deferred_matches_under_human_deferred_section(self) -> None:
-        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
-        self.assertIn("人間が見送ったもの", text)
-        self.assertIn(".dev/learn/proposals.md", text)
-        # 1行ずつ（まとめの名前、BACKLOG の ID、最後に起きたフェーズ）挙げる
-        self.assertTrue(
-            "group name" in text.lower() or "まとめの名前" in text,
-            "Must specify listing group name under 人間が見送ったもの",
+        norm_body = _normalize_ws(_strip_frontmatter(NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")))
+        self.assertIn(
+            "marked `見送り` in leading parentheses `（）`, **do not emit a proposal** for it",
+            norm_body,
         )
-        self.assertTrue(
-            "backlog" in text.lower() and "id" in text.lower(),
-            "Must specify listing BACKLOG ID under 人間が見送ったもの",
+        self.assertIn(
+            "(group name / まとめの名前, BACKLOG ID, latest phase / 最後に起きたフェーズ)",
+            norm_body,
         )
-        self.assertTrue(
-            "latest phase" in text.lower() or "最後に起きたフェーズ" in text,
-            "Must specify listing latest phase under 人間が見送ったもの",
-        )
+        self.assertIn("under the `人間が見送ったもの` section in `.dev/learn/proposals.md`", norm_body)
 
     def test_skill_notes_new_records_after_deferral_without_proposing(self) -> None:
-        text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
-        self.assertTrue(
-            "新しい記録" in text or "new record" in text.lower(),
-            "Must instruct to note on the line when a new record exists after deferral",
+        norm_body = _normalize_ws(_strip_frontmatter(NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")))
+        self.assertIn(
+            "If there is a new record after the deferral reason (`見送り` reason), note that on the same line without turning it into a proposal (the human decides).",
+            norm_body,
         )
 
 

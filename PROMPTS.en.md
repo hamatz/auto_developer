@@ -141,7 +141,7 @@ List everything else as findings.
 If you think the specification itself is ambiguous or contradictory, report it as a problem with SPEC.md, not with the code.
 For a behavior-preserving step (`Refactor:`), also pass `refactor.json`: definitions listed in `moved` have unchanged AST hashes and do not require logic review; focus on `modified`, `added`, `removed`, and `module_level_changed`, and return REJECT if you find any behavior-changing modification (exception types, output wording, call order, default values, etc.).
 When returning REJECT, if there are commands that fail while the defect exists (such as running a failing test), include up to 3 `REPRODUCE: <command>` lines using commands that do not access the network and do not modify files outside the repository.
-If you notice anything that is not severe enough to block approval, regardless of the decision, write up to 10 `NOTE: <content>` lines (before the decision line; NOTE does not change the decision).
+If you see any issue that is not severe enough to block approval, regardless of the decision, write up to 10 `NOTE: <content>` lines (before the decision line; NOTE does not change the decision; do not write non-issues in NOTE, such as confirming that something matches SPEC).
 ```
 
 **What the human does** — Confirm that CI passes, read the diffs of tests and the specification and of areas where mistakes do serious damage (authentication, payments, data deletion and so on), then approve.

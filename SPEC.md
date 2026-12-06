@@ -252,6 +252,10 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `record-review` は、`--spec-file` の中身が、今の SPEC.md から同じ規則で切り出したもの、または SPEC.md の全体と同じであること（前後の空白は比べない）を確かめ、違えば、`CHECKER_POLICY_VIOLATION:` で始まり `spec_excerpt.md` に触れるメッセージを出して終了コード 4 とする。これまでの「SPEC.md の中の、空でない連続した一部分であればよい」を置き換える。要約や書き換えを拒むこと（GATE-13）は変えない。
   - チームの worktree でも同じ（その worktree の SPEC.md から切り出す）。`run` の経路（GATE-7）は変えない。
   - スキル `/nightly-run` の手順（単一チームとチームの両方）の「`SPEC.md` の関係する節を、そのまま `<review_dir>/spec_excerpt.md` に書き出す」を、「`review-input` が書いた `<review_dir>/spec_excerpt.md` を、変えずに Checker と `record-review` に渡す」に直す。`review-input` が書くファイルの一覧にも `spec_excerpt.md` を加える。
+- [x] **GATE-32 Checker の止めない指摘の記録**: Checker が、止めるほどではないが気づいた点を、判定とは別に書けるようにし、`record-review` が記録に残す。
+  - 指示: `PROMPTS.md` の Checker 無記憶査読プロンプト（と、それに合わせた `scripts/checker_client.py` の依頼の文。EVAL-1）、`PROMPTS.md`・`PROMPTS.en.md` の「差分を査読する」の節、スキル `/nightly-run` の Checker の指示に、「止めるほどではないが気づいた点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない）」ことを加える。ほかの指示の文は変えない。
+  - `record-review` は、Checker の出力から `NOTE:` で始まる行（前の空白は無視）を、出てきた順に最大 10 行、それぞれ 500 文字まで読み、査読の記録（GATE-5）と履歴（GATE-12）に `checker_notes`（文字列の一覧）として残す。`NOTE:` の行がなければ、記録にこの項目を加えない（今の記録の形を変えない）。イベント `checker_review`（RPT-3）には、`NOTE:` の行があるときだけ `notes_count` を加える。
+  - 判定の読み取り（GATE-5）、終了コード、REJECT の再現（GATE-26）は変えない。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -346,6 +350,8 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - BACKLOG.md の項目のうち、先頭の（）に「見送り」と書いたもの（人間が見送った案）を読む。
   - まとめの対策が、見送った項目と同じものなら、案を出さず、`.dev/learn/proposals.md` の「人間が見送ったもの」の節に1行ずつ（まとめの名前、BACKLOG の ID、最後に起きたフェーズ）挙げる。見送りの理由の後に新しい記録があるときは、その行にそう書く（案にはしない。決めるのは人間）。
   - 上の要点（「見送り」の印、「人間が見送ったもの」の節）をテストで確かめる。
+- [x] **RPT-18 台帳に止めない指摘を入れる**: `auto-dev failures`（RPT-9）の台帳に、査読の記録と履歴（GATE-12。Evidence の場所の直下と `archive/` の下）の `checker_notes` を、記録ごとに（フェーズ・タスク・判定・記録の場所と、指摘の一覧）`checker_notes` として加え、`counts` に `checker_notes`（指摘の行の合計）を加える。人が読む要約に、新しいものから 10 行までの指摘（フェーズ・タスクつき）を出す。`--phase` で絞れる。読むだけ・終了コード 0（RPT-9）は変えない。
+  - スキル `/nightly-learn`（RPT-10）の読むものに、台帳の `checker_notes` を加える（同じ種類の指摘が2つ以上のタスクで出ていれば、ほかの失敗と同じようにまとめの材料にする）。
 
 ### 4.5 BDL — 提出パッケージ（Evidence Bundle）
 
@@ -954,24 +960,24 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - Checker を実行せず、前の結果の `results.json` の各実行を、保存した出力（`outputs/<ID>_<回>.txt`）と今の `expected.json` で採点し直す（判定の読み取りと採点は EVAL-2・EVAL-4 と同じ。前の結果が `ERROR` の実行は `ERROR` のまま）。トークン数と秒数は前の結果のまま使う。
   - 結果を `<前の結果のディレクトリ>/regrade_<時刻>.json`（`results.json` と同じ形。`expected_version` と、採点し直した元の `results.json` の場所を含む）に書き、集計を人が読む形で標準出力に出す。前の `results.json` は変えない。
   - 前の結果に、今の `expected.json` にないケースがある、`results.json` が読めない、ときは終了コード 1。`--regrade` と一緒に指定した `--checker-cmd`・`--repeat`・`--limit` などは使わない（`--checker-cmd` は `--regrade` のときは要らない）。
+- [x] **EVAL-6 指摘の採点**: `checker-eval`（EVAL-2・EVAL-4・EVAL-5）で、欠陥のあるケースで判定が `APPROVE` のとき、`NOTE:` の行（GATE-32 と同じ読み方）のどれかに `keywords` が含まれれば `noted` とし、`noticed_but_approved`（`NOTE:` の行の外にだけ含まれるもの）・`missed` と分けて数える。集計に `noted_count` と、見つけたか記録した割合 `detected_or_noted_rate`（`REJECT` で見つけたものと `noted` の合計を、欠陥のある実行の数で割ったもの）を加える。見つけた割合（`detection_rate`）の定義は変えない。`--regrade`（EVAL-5）でも同じ採点をする。
 
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 103 は、E の3つ目。Checker の評価の3つの実験（2026-12-04）から。影響分析と設計の判断は docs/contracts/phase103.md を参照。 -->
+     Phase 104 は、E の区切り。E の評価と Phase 103 の監査で見つかったものを直す。影響分析と設計の判断は docs/contracts/phase104.md を参照。 -->
 
-### 5.1 Phase 103 — 止めない指摘を記録する（E）
+### 5.1 Phase 104 — 評価と監査で見つかったものの修正（E の区切り）
 
-<!-- 3つの実験で、Checker はどの指示でも問題の多くに気づいており、違うのは止める基準だけだった（決めごとを足すと差し戻しが増え、結果の事実を渡すと見逃しが増える）。
-     止める基準は今のまま変えず、止めるほどではない指摘（NOTE）を、機械で記録に残す。影響分析と設計の判断は docs/contracts/phase103.md を参照。 -->
+<!-- 影響分析と設計の判断は docs/contracts/phase104.md を参照。 -->
 
-- [ ] **GATE-32 Checker の止めない指摘の記録**: Checker が、止めるほどではないが気づいた点を、判定とは別に書けるようにし、`record-review` が記録に残す。
-  - 指示: `PROMPTS.md` の Checker 無記憶査読プロンプト（と、それに合わせた `scripts/checker_client.py` の依頼の文。EVAL-1）、`PROMPTS.md`・`PROMPTS.en.md` の「差分を査読する」の節、スキル `/nightly-run` の Checker の指示に、「止めるほどではないが気づいた点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない）」ことを加える。ほかの指示の文は変えない。
-  - `record-review` は、Checker の出力から `NOTE:` で始まる行（前の空白は無視）を、出てきた順に最大 10 行、それぞれ 500 文字まで読み、査読の記録（GATE-5）と履歴（GATE-12）に `checker_notes`（文字列の一覧）として残す。`NOTE:` の行がなければ、記録にこの項目を加えない（今の記録の形を変えない）。イベント `checker_review`（RPT-3）には、`NOTE:` の行があるときだけ `notes_count` を加える。
-  - 判定の読み取り（GATE-5）、終了コード、REJECT の再現（GATE-26）は変えない。
-- [ ] **RPT-18 台帳に止めない指摘を入れる**: `auto-dev failures`（RPT-9）の台帳に、査読の記録と履歴（GATE-12。Evidence の場所の直下と `archive/` の下）の `checker_notes` を、記録ごとに（フェーズ・タスク・判定・記録の場所と、指摘の一覧）`checker_notes` として加え、`counts` に `checker_notes`（指摘の行の合計）を加える。人が読む要約に、新しいものから 10 行までの指摘（フェーズ・タスクつき）を出す。`--phase` で絞れる。読むだけ・終了コード 0（RPT-9）は変えない。
-  - スキル `/nightly-learn`（RPT-10）の読むものに、台帳の `checker_notes` を加える（同じ種類の指摘が2つ以上のタスクで出ていれば、ほかの失敗と同じようにまとめの材料にする）。
-- [ ] **EVAL-6 指摘の採点**: `checker-eval`（EVAL-2・EVAL-4・EVAL-5）で、欠陥のあるケースで判定が `APPROVE` のとき、`NOTE:` の行（GATE-32 と同じ読み方）のどれかに `keywords` が含まれれば `noted` とし、`noticed_but_approved`（`NOTE:` の行の外にだけ含まれるもの）・`missed` と分けて数える。集計に `noted_count` と、見つけたか記録した割合 `detected_or_noted_rate`（`REJECT` で見つけたものと `noted` の合計を、欠陥のある実行の数で割ったもの）を加える。見つけた割合（`detection_rate`）の定義は変えない。`--regrade`（EVAL-5）でも同じ採点をする。
+- [ ] **RPT-19 台帳で同じ査読を二度数えない（AUD-1030）**: `auto-dev failures` の `checker_notes`（RPT-18）は、査読の記録の履歴（`reviews/task_*/history/*/review.json`。GATE-12）があるタスクでは履歴だけを読み、最新の記録（`reviews/task_*.json`）は読まない。履歴のないタスクだけ、最新の記録を読む（GATE-12 より前の記録のため）。Evidence の場所の直下と `archive/` の下の両方で同じ。`counts` の `checker_notes` と要約もこの一覧から数える。
+- [ ] **SBX-13 一時クローンへの同期で、作業ツリーにあるファイルを消さない（IDEA-068）**: 一時クローンへの未コミットの変更の同期（SBX-11・SBX-12。Red-First の確認、GATE-26 の REJECT の再現、監査の再現テストが使う）で、`git status` の XY に `D` を含んでいても、作業ツリーにそのパスのファイル（またはシンボリックリンク）があるとき（マージの衝突中の `DU`・`UD` など）は、消さずに写す。削除は、作業ツリーにそのパスがないときだけにする。名前変更の元のパスの扱い（SBX-12）は変えない。
+- [ ] **GATE-33 止めない指摘は問題だけにする**: GATE-32 の指示の文（PROMPTS.md の無記憶査読プロンプトと「差分を査読する」の節、PROMPTS.en.md、スキル `/nightly-run`、`scripts/checker_client.py`）を、「止めるほどではないが問題だと思う点があれば、判定にかかわらず `NOTE: <内容>` の行で10行まで書く（判定行より前。NOTE は判定を変えない。SPEC どおりであることの確認など、問題でないことは NOTE に書かない）」に変える。`record-review` の読み方（GATE-32）は変えない。
+- [ ] **DX-24 スキルの文書のテストを、要点を消すと落ちるものにする（IDEA-069）**: `tests/test_rpt10_nightly_learn_skill.py`・`tests/test_rpt12_nightly_learn_skill.py`・`tests/test_rpt15_nightly_learn_skill.py`・`tests/test_rpt17_nightly_learn_skill.py` の、スキルの文書（`skills/nightly-learn/SKILL.md`）の要点の確かめ方を、ほかの場所にも出る語の部分一致（`"10"`、`"id"`、`phase`・`location`・`real` など）から、要点の文に固有の書き方（たとえば「10 or more phases older」）に変える。優先順位の確かめ方は、frontmatter（`---` で囲んだ先頭）を除いた本文で語の順を見る。
+  - 確かめ方: 要点ごとに、SKILL.md の本文と、その要点の文を消した写しの両方で、同じ確かめ方を試すテストを置く（本文では通り、消した写しでは落ちる）。
+  - GATE-29 の比べ方で、`import <製品のモジュール>`（`as` なし）の形の import を変えた場合の確かめを、新しいテストに加える（GATE-29 は「`as` の有無によらない」と書いている）。
+  - スキルの文書と製品のコードは変えない。
 
 ## 6. スコープ外
 

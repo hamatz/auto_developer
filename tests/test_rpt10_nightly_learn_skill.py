@@ -22,6 +22,14 @@ def _extract_frontmatter(text: str) -> str:
     return match.group(1)
 
 
+def _strip_frontmatter(text: str) -> str:
+    return re.sub(r"^---\n.*?\n---\n", "", text, count=1, flags=re.DOTALL)
+
+
+def _normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text)
+
+
 class TestRpt10NightlyLearnSkill(unittest.TestCase):
     """RPT-10: /nightly-learn スキル、plugin.json、README の検証。"""
 
@@ -58,42 +66,54 @@ class TestRpt10NightlyLearnSkill(unittest.TestCase):
         self.assertIn("name: nightly-learn", fm)
         self.assertIn("description:", fm)
 
-        # 台帳生成コマンドと合わせて読むファイル
-        self.assertIn("auto-dev failures --json --out .dev/learn/failures.json", text)
-        for required_doc in ("LESSONS.md", "PLAN.md", "BACKLOG.md", "【手順】"):
-            self.assertIn(required_doc, text)
+        body = _strip_frontmatter(text)
+        norm_body = _normalize_ws(body)
+
+        # 台帳生成コマンドと合わせて読むファイル（本文の Step 1 で確認する）
+        self.assertIn("auto-dev failures --json --out .dev/learn/failures.json", norm_body)
+        self.assertIn("Read `.dev/learn/failures.json` together with:", norm_body)
+        self.assertIn("- `LESSONS.md`", norm_body)
+        self.assertIn(
+            "workflow procedure section (`PLAN.md` or `plans/*.md` `## 作業手順`, especially `【手順】` lines)",
+            norm_body,
+        )
+        self.assertIn("- `BACKLOG.md`", norm_body)
 
     def test_skill_grouping_priority_and_outputs(self) -> None:
         text = NIGHTLY_LEARN_SKILL.read_text(encoding="utf-8")
+        body = _strip_frontmatter(text)
+        norm_body = _normalize_ws(body)
 
         # 2つ以上の別タスク/フェーズでの繰り返しと根拠
-        self.assertTrue(
-            "2つ以上" in text or "two or more" in text.lower(),
-            "Must specify grouping failures across 2 or more distinct tasks or phases",
+        self.assertIn("**two or more (2つ以上)** distinct tasks or phases", norm_body)
+
+        # 対策の優先順位: frontmatter を除いた本文で語の順を見る
+        priority_markers = [
+            "1. **Structure**",
+            "2. **Types**",
+            "3. **Mechanical checks**",
+            "4. **Tests**",
+            "5. **Documentation**",
+        ]
+        for marker in priority_markers:
+            self.assertIn(marker, norm_body)
+        indices = [norm_body.index(marker) for marker in priority_markers]
+        self.assertEqual(indices, sorted(indices))
+
+        # 【手順】から【機械】への移行時の検証方法
+        self.assertIn("promote a `【手順】` line to `【機械】`", norm_body)
+        self.assertIn("explicitly quote the `【手順】` line", norm_body)
+        self.assertIn("fails on an actual recorded deviation", norm_body)
+
+        # 出力先と変えないもの（本文で確認する）
+        self.assertIn("Write the resulting proposals to `.dev/learn/proposals.md`", norm_body)
+        never_modify_line = next(
+            (line for line in body.splitlines() if "never modify" in line.lower()),
+            "",
         )
-
-        # 対策の優先順位: 構造 -> 型 -> 機械の検査 -> テスト -> 文書
-        idx_structure = text.lower().index("structure")
-        idx_types = text.lower().index("type")
-        idx_mechanical = text.lower().index("mechanical check")
-        idx_tests = text.lower().index("test")
-        idx_docs = text.lower().index("documentation")
-        self.assertLess(idx_structure, idx_types)
-        self.assertLess(idx_types, idx_mechanical)
-        self.assertLess(idx_mechanical, idx_tests)
-        self.assertLess(idx_tests, idx_docs)
-
-        # 【手順】から【機械】への移行時の検証方法と文書の位置づけ
-        self.assertIn("【機械】", text)
-
-        # 出力先と変えないもの
-        self.assertIn(".dev/learn/proposals.md", text)
+        self.assertTrue(never_modify_line, "Must have a Never modify instruction in body")
         for untouched in ("SPEC.md", "PLAN.md", "LESSONS.md", "BACKLOG.md"):
-            self.assertIn(untouched, text)
-        self.assertTrue(
-            "do not modify" in text.lower() or "never modify" in text.lower(),
-            "Must state which files must not be modified",
-        )
+            self.assertIn(untouched, never_modify_line)
 
     def test_check_doc_commands_verifies_nightly_learn_skill(self) -> None:
         proc = subprocess.run(

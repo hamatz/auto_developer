@@ -4,18 +4,18 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 102 は 774c198 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 103 は 2c920aa 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 103: 止めない指摘を記録する（SPEC.md 5.1: GATE-32、RPT-18、EVAL-6）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase103.md を参照する。
-  - E の3つ目。Checker の評価の3つの実験（今の指示・決めごとを足した指示・Freehand 風の指示、2026-12-04）で、Checker はどの指示でも問題の多くに気づいており、違うのは止める基準だけだった。止める基準は変えず、止めるほどではない指摘（`NOTE:`）を記録に残す。
+- Phase 104: 評価と監査で見つかったものの修正（SPEC.md 5.1: RPT-19、SBX-13、GATE-33、DX-24）。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase104.md を参照する。
+  - E の区切り。Phase 103 の監査の指摘 AUD-1030、Checker の評価で見つかった本物の欠陥（IDEA-068）と弱いテスト（IDEA-069）を直し、`NOTE:` の指示を問題だけに絞る（Phase 103 の査読と評価で、NOTE の多くが「SPEC どおり」の確認だった）。
 - 主な使い方は、エージェントが auto-dev を呼ぶ経路。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: 止める基準（REJECT の決めごと）を変えること、指摘を自動で BACKLOG に書くこと、指摘を Bundle の検証やレポートに使うこと、評価の集まりのケースと差分を変えること、T・S、orchestrator・multi_team の分割。
+- スコープ外: 止める基準（REJECT の決めごと）を変えること、評価の集まりを変えること、T・S、orchestrator・multi_team の分割。
 
-## 作業手順（Phase 103・LESSONS.md に基づく）
+## 作業手順（Phase 104・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -31,8 +31,8 @@
 - 【手順】 **設計の指針**: 新しいモジュール・クラス・関数を書くとき、大きな関数に書き足すときは、`skills/agent-friendly-python/SKILL.md` に従う（入口を薄く保つ、分岐はすべての道で値を返す、環境ごとの処理は関数に分ける、テストの差し替えは名前を引く場所に向ける、など）。Checker には、このスキルの最後のチェックリストでも差分を見るよう求める。指針から外れる書き方が要るときは、理由を「止まっていること・判断待ち」に書く。
 - 【機械: GATE-13・GATE-31】 Checker への入力は、要約・再構成しない。SPEC の節は `review-input` が書く `spec_excerpt.md`（5.1 の全体）をそのまま渡す（`record-review` が、それか SPEC.md の全体でなければ拒む）。
   1. SPEC の該当節: 下の 2 の `review-input` が出力先に書く `spec_excerpt.md`（Checker と `record-review` の `--spec-file` に、変えずに渡す）。
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p103_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `.dev/checker/review_p103_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p104_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `.dev/checker/review_p104_task<n>.txt` に置く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 Checker には、SPEC の要件のうち、例外・異常系・境界値の扱いを満たしているかを、差分とテストの両方で確かめるよう求める。後のステップで加える予定のもの（PLAN のステップの一覧を Checker に渡す）がまだないことは、REJECT の理由にしないよう伝える。テストで本物の監査役（外部の API）を呼ばないことも伝える（監査役はテストの中で置き換える）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
@@ -62,31 +62,35 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase103.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+<!-- docs/contracts/phase104.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
 - このフェーズで前のステップが作ったテストの資料は、後のステップの検査や出力に合わせて直してよい。アサーションの趣旨は変えない。
-- 準備の試しの実装（PROMPTS.md と `scripts/checker_client.py` の指示の1行、`record-review` での `NOTE:` の行の記録）では、既存テストの変更は要らなかった（`tests/test_checker_client.py` の、指示の文が PROMPTS.md と一致することの確認も、両方を同じに変えれば通る）。新しい要件のテストは新しいファイルに書く。失敗した既存テストがあれば、変えずに止まって報告する。
+- ステップ 1（RPT-19）: `tests/test_rpt18_failures_checker_notes.py` の `test_collects_checker_notes_from_direct_and_archive_records_and_history` は、履歴と最新の記録に違う指摘を書いた資料で、両方を数えることを確かめている（GATE-12 では、最新の記録は履歴の最後と同じ）。準備の試しの実装でこのテストだけが落ちた。履歴のあるタスクの最新の記録は数えない形に、期待の数（`counts["checker_notes"]`・一覧の長さ・最新の記録の項目）を直してよい。ほかの確かめ（archive、壊れた記録、空の指摘）は変えない。
+- ステップ 4（DX-24）: `tests/test_rpt10_nightly_learn_skill.py`・`tests/test_rpt12_nightly_learn_skill.py`・`tests/test_rpt15_nightly_learn_skill.py`・`tests/test_rpt17_nightly_learn_skill.py` の、スキルの文書の要点の確かめ方を強くしてよい（このステップの目的）。確かめる要点を減らさない。
+- ほかのステップ（SBX-13・GATE-33）の試しの実装では、既存テストの変更は要らなかった。新しい要件のテストは新しいファイルに書く。失敗した既存テストがあれば、変えずに止まって報告する。
 - `tests/fixtures/checker_eval/` の下は変えない（評価の集まり）。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. Checker の指示（PROMPTS.md の無記憶査読プロンプトと「差分を査読する」の節、PROMPTS.en.md、スキル `/nightly-run`、`scripts/checker_client.py`）に `NOTE:` の行を加え、`record-review` が `NOTE:` の行を査読の記録と履歴の `checker_notes` に残す（Red: `record-review` が `checker_notes` を残さない）（GATE-32）
-- [x] 2. `auto-dev failures` の台帳に査読の記録の `checker_notes` と数、要約の新しい 10 行を加え、スキル `/nightly-learn` の読むものに加える（Red: 台帳に `checker_notes` がない）（RPT-18）
-- [x] 3. `checker-eval` の採点に、`APPROVE` で `NOTE:` の行に `keywords` を含む `noted` と、`detected_or_noted_rate` を加える（Red: 採点に `noted` がない）（EVAL-6）
+- [x] 1. `auto-dev failures` の `checker_notes` で、履歴のあるタスクの最新の記録を読まず、同じ査読を二度数えない（Red: 履歴と最新の記録の両方から数える）（RPT-19）
+- [x] 2. 一時クローンへの同期で、XY に `D` があっても作業ツリーにファイルがあれば消さずに写す（Red: マージの衝突中の `DU` のファイルが一時クローンから消える）（SBX-13）
+- [x] 3. Checker の指示の `NOTE:` の文を「問題だと思う点だけ。問題でないことは書かない」に変える（PROMPTS.md・PROMPTS.en.md・`/nightly-run`・`scripts/checker_client.py`）（Red: 指示の文に「問題でないことは NOTE に書きません」がない）（GATE-33）
+- [x] 4. スキル `/nightly-learn` のテストを、要点の文を消した写しで落ちる確かめ方に強くし、GATE-29 の `import <製品のモジュール>`（`as` なし）の確かめを加える（DX-24）
 
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 103 の準備コミット: SPEC.md（Phase 102 の要件を 4.13 へ移す。5.1 に Phase 103 の要件）、PLAN.md、BACKLOG.md（IDEA-068・IDEA-069）、docs/contracts/v0.12-draft.md、docs/contracts/phase103.md、`tests/fixtures/checker_eval/expected.json`・`README.md`（version 3）。
-- [ ] 準備のコミットの前に: Phase 102 の Evidence の記録（`records/task_*.json`）・査読の記録・検証のログを `.git/nightly_evidence/archive/phase102/` に退かせる（監査の記録 `records/audit_stage.json`、`.dev/audit/verdicts.jsonl`、`.dev/checker_eval/`、`.dev/experiments/` は残す）。
-- [ ] ステップ 3 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
+- [ ] Phase 104 の準備コミット: SPEC.md（Phase 103 の要件を 4 章へ移す。5.1 に Phase 104 の要件）、PLAN.md、docs/contracts/v0.12-draft.md、docs/contracts/phase104.md。
+- [ ] 準備のコミットの前に: Phase 103 の Evidence の記録（`records/task_*.json`）・査読の記録・検証のログを `.git/nightly_evidence/archive/phase103/` に退かせる（監査の記録 `records/audit_stage.json`、`.dev/audit/verdicts.jsonl`、`.dev/checker_eval/` は残す）。
+- [ ] ステップ 4 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。
-  - 独立監査は `--audit-baseline <Phase 103 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
-  - Checker の評価を、新しい指示（`scripts/checker_client.py`）で1回実行する（約 1.3 ドル。手順は docs/contracts/phase103.md の 7 章）。
+  - 独立監査は `--audit-baseline <Phase 104 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
+  - ステップ 3 の後の査読の `NOTE:` の行数と中身を、Phase 103（1 ステップ 4 行、多くは確認の行）と比べる。
 
 ## 記録
+- 2026-12-06: Phase 104（評価と監査で見つかったものの修正）の準備。Phase 103 は3ステップとも1回で通った。ステップ 2 の Checker の NOTE が、後の監査の AUD-1030 と同じ欠陥を先に記録していた。NOTE つきの指示での評価: 見つけた 15/22、記録した 2、気づいたが承認 0、承認済みへの REJECT 0（見つけたか記録した 77%）。E はここで区切る（評価の費用は計 8.79 ドル）。NOTE を問題だけに絞る効果は、実際のフェーズの NOTE の行数で見る（人間、2026-12-06）。
 - 2026-12-04: Phase 103（止めない指摘を記録する）の準備。Phase 102 は3ステップとも1回で通り、監査は指摘0件。その後の Checker の評価: Opus 5.5（見つけた 17/22、費用 2.2 倍）、決めごとを3行足した指示（見逃し 0 だが承認済み 13 件のうち 8 件を REJECT）、Freehand 風の指示（承認済みへの REJECT 0 だが、気づいたが承認 4・見逃し 4）。どの指示でも Checker は多くに気づいており、違うのは止める基準だけ。評価の費用は計 7.66 ドル。
 - 2026-12-03: Phase 102（Checker の評価の道具の手直し）の準備。Phase 101 は2ステップとも1回で通り、Bundle は VERIFIED。監査の指摘 AUD-1028（本物）・AUD-1029（誤検知。POSIX の subprocess.run は時間切れの後 communicate() をやり直さない）。Checker の評価の1回目: 欠陥の検出 70%（仕様の違反 100%、テストで落ちない欠陥 72%、もともと欠陥 0%）、誤った REJECT 1/26、2.48 ドル。
 - 2026-12-02: Phase 101（Checker を呼ぶクライアントと、Checker の評価のコマンド）の準備。Phase 100 は3ステップとも1回で通り、監査は指摘0件、Bundle は VERIFIED。L（Phase 96〜100）はここで区切り、E に進む。評価の集まり（35 件: 欠陥なし 13、もともと欠陥があった 3（AUD-1025・1026・1027）、欠陥を入れた 19）は、Phase 93〜100 の実際の査読の入力から Claude が作った。
