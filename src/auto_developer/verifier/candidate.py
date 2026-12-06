@@ -262,7 +262,8 @@ class RedTestVerifier:
                 xy = tok[:2]
                 rel_path = tok[3:]
                 if rel_path:
-                    if "D" in xy:
+                    src_file = source_repo / rel_path
+                    if "D" in xy and not (src_file.is_file() or src_file.is_symlink()):
                         paths_to_delete.append(rel_path)
                     else:
                         paths_to_copy.append(rel_path)
