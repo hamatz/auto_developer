@@ -72,7 +72,7 @@
 ## ステップ
 - [x] 1. `scripts/checker_client.py` に `--extra-file` を加え、`<--out>.usage.json` に依頼と応答のモデル・応答の ID・止まった理由・入力と出力の SHA-256 を書く（Red: `usage.json` に `output_sha256` がない）（GATE-34）
 - [x] 2. `record-review` が Checker の来歴のファイル（`--checker-usage`、なければ出力の横の `.usage.json`）を出力・SPEC・差分・申告のモデルと照らし合わせ、合えば `checker_provenance` に `VERIFIED`、合わなければ終了コード 4、なければ `ABSENT` を残す（Red: 来歴の出力のハッシュが合わなくても記録する）（GATE-35）
-- [ ] 3. スキル `/nightly-run` と PROMPTS.md・PROMPTS.en.md に、`scripts/checker_client.py` で Checker を呼ぶ手順を書く（Red: スキルに `scripts/checker_client.py` がない）（GATE-36）
+- [x] 3. スキル `/nightly-run` と PROMPTS.md・PROMPTS.en.md に、`scripts/checker_client.py` で Checker を呼ぶ手順を書く（Red: スキルに `scripts/checker_client.py` がない）（GATE-36）
 
 
 ## 止まっていること・判断待ち

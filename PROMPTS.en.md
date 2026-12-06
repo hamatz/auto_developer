@@ -146,6 +146,8 @@ If you see any issue that is not severe enough to block approval, regardless of 
 
 **What the human does** — Confirm that CI passes, read the diffs of tests and the specification and of areas where mistakes do serious damage (authentication, payments, data deletion and so on), then approve.
 
+When invoking the Checker via `scripts/checker_client.py`, run `python scripts/checker_client.py --model <checker_model> --spec-file <review_dir>/spec_excerpt.md --diff-file <review_dir>/diff.patch --extra-file <review_dir>/red_first.json [--extra-file <review_dir>/refactor.json ...] --out <checker_output>` (calling the Checker without a client that records provenance leaves its provenance as `ABSENT`).
+
 ---
 
 ## 6. Fix a defect
