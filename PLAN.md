@@ -68,7 +68,7 @@
 
 ## ステップ
 - [x] 1. `review-input` が SPEC の不変条件の節を出力先の `invariants.md` に書く（見出しに「不変条件」か「invariant」を含む `## ` の節。なければ書かない）（Red: `review-input` が `invariants.md` を書かない）（GATE-38）
-- [ ] 2. スキル `/nightly-run` と PROMPTS.md・PROMPTS.en.md の Checker のクライアントの使い方に、`invariants.md` があれば `--extra-file` で渡すことを書く（Red: スキルに `invariants.md` がない）（GATE-39）
+- [x] 2. スキル `/nightly-run` と PROMPTS.md・PROMPTS.en.md の Checker のクライアントの使い方に、`invariants.md` があれば `--extra-file` で渡すことを書く（Red: スキルに `invariants.md` がない）（GATE-39）
 
 
 ## 止まっていること・判断待ち
