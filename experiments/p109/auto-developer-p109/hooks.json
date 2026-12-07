@@ -1,0 +1,14 @@
+{
+  "ad-p109-hook-probe": {
+    "PostToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "command": "./scripts/hook_probe.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
