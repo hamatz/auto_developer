@@ -206,7 +206,7 @@ class TestGate32CheckerNotes(unittest.TestCase):
         self.assertNotIn("notes_count", events[0])
 
     def test_docs_include_note_instructions(self) -> None:
-        for rel in ("skills/nightly-run/SKILL.md", "PROMPTS.md", "PROMPTS.en.md", "scripts/checker_client.py"):
+        for rel in ("skills/nightly-run/SKILL.md", "PROMPTS.md", "PROMPTS.en.md", "src/auto_developer/checker_client.py"):
             text = (REPO_ROOT / rel).read_text(encoding="utf-8")
             self.assertIn("NOTE:", text, f"{rel} must document NOTE:")
 
