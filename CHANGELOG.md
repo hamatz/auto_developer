@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.12.0] - 2026-12-07
+
+### Highlights
+
+v0.12.0 splits the large modules in its first half, and in its second half adds the tools a factory needs to learn from its own failures and reviews (see `docs/contracts/v0.12-draft.md`):
+
+- **Splitting (first half)**: `cli.py`, `audit.py`, `verifier.py` and `compiler.py` are split into modules and packages by role. Gates that check that a `Refactor:` step keeps behavior came first; the rest of the split was done outside the factory and the whole range went through the independent audit. Lessons from the split became the skill `skills/agent-friendly-python`.
+- **Experience into rules (L)**: a failure ledger (`auto-dev failures`) and the skill `/nightly-learn` that drafts rule proposals from it. Independent audit findings and human verdicts (`auto-dev audit-verdict`) are part of the ledger.
+- **Checker quality (E)**: `auto-dev checker-eval` measures the Checker on a set of review inputs with seeded defects. The Checker noticed most problems; what differed was where it stops. The stopping rule is unchanged; non-blocking findings (`NOTE:`) are now recorded.
+- **Provenance and invariants (T, S)**: the Checker client `scripts/checker_client.py` records the models and the hashes of its input and output, and `record-review` checks them against what was declared. The SPEC's invariants section is passed to the Checker.
+
+The main way to use Auto Developer is still an agent (Antigravity, Claude Code, Codex, ...) calling the `auto-dev` commands. All of the above works on that path.
+
+### Breaking changes
+
+- **`record-review --spec-file`** (GATE-31): must be the `spec_excerpt.md` written by `review-input` (the SPEC's section 5.1) or the whole SPEC (whitespace at both ends ignored); otherwise `CHECKER_POLICY_VIOLATION` (exit code 4).
+- **Checker provenance** (GATE-35, GATE-37): when `<checker output>.usage.json` exists (or `--checker-usage` is given), `record-review` checks the output, SPEC excerpt and diff hashes, the requested model and the response model's family; a mismatch is `CHECKER_POLICY_VIOLATION` (exit code 4). Without the file the review is recorded as before, with provenance `ABSENT`.
+- **Module paths** (DX-23 and the split outside the factory): `auto_developer.audit`, `auto_developer.verifier` and `auto_developer.compiler` are packages, and command handling moved from `cli.py` to `auto_developer.commands`. The CLI is unchanged; the main names are re-exported from the package top level.
+- **Audit record location** (AUDIT-12): the independent audit record is written where Evidence records are written (`.git/nightly_evidence/records/` in a normal repository, `.dev/evidence/` in a worktree).
+
+### Added
+
+- **Behavior-preserving steps** (GATE-27, GATE-28, GATE-29, DX-22): in a step titled `Refactor:`, `verify-step` checks that test meaning and non-`.py` files are unchanged and writes a per-definition move map (`refactor.json`); `scripts/check_patch_targets.py` checks `mock.patch` targets; `scripts/refactor_gate.py` runs the same checks outside the factory.
+- **SPEC excerpts for the Checker** (GATE-31, GATE-38): `review-input` writes `spec_excerpt.md` (section 5.1) and `invariants.md` (the invariants section).
+- **Failure ledger** (RPT-9, RPT-11, RPT-13, RPT-14, RPT-16, RPT-18, RPT-19): `auto-dev failures [--json] [--out] [--phase]` collects Checker REJECTs, failed verifications, rollbacks, verification logs (failing modules, failed stage), audit stages and findings with verdicts, Checker notes, and the last phase of each kind. Read-only.
+- **`/nightly-learn`** (RPT-10, RPT-12, RPT-15, RPT-17): groups recurring failures and drafts proposals in the order structure, types, mechanical checks, tests, documentation into `.dev/learn/proposals.md`; lists likely-resolved groups, unjudged audit findings and human-deferred items separately.
+- **Audit verdicts** (AUDIT-13): `auto-dev audit-verdict <ID> --verdict real|false_positive [--fixed-in] [--note]` appends to `.dev/audit/verdicts.jsonl`.
+- **Checker evaluation** (EVAL-1 to EVAL-6): `scripts/checker_client.py` and `auto-dev checker-eval` (`--repeat`, `--limit`, `--only`, `--dry-run`, `--regrade`, price options) with grades detected / noted / noticed-but-approved / missed / false reject; this repository's set is `tests/fixtures/checker_eval/` (35 cases).
+- **Non-blocking Checker notes** (GATE-32, GATE-33): up to 10 `NOTE:` lines per review, recorded as `checker_notes`; the decision is unchanged.
+- **Checker provenance** (GATE-34 to GATE-36, GATE-39): `scripts/checker_client.py --extra-file ...` writes the requested and response models, response ID, stop reason and SHA-256 of inputs and output to `<out>.usage.json`; the `/nightly-run` skill and PROMPTS describe calling the Checker this way, with `invariants.md`.
+- **Skill** `skills/agent-friendly-python` (design guidelines for code that AI agents edit) and a README section on faster verification on macOS.
+
+### Fixed
+
+- The temporary clone used by the Red-First check, REJECT reproduction and audit reproduction tests removes deleted and renamed-from files (SBX-12), but keeps files that still exist in the working tree, such as during a merge conflict (SBX-13).
+- The Red-First clone runner treats any exception during test loading, including `BaseException`, as an error (GATE-30).
+- Audit prompts insert the SPEC, diff and file names in one pass, so text such as `{git_diff}` in them is not replaced (AUDIT-14).
+- Failure ledger: Python 3.10 module-load failures (RPT-13), unreadable or non-UTF-8 record files (RPT-16), double counting of review history (RPT-19).
+- `checker-eval` does not stop on non-UTF-8 output from the Checker command (EVAL-3).
+
+### Known issues
+
+- `run` / `teams run` still has no bundled Maker command (IDEA-063, Maker side), and does not check Checker provenance.
+- Checker provenance detects mismatches with what was declared; it does not prevent forgery. Reviews without provenance (`ABSENT`) are not blocked.
+- The Checker tends to miss edge cases that the SPEC does not mention (for example, output formats that differ between Python versions).
+- Some time-dependent tests can fail on heavily loaded machines.
+
 ## [0.11.0] - 2026-11-30
 
 ### Highlights

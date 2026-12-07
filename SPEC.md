@@ -268,6 +268,11 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - イベント `checker_review`（RPT-3）に `checker_provenance`（`VERIFIED` か `ABSENT`）を加える。判定の読み取り（GATE-5）、NOTE（GATE-32）、REJECT の再現（GATE-26）は変えない。
 - [x] **GATE-36 主な経路での Checker のクライアントの使い方**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）に、`python scripts/checker_client.py --model <Checker のモデル> --spec-file <review_dir>/spec_excerpt.md --diff-file <review_dir>/diff.patch --extra-file <review_dir>/red_first.json [--extra-file <review_dir>/refactor.json ...] --out <Checker の出力>` で Checker を呼ぶこと（クライアントの使えない Checker の呼び方では来歴が `ABSENT` になること）を書く。PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節にも同じことを1文で書く。要点をテストで確かめる。
 - [x] **GATE-37 応答のモデルの系統は、組み込みの判定だけで決める（AUD-1031）**: `record-review` の来歴の照合（GATE-35）で、`response_model` の系統は、`--checker-family`（明示の系統）を使わずに、モデルの名前からの組み込みの判定（INV-6）だけで決める。系統が分からない（`unknown`）ときは、一致としない（記録を書かずに `CHECKER_POLICY_VIOLATION:` で終了コード 4）。`request_model` と `--checker-model` の比べ方、ハッシュの照合、来歴がないときの `ABSENT` は変えない。
+- [x] **GATE-38 不変条件の節の書き出し**: `review-input` は、`spec_excerpt.md`（GATE-31）に加えて、SPEC の不変条件の節を出力先の `invariants.md` に書く。
+  - 不変条件の節は、`## ` で始まり、見出しに「不変条件」か「invariant」（大文字と小文字を区別しない）を含む最初の行から、次の `## ` で始まる行の前まで（なければ最後まで）。そのような見出しがなければ、`invariants.md` を書かない。
+  - チームの worktree の中で実行したときは、`spec_excerpt.md` と同じく、その worktree の SPEC.md から切り出す。
+  - `spec_excerpt.md`・`diff.patch` など、ほかの出力と `record-review` の照合（GATE-31・GATE-35）は変えない。
+- [x] **GATE-39 不変条件を Checker に渡す手順**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）と、PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節の Checker のクライアントの使い方（GATE-36）に、`<review_dir>/invariants.md` があれば `--extra-file <review_dir>/invariants.md` で Checker に渡すことを書く。要点をテストで確かめる。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -983,19 +988,13 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.12.0）で追加する要件
 
 <!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 107 は、T・S の3つ目（IDEA-054 の1段目）。影響分析と設計の判断は docs/contracts/phase107.md を参照。 -->
+     Phase 108 は v0.12.0 のリリース。影響分析と設計の判断は docs/contracts/phase108.md を参照。 -->
 
-### 5.1 Phase 107 — 不変条件を Checker に渡す（S）
+### 5.1 Phase 108 — v0.12.0 のリリース
 
-<!-- Checker に渡す SPEC は 5.1 の節だけ（GATE-31）で、SPEC の不変条件の節は Checker の目に入っていない。
-     ad-team-trial では、文書だけで守られている不変条件（「cli は core の公開関数だけを使う」）の違反を、Checker が2回とも見落とした（IDEA-054）。
-     まず不変条件の節を Checker に渡す。機械で守れるもの（読み込んでよいモジュールの宣言など）は、次の段で扱う。影響分析と設計の判断は docs/contracts/phase107.md を参照。 -->
+<!-- リリースノート（docs/releases/v0.12.0.md）、CHANGELOG.md の [0.12.0]、README（日本語・英語）の追記は準備で書いた。影響分析と設計の判断は docs/contracts/phase108.md を参照。 -->
 
-- [ ] **GATE-38 不変条件の節の書き出し**: `review-input` は、`spec_excerpt.md`（GATE-31）に加えて、SPEC の不変条件の節を出力先の `invariants.md` に書く。
-  - 不変条件の節は、`## ` で始まり、見出しに「不変条件」か「invariant」（大文字と小文字を区別しない）を含む最初の行から、次の `## ` で始まる行の前まで（なければ最後まで）。そのような見出しがなければ、`invariants.md` を書かない。
-  - チームの worktree の中で実行したときは、`spec_excerpt.md` と同じく、その worktree の SPEC.md から切り出す。
-  - `spec_excerpt.md`・`diff.patch` など、ほかの出力と `record-review` の照合（GATE-31・GATE-35）は変えない。
-- [ ] **GATE-39 不変条件を Checker に渡す手順**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）と、PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節の Checker のクライアントの使い方（GATE-36）に、`<review_dir>/invariants.md` があれば `--extra-file <review_dir>/invariants.md` で Checker に渡すことを書く。要点をテストで確かめる。
+- [ ] **REL-8 版の表記 0.12.0**: `pyproject.toml`、`plugin.json`、`auto_developer.__version__`、CLI の表示（`cli.py` の `VERSION`）を 0.12.0 にそろえる。`tests/test_version_consistency.py` の期待を 0.12.0 にし、`CHANGELOG.md` に `## [0.12.0] - ` の節があり、`docs/releases/v0.12.0.md` があって `v0.12.0` を含むことを確かめる（REL-7 と同じ確かめ方）。
 
 ## 6. スコープ外
 

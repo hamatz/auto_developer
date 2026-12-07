@@ -117,7 +117,7 @@ agy plugin install https://github.com/hamatz/auto_developer
 | `/nightly-verify <zip>` | Verify a bundle |
 | `/nightly-learn` | Summarize recurring failures from the failure ledger and draft rule proposals in `.dev/learn/proposals.md` |
 
-With this option the agent itself acts as the Maker and calls the low-level commands in order: `verify-step` → `review-input` → Checker review → `record-review` → `commit-step`.
+With this option the agent itself acts as the Maker and calls the low-level commands in order: `verify-step` → `review-input` → Checker review → `record-review` → `commit-step`. If the Checker is called through `scripts/checker_client.py` (a small client for the Anthropic API), the models used and the hashes of the input and output are kept as provenance, and `record-review` checks them against what was declared (a mismatch stops the review).
 
 **Option B: call external agent commands from the CLI**
 
@@ -155,6 +155,18 @@ auto-dev dashboard --disable
 ```
 
 The dashboard is built only from Auto Developer's own records (events, evidence, review records, Git). Files that the agent writes about its own progress are not used.
+
+### 5. Learn from failures
+
+<!-- readme-test: skip（実行の記録があると中身が出る） -->
+```bash
+auto-dev failures                    # failure ledger (REJECTs, failed verifications, rollbacks, audit findings, Checker notes)
+auto-dev audit-verdict AUD-1024 --verdict false_positive --note "reason"   # human verdict on an audit finding
+```
+
+The failure ledger only reads records across phases and changes nothing. The skill `/nightly-learn` reads it and drafts rule proposals from recurring failures (in the order structure, types, mechanical checks, tests, documentation) into `.dev/learn/proposals.md`. A human decides which to adopt.
+
+Checker quality can be measured by running `auto-dev checker-eval` on a set of diffs with seeded defects (this calls a model and costs money; see [docs/cli.md](docs/cli.md)).
 
 ## Starting from a design document (Spec Compiler)
 
