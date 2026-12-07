@@ -667,6 +667,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **REL-2 バージョン表記**: `pyproject.toml`, `plugin.json`, `auto_developer.__version__`, CLI の表示を 0.9.0 に揃える。タグは `v0.9.0` の形式とする（v0.8.0 までの `v.0.x.0` 形式は使わない）。`CHANGELOG.md` に `## [0.9.0]` 節を、`docs/releases/v0.9.0.md` にリリースノートを置く。
 - [x] **REL-6 版の表記 0.10.0**: `pyproject.toml`、`plugin.json`、`auto_developer.__version__`、CLI の表示を 0.10.0 にそろえる。`tests/test_version_consistency.py` の期待を 0.10.0 にし、`CHANGELOG.md` の `## [0.10.0]` の節と `docs/releases/v0.10.0.md`（どちらも人間が準備のコミットで書く）があることを確かめる。
 - [x] **REL-7 版の表記 0.11.0**: `pyproject.toml`、`plugin.json`、`auto_developer.__version__`、CLI の表示（`cli.py` の `VERSION`）を 0.11.0 にそろえる。`tests/test_version_consistency.py` の期待を 0.11.0 にし、`CHANGELOG.md` の `## [0.11.0]` の節と `docs/releases/v0.11.0.md`（どちらも人間が準備のコミットで書く）があることを確かめる。
+- [x] **REL-8 版の表記 0.12.0**: `pyproject.toml`、`plugin.json`、`auto_developer.__version__`、CLI の表示（`cli.py` の `VERSION`）を 0.12.0 にそろえる。`tests/test_version_consistency.py` の期待を 0.12.0 にし、`CHANGELOG.md` に `## [0.12.0] - ` の節があり、`docs/releases/v0.12.0.md` があって `v0.12.0` を含むことを確かめる（REL-7 と同じ確かめ方）。
 
 ### 4.10 DX — 利用者の体験
 
@@ -985,16 +986,38 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 前の結果に、今の `expected.json` にないケースがある、`results.json` が読めない、ときは終了コード 1。`--regrade` と一緒に指定した `--checker-cmd`・`--repeat`・`--limit` などは使わない（`--checker-cmd` は `--regrade` のときは要らない）。
 - [x] **EVAL-6 指摘の採点**: `checker-eval`（EVAL-2・EVAL-4・EVAL-5）で、欠陥のあるケースで判定が `APPROVE` のとき、`NOTE:` の行（GATE-32 と同じ読み方）のどれかに `keywords` が含まれれば `noted` とし、`noticed_but_approved`（`NOTE:` の行の外にだけ含まれるもの）・`missed` と分けて数える。集計に `noted_count` と、見つけたか記録した割合 `detected_or_noted_rate`（`REJECT` で見つけたものと `noted` の合計を、欠陥のある実行の数で割ったもの）を加える。見つけた割合（`detection_rate`）の定義は変えない。`--regrade`（EVAL-5）でも同じ採点をする。
 
-## 5. 次のリリース（v0.12.0）で追加する要件
+## 5. 次のリリース（v0.13.0）で追加する要件
 
-<!-- v0.12.0 の方向とフェーズごとの進み具合は docs/contracts/v0.12-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 108 は v0.12.0 のリリース。影響分析と設計の判断は docs/contracts/phase108.md を参照。 -->
+<!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
+     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 は、試しの着地（land.py）を Maker が触れない auto-dev の側に置く。 -->
 
-### 5.1 Phase 108 — v0.12.0 のリリース
+### 5.1 Phase 111 — 着地を `auto-dev` のコマンドにする
 
-<!-- リリースノート（docs/releases/v0.12.0.md）、CHANGELOG.md の [0.12.0]、README（日本語・英語）の追記は準備で書いた。影響分析と設計の判断は docs/contracts/phase108.md を参照。 -->
+<!-- 影響分析と設計の判断は docs/contracts/phase111.md を参照。 -->
 
-- [ ] **REL-8 版の表記 0.12.0**: `pyproject.toml`、`plugin.json`、`auto_developer.__version__`、CLI の表示（`cli.py` の `VERSION`）を 0.12.0 にそろえる。`tests/test_version_consistency.py` の期待を 0.12.0 にし、`CHANGELOG.md` に `## [0.12.0] - ` の節があり、`docs/releases/v0.12.0.md` があって `v0.12.0` を含むことを確かめる（REL-7 と同じ確かめ方）。
+- [ ] **LAND-1 Checker のクライアントをパッケージに**: `scripts/checker_client.py` の処理を `src/auto_developer/checker_client.py`（`auto_developer.checker_client`）に移す。
+  - 振る舞い（依頼の文、鍵の読み方、出力と `.usage.json`、終了コード）は EVAL-1・GATE-34 のまま。`run_checker` は、来歴の `client` に書く名前（`client_name`、既定は `auto_developer.checker_client`）と、鍵（`api_key`。与えられなければ今の読み方）を引数で受け取れる。
+  - `scripts/checker_client.py` は、パッケージの処理を呼ぶ入口として残す（使い方は同じ。来歴の `client` は今までどおり `scripts/checker_client.py`）。パッケージが入っていないときは、リポジトリの `src` から読む。`CHECKER_PROMPT`・`build_prompt`・`main` を同じ名前で出す。
+  - Checker の依頼の文（PROMPTS.md のコードブロックと一致し、`NOTE:` の書き方を含む文）は、パッケージの側に置く。
+  - `python -m auto_developer` で CLI（`auto-dev` と同じ）が動く（`src/auto_developer/__main__.py`）。
+- [ ] **LAND-2 着地の始まり（`auto-dev land begin`・`auto-dev land status`）**:
+  - `land begin`: `pre-flight` と同じく、作業ツリーがきれいなことを確かめて、次のタスクと基点（HEAD のコミット）を決める（`task_start` のイベントも同じく書く）。タスク・題名・基点・失敗の回数（0）・始めた時刻・関門のハッシュを `<git のディレクトリ>/nightly_evidence/land_state.json` に覚え、`land_begin` のイベントを書く。標準出力に JSON（`status` が `BEGUN`、`task_id`・`title`・`checkpoint`・`red_first`（題名が Red-First の対象か。GATE-16 と同じ判定）・`gate_sha256`）を出して終了コード 0。
+  - すでに覚えているタスクがあれば、`IN_PROGRESS` と覚えている中身を出して終了コード 0（新しく決めない）。次のタスクがなければ `ALL_DONE`（基点つき）で終了コード 0。`pre-flight` が失敗すれば（作業ツリーがきれいでないなど）`NOT_READY`（`pre-flight` の出力の末尾つき）で終了コード 5。チームの worktree では `NOT_SUPPORTED` で終了コード 2。
+  - 止まっている（LAND-3 の `HALTED`）ときは、`HALTED` と理由を出して終了コード 5。`--after-human-decision` を付けたときだけ、止まった状態を捨てて新しく決める（人間が続けると決めたときに使う）。
+  - `land status`: 覚えている状態（なければ null）と今の関門のハッシュを JSON で出し、終了コード 0。
+  - 関門のハッシュ（`gate_sha256`）: `auto_developer` パッケージの `.py` ファイル（`__pycache__` を除く）を、パッケージからの相対パスの順に、パスと中身から求めた SHA-256。
+  - 処理は `src/auto_developer/land.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
+- [ ] **LAND-3 着地の終わり（`auto-dev land finish`）**: `auto-dev land finish --maker-model <モデル> [--checker-model claude-sonnet-5-5] [--maker-family <系統>] [--checker-family <系統>]`。
+  - 覚えているタスクがなければ終了コード 2。止まっていれば `HALTED` で終了コード 5。鍵（環境変数 `ANTHROPIC_API_KEY` → `~/.config/auto-developer/.env` → リポジトリの `.env`）がなければ `NO_API_KEY` で終了コード 2。どれも何も実行しない。
+  - 次の順に、既存のコマンドを `python -m auto_developer` で呼ぶ（判定・記録・確定は既存のコマンドのまま）:
+    1. `verify-step --checkpoint <基点> --task-id <タスク>`。失敗したら失敗を1つ数え、1回目なら `VERIFY_FAILED`（検証の出力の末尾つき）で終了コード 10。
+    2. `review-input` で `.dev/checker/land/task<タスク>_<時刻>/` に差分を作り、`auto_developer.checker_client` で Checker を1回呼ぶ（`red_first.json`、あれば `invariants.md`、題名が `Refactor:` で始まれば `refactor.json` も渡す。来歴の `client` は `auto-dev land finish`）。
+    3. `record-review`（Checker の出力・差分・SPEC の切り出し・両モデル・明示した系統）。判定が読めない出力（`record-review` の終了コード 4）のときだけ、2 をもう1回行う（失敗に数えない）。2回目も読めない、または来歴の食い違いなどで記録できなければ、隔離せずに `HALTED` で終了コード 5。
+    4. REJECT なら失敗を1つ数え、1回目なら `REJECTED`（Checker の出力と NOTE の行つき）で終了コード 11。
+    5. APPROVE なら `commit-step`（`--checker-decision APPROVE`）。成功したら覚えている状態を空にし、`COMMITTED`（コミット・判定・来歴の状態（`.usage.json` があれば `VERIFIED`）・トークン数・NOTE・かかった秒数・今の関門のハッシュと `begin` のときのハッシュ）で終了コード 0。`commit-step` が拒んだら、隔離せずに `HALTED` で終了コード 5。
+  - 失敗が2回になったら（INV-4。検証の失敗と REJECT を合わせて数える。`verify-step` が `INV4_FAIL_FAST` を出したときも）、`rollback-step` で作業を隔離し、止まった理由を覚えて `HALTED`（`rollback-step` の出力の末尾つき）で終了コード 5。
+  - どの結果でも `land_finish` のイベント（状態・失敗の回数・関門のハッシュ。コミットしたときはコミットとかかった秒数）を書く。イベントが書けなくても結果は変えない（INV-8）。
+  - テストはネットワークを使わない（Checker の呼び出しを差し替える）。`docs/cli.md` を作り直す（DX-4）。
 
 ## 6. スコープ外
 
