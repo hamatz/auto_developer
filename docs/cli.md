@@ -228,6 +228,25 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--spec SPEC_MD` | No | - | Path to SPEC.md for L-6 check (defaults to <work-dir>/SPEC.md if present) |
 | `--json` | No | `False` | Output compile result in JSON format |
 
+### `auto-dev land`
+
+#### `auto-dev land begin`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--after-human-decision` | No | `False` | Discard halted state and begin after a human decision |
+
+#### `auto-dev land finish`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--maker-model MAKER_MODEL` | Yes | - | Model identifier for Maker |
+| `--checker-model CHECKER_MODEL` | No | `claude-sonnet-5-5` | Model identifier for Checker (default: claude-sonnet-5-5) |
+| `--maker-family MAKER_FAMILY` | No | - | Explicit model family for Maker |
+| `--checker-family CHECKER_FAMILY` | No | - | Explicit model family for Checker |
+
+#### `auto-dev land status`
+
 ### `auto-dev teams`
 
 #### `auto-dev teams init`

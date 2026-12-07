@@ -33,7 +33,7 @@ class TestGate33NoteProblemOnly(unittest.TestCase):
             self.assertNotIn("気づいた点があれば", block, label)
 
     def test_checker_client_note_instruction_is_problem_only(self) -> None:
-        text = (REPO_ROOT / "scripts" / "checker_client.py").read_text(encoding="utf-8")
+        text = (REPO_ROOT / "src" / "auto_developer" / "checker_client.py").read_text(encoding="utf-8")
         self.assertIn("問題だと思う点", text)
         self.assertIn("問題でないことは NOTE に書きません", text)
         self.assertNotIn("気づいた点があれば", text)

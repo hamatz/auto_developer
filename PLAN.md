@@ -4,18 +4,18 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 107 は 605b1a3 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 108 は f298d07 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 108: v0.12.0 のリリース（SPEC.md 5.1: REL-8）。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase108.md を参照する。
-  - リリースノート（`docs/releases/v0.12.0.md`）、`CHANGELOG.md` の `[0.12.0]`、README（日本語・英語）の追記は準備で書いた。このフェーズは版の表記をそろえるだけ。
-- 主な使い方は、エージェントが auto-dev を呼ぶ経路。
+- Phase 111: 着地を `auto-dev` のコマンドにする（SPEC.md 5.1: LAND-1・LAND-2・LAND-3）。
+  - v0.13 は刷新の版（docs/contracts/v0.13-draft.md）。Phase 109・110 の工場の外の試し（`experiments/p109`・`p110` の `land.py`）を、Maker が触れない auto-dev の側に置く。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase111.md を参照する。
+- 主な使い方は、エージェントが auto-dev を呼ぶ経路。このフェーズでは、今までどおりの手順（下の作業手順）で開発する。新しい `land` のコマンドで、このリポジトリ自身を開発するのは、比較（v0.13-draft の 6 章）の後。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: 新しい機能（v0.13 へ回すものは docs/contracts/v0.12-draft.md の 5 章）。
+- スコープ外: プラグインの組み立て（Phase 112 の予定）、計測の集計（Phase 113 の予定）、チームの worktree での着地、`experiments/` の変更。
 
-## 作業手順（Phase 108・LESSONS.md に基づく）
+## 作業手順（Phase 111・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -24,14 +24,16 @@
 - 【機械: GATE-16・GATE-17】 **Red-First の確認**: 題名に `Red-First` か `Red:` を含むステップでは、`verify-step` が、そのステップで変えたテストがチェックポイントのコードでは失敗し、今のコードでは通ることを、一時クローンの中で確かめる。このリポジトリは `enforce` なので、確かめられなければ `RED_FIRST_NOT_CONFIRMED:` で検証の失敗になる（INV-4 の回数に数える）。結果は `red_first.json` のファイルごとの理由を見て、テストが本当にチェックポイントで失敗しないなら、テストを直す。
 - 【機械: DX-13】 **検証の制限時間**: 検証スクリプトの先頭の行（`# auto-dev: verify-timeout=1200`）で決まる（DX-13）。`auto-dev verify-step --checkpoint <SHA> --task-id <n>` でよい。打ち切られた場合は、出力の案内に従う。
 - 【機械: GATE-5】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
-- 【手順（来歴の照合は、record-review が機械で行う。GATE-35・GATE-37）】 **Checker は `scripts/checker_client.py` で呼ぶ**（Phase 106 から）: `python scripts/checker_client.py --model claude-sonnet-5-5 --spec-file .dev/checker/p108_task<n>/spec_excerpt.md --diff-file .dev/checker/p108_task<n>/diff.patch --extra-file .dev/checker/p108_task<n>/red_first.json --extra-file .dev/checker/p108_task<n>/invariants.md --out .dev/checker/review_p108_task<n>.txt`（`red_first.json`・`invariants.md` がなければ、その `--extra-file` を付けない。振る舞いを保つステップでは `--extra-file .dev/checker/p108_task<n>/refactor.json` も付ける。やり直したときは出力の名前に `_v2` などを付ける）。依頼の文は PROMPTS.md の Checker のプロンプト（判定行・`NOTE:`・`REPRODUCE:` の書き方を含む）で、`max_tokens` は 16384。クライアントが出力の横に `.usage.json` を書き、`record-review` がそれを照らし合わせて `checker_provenance` を `VERIFIED` にする。食い違い（終了コード 4）やクライアントの誤り（鍵がない、API の誤り）のときは、ほかの方法で Checker を呼ばずに、止まって報告する。
-- 【機械: GATE-27・GATE-28】 **振る舞いを保つステップ**: 題名に `Refactor:` を含むステップでは（このフェーズにはない）、`verify-step` が検証スクリプトの前に、テストのファイルの追加・削除・意味の変更、`.py` でないファイル（PLAN.md と LESSONS.md を除く）の変更を `REFACTOR_CHECK_FAILED:` で止める。テストで変えてよいのは、製品のモジュールをどこから引くか（import と、差し替え先のモジュールの部分）だけ（GATE-29）。`review-input` の出力の `refactor.json` を Checker に渡す。
+- 【手順（来歴の照合は、record-review が機械で行う。GATE-35・GATE-37）】 **Checker は `scripts/checker_client.py` で呼ぶ**（Phase 106 から）: `python scripts/checker_client.py --model claude-sonnet-5-5 --spec-file .dev/checker/p111_task<n>/spec_excerpt.md --diff-file .dev/checker/p111_task<n>/diff.patch --extra-file .dev/checker/p111_task<n>/red_first.json --extra-file .dev/checker/p111_task<n>/invariants.md --out .dev/checker/review_p111_task<n>.txt`（`red_first.json`・`invariants.md` がなければ、その `--extra-file` を付けない。振る舞いを保つステップでは `--extra-file .dev/checker/p111_task<n>/refactor.json` も付ける。やり直したときは出力の名前に `_v2` などを付ける）。依頼の文は PROMPTS.md の Checker のプロンプト（判定行・`NOTE:`・`REPRODUCE:` の書き方を含む）で、`max_tokens` は 16384。クライアントが出力の横に `.usage.json` を書き、`record-review` がそれを照らし合わせて `checker_provenance` を `VERIFIED` にする。食い違い（終了コード 4）やクライアントの誤り（鍵がない、API の誤り）のときは、ほかの方法で Checker を呼ばずに、止まって報告する。
+- 【手順】 **ステップ 1 の査読も `scripts/checker_client.py` で呼ぶ**（変更した後のもの）。入口を変えたことでクライアントが動かない（読み込みの誤り、来歴の `client` が `scripts/checker_client.py` でない）ときは、ほかの方法で Checker を呼ばずに、止まって報告する。
+- 【手順】 **鍵がないときのテスト**（LAND-3 の `NO_API_KEY`）は、環境変数 `ANTHROPIC_API_KEY` を外し、`HOME` を一時ディレクトリに差し替え、作業ディレクトリも一時のリポジトリにして書く（人間の Mac には `~/.config/auto-developer/.env` がある）。Checker の呼び出しは `auto_developer.land` の名前（`run_checker`）を差し替える（DX-22）。
+- 【機械: GATE-27・GATE-28】 **振る舞いを保つステップ**: 題名に `Refactor:` を含むステップでは（このフェーズにはない。ステップ 1 は処理を移すが、`scripts/checker_client.py` の中身が変わり新しいモジュールを足すので Red-First のステップにする）、`verify-step` が検証スクリプトの前に、テストのファイルの追加・削除・意味の変更、`.py` でないファイル（PLAN.md と LESSONS.md を除く）の変更を `REFACTOR_CHECK_FAILED:` で止める。テストで変えてよいのは、製品のモジュールをどこから引くか（import と、差し替え先のモジュールの部分）だけ（GATE-29）。`review-input` の出力の `refactor.json` を Checker に渡す。
 - 【機械: DX-22】 テストの `mock.patch` の差し替え先は、処理を移した先のモジュールに向け直す。`python scripts/check_patch_targets.py` が `NOT_LOOKED_UP` を出したら、その差し替え先を直す（全テストの中でも確かめる）。
 - 【手順】 **設計の指針**: 新しいモジュール・クラス・関数を書くとき、大きな関数に書き足すときは、`skills/agent-friendly-python/SKILL.md` に従う（入口を薄く保つ、分岐はすべての道で値を返す、環境ごとの処理は関数に分ける、テストの差し替えは名前を引く場所に向ける、など）。Checker には、このスキルの最後のチェックリストでも差分を見るよう求める。指針から外れる書き方が要るときは、理由を「止まっていること・判断待ち」に書く。
 - 【機械: GATE-13・GATE-31】 Checker への入力は、要約・再構成しない。SPEC の節は `review-input` が書く `spec_excerpt.md`（5.1 の全体）をそのまま渡す（`record-review` が、それか SPEC.md の全体でなければ拒む）。
   1. SPEC の該当節: 下の 2 の `review-input` が出力先に書く `spec_excerpt.md`（Checker と `record-review` の `--spec-file` に、変えずに渡す）。
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p108_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `scripts/checker_client.py` の `--out` で `.dev/checker/review_p108_task<n>.txt` に書く（やり直したときは `_v2` などを付け、上書きしない）。
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p111_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `scripts/checker_client.py` の `--out` で `.dev/checker/review_p111_task<n>.txt` に書く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
 - 【機械: GATE-13（同じ入力で Checker を2回実行しないことだけは手順）】 査読記録の順序（**この順番を崩さない**）:
@@ -60,29 +62,34 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase108.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
-- ステップ 1（REL-8）: `tests/test_version_consistency.py` の期待を 0.11.0 から 0.12.0 に、要件の ID を REL-7 から REL-8 に変えてよい（REL-7 と同じ確かめ方のまま）。準備の試しの実装（版の表記と、このテストの期待を変える）で、ほかの既存テストは落ちなかった。
+<!-- docs/contracts/phase111.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+- ステップ 1（LAND-1）: `tests/test_gate32_checker_notes.py` の `test_docs_include_note_instructions` と、`tests/test_gate33_note_problem_only.py` の `test_checker_client_note_instruction_is_problem_only` は、Checker の依頼の文を `scripts/checker_client.py` の中から読んで確かめている。依頼の文はパッケージの側（`src/auto_developer/checker_client.py`）に移るので、読む先のパスだけを変えてよい（確かめる中身とアサーションは変えない）。
+- ステップ 2・3: 準備の試しの実装で、ほかの既存テストは落ちなかった（`docs/cli.md` は DX-4 のとおり作り直す）。
+- `tests/test_checker_client.py` と `tests/test_gate34_checker_client_provenance.py` は変えない（`scripts/checker_client.py` を読み込んで `CHECKER_PROMPT`・`build_prompt`・`main` を使い、来歴の `client` が `scripts/checker_client.py` であることを確かめている。LAND-1 の入口で同じく通る）。
 - 失敗した既存テストがあれば、変えずに止まって報告する。
 - `tests/fixtures/checker_eval/` の下は変えない（評価の集まり）。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. 版の表記を 0.12.0 にそろえる（`pyproject.toml`、`plugin.json`、`__version__`、`cli.py` の `VERSION`）。`CHANGELOG.md` の `## [0.12.0]` と `docs/releases/v0.12.0.md` があることを確かめる（Red: `test_version_consistency.py` の新しい期待）（REL-8）
+- [x] 1. Checker のクライアントの処理を `auto_developer.checker_client` に移し、`scripts/checker_client.py` を入口にする。`run_checker` に `client_name`・`api_key`、`python -m auto_developer` を加える（Red: `auto_developer.checker_client` がない）（LAND-1）
+- [x] 2. `auto-dev land begin`・`auto-dev land status`（着地の状態、関門のハッシュ、`land_begin` のイベント）（Red: `land` のサブコマンドがない）（LAND-2）
+- [x] 3. `auto-dev land finish`（検証 → Checker → 記録 → コミット、失敗の数え方、隔離して止まる、`land_finish` のイベント）（Red: `land finish` がない）（LAND-3）
 
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 108 の準備コミット: SPEC.md（Phase 107 の要件を 4.2 へ移す。5.1 に REL-8）、PLAN.md、BACKLOG.md、docs/history/BACKLOG-done.md、CHANGELOG.md、README.md、README.en.md、docs/releases/v0.12.0.md、docs/contracts/v0.12-draft.md、docs/contracts/phase108.md。
-- [ ] 準備のコミットの前に: Phase 107 の Evidence の記録（`records/task_*.json`）・査読の記録・検証のログを `.git/nightly_evidence/archive/phase107/` に退かせる（監査の記録 `records/audit_stage.json`、`.dev/audit/verdicts.jsonl`、`.dev/checker_eval/` は残す）。
-- [ ] ステップ 1 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
+- [x] Phase 111 の準備コミット: SPEC.md（Phase 108 の要件を 4.9 へ移す。5 章を v0.13.0 に、5.1 に LAND-1〜3）、PLAN.md、docs/contracts/phase111.md、docs/contracts/v0.13-draft.md。
+- [x] 準備のコミットの前に: Phase 108 の記録の退避は済んでいる（2026-12-08）。Phase 109・110 は工場の外なので、退かせる記録はない。
+- [ ] ステップ 3 の完了後（**記録の退避は、次のフェーズの準備のコミットの直前まで行わない**）:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。`checker_provenance` が `VERIFIED` であることを確かめる。
-  - 独立監査は `--audit-baseline <Phase 108 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
-  - main への取り込み、タグ `v0.12.0` の作成、GitHub のリリース（本文は `docs/releases/v0.12.0.md`）。
+  - 独立監査は `--audit-baseline <Phase 111 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
+  - 試しに、App の `/goal` で電卓の題材を `auto-dev land begin`・`finish` で回す（Claude が手順を用意する）。
 
 ## 記録
+- 2026-12-08: Phase 111（着地を `auto-dev` のコマンドにする）の準備。v0.13 は刷新の版（人間、2026-12-07）。Phase 109・110 は工場の外の試し（1816b92・431e8aa）: App のプラグインとして、異系統の Checker（来歴 VERIFIED）と着地の関門が `/goal` の中で働き、グローバルの置き場所でフックが関門の書き換えを拒否した。準備の試しの実装で、既存テストの変更は LAND-1 の2件（読む先のパスだけ）、全テスト 1584 件が通った。
 - 2026-12-07: Phase 108（v0.12.0 のリリース）の準備。Phase 107 は2ステップとも1回で通り、監査は指摘0件、来歴 VERIFIED で invariants.md も渡った。ad-team-trial の元の差分の試しで、IDEA-054 の「見落とし」は SPEC の食い違いと分かり、区切った。IDEA-051 は v0.13 へ（人間）。リリースノート・CHANGELOG・README の追記を準備で書いた。
 - 2026-12-06: Phase 107（不変条件を Checker に渡す）の準備。Phase 106 は1回で通り、監査は指摘0件。Checker の来歴が初めて VERIFIED になった（checker_client で呼んだ）。T・S の残りは IDEA-054 を先に（人間）。1段目は不変条件の節を Checker に渡し、2段目（Phase 108 の予定）で機械で守れるものを機械で守る。
 - 2026-12-06: Phase 106（応答のモデルの系統の照合と、来歴のある査読への切り替え）の準備。Phase 105 は完走（ステップ 1 で一度止まり、ステップ 2 の検証が1回落ちた。どちらも準備の試しの漏れ）。監査の指摘 AUD-1031（本物）。作業手順で、Checker を `scripts/checker_client.py` で呼ぶように切り替えた。Checker への追加の頼みごと（例外・異常系・境界値を確かめる、後のステップの予定を理由にしない、振る舞いを保つステップのブロックの比べ方）の【手順】の行は、依頼の文を PROMPTS.md の Checker のプロンプトに一本化するため外した。
