@@ -15,6 +15,7 @@ from auto_developer.commands.context import (
     _ensure_gitignore_entries,
     load_teams_manifest_or_error,
 )
+from auto_developer.commands.land import run_land
 from auto_developer.commands.learning import run_failures
 from auto_developer.commands.recovery import run_recover
 from auto_developer.commands.reporting import (
@@ -745,6 +746,23 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output compile result in JSON format",
     )
 
+    # Subcommand: land
+    land_parser = subparsers.add_parser("land", help="Landing gate commands (begin, status)")
+    land_subparsers = land_parser.add_subparsers(
+        dest="land_subcommand", help="Landing gate subcommand actions"
+    )
+    land_begin_parser = land_subparsers.add_parser(
+        "begin", help="Assert clean working tree and begin landing for the next PLAN task"
+    )
+    land_begin_parser.add_argument(
+        "--after-human-decision",
+        action="store_true",
+        help="Discard halted state and begin after a human decision",
+    )
+    land_subparsers.add_parser(
+        "status", help="Show remembered landing state and current gate_sha256"
+    )
+
     # Subcommand: teams
     teams_parser = subparsers.add_parser("teams", help="Multi-team execution commands")
     teams_subparsers = teams_parser.add_subparsers(
@@ -962,6 +980,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.subcommand == "teams":
         return run_teams(ctx)
+
+    if args.subcommand == "land":
+        return run_land(ctx)
 
     # Subcommand: pre-flight
     if args.subcommand == "pre-flight":

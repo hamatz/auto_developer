@@ -72,7 +72,7 @@
 
 ## ステップ
 - [x] 1. Checker のクライアントの処理を `auto_developer.checker_client` に移し、`scripts/checker_client.py` を入口にする。`run_checker` に `client_name`・`api_key`、`python -m auto_developer` を加える（Red: `auto_developer.checker_client` がない）（LAND-1）
-- [ ] 2. `auto-dev land begin`・`auto-dev land status`（着地の状態、関門のハッシュ、`land_begin` のイベント）（Red: `land` のサブコマンドがない）（LAND-2）
+- [x] 2. `auto-dev land begin`・`auto-dev land status`（着地の状態、関門のハッシュ、`land_begin` のイベント）（Red: `land` のサブコマンドがない）（LAND-2）
 - [ ] 3. `auto-dev land finish`（検証 → Checker → 記録 → コミット、失敗の数え方、隔離して止まる、`land_finish` のイベント）（Red: `land finish` がない）（LAND-3）
 
 
