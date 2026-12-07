@@ -747,7 +747,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # Subcommand: land
-    land_parser = subparsers.add_parser("land", help="Landing gate commands (begin, status)")
+    land_parser = subparsers.add_parser("land", help="Landing gate commands (begin, finish, status)")
     land_subparsers = land_parser.add_subparsers(
         dest="land_subcommand", help="Landing gate subcommand actions"
     )
@@ -758,6 +758,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--after-human-decision",
         action="store_true",
         help="Discard halted state and begin after a human decision",
+    )
+    land_finish_parser = land_subparsers.add_parser(
+        "finish", help="Verify, run Checker review once, record review, and commit on APPROVE"
+    )
+    land_finish_parser.add_argument(
+        "--maker-model", type=str, required=True, help="Model identifier for Maker"
+    )
+    land_finish_parser.add_argument(
+        "--checker-model",
+        type=str,
+        default="claude-sonnet-5-5",
+        help="Model identifier for Checker (default: claude-sonnet-5-5)",
+    )
+    land_finish_parser.add_argument(
+        "--maker-family", type=str, default=None, help="Explicit model family for Maker"
+    )
+    land_finish_parser.add_argument(
+        "--checker-family", type=str, default=None, help="Explicit model family for Checker"
     )
     land_subparsers.add_parser(
         "status", help="Show remembered landing state and current gate_sha256"
