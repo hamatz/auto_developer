@@ -1,0 +1,12 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "auto-developer-p109",
+  "displayName": "Auto Developer (Phase 109 trial)",
+  "version": "0.13.0-p109",
+  "description": "Phase 109 trial: checks that the Antigravity App loads skills and hooks, and that a skill can call a different-family Checker (Claude) with provenance.",
+  "suggestedPrompts": [
+    "Run the ad-p109-smoke skill and report the result",
+    "Run the ad-p109-review skill on my current uncommitted changes",
+    "Implement the steps in PLAN.md using the ad-p109-land skill"
+  ]
+}
