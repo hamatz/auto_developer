@@ -327,6 +327,7 @@ class EvidenceStore:
         maker_delegates: list[dict[str, str]] | None = None,
         reproduction: list[dict[str, Any]] | None = None,
         checker_notes: list[str] | None = None,
+        checker_note_confirmations: list[str] | None = None,
         checker_provenance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """GATE-5: 査読の3ファイルの写しを Evidence 保存先へ置き、照合用メタデータを記録する。
@@ -376,6 +377,8 @@ class EvidenceStore:
             base_record["reproduction"] = reproduction
         if checker_notes:
             base_record["checker_notes"] = list(checker_notes)
+        if checker_note_confirmations:
+            base_record["checker_note_confirmations"] = list(checker_note_confirmations)
         if checker_provenance is not None:
             base_record["checker_provenance"] = checker_provenance
 

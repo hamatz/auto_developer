@@ -75,7 +75,7 @@
 
 ## ステップ
 - [x] 1. `build_plugin.py` が入力と重なる出力先（`plugin/`・`src/auto_developer` と同じかその中、またはそれらかリポジトリの根を含む）を `--force` でも終了コード 2 で拒む（Red: `--out plugin/sub` が受け付けられる）（PLUG-3）
-- [ ] 2. NOTE の確認の行を見分けて（`is_confirmation_note`・`split_checker_notes`）、`record-review` は `checker_note_confirmations` に分けて記録し、`notes_count` に数えない。`land finish` の `review` も分ける（Red: 確認の行が `checker_notes` に入る）（GATE-40）
+- [x] 2. NOTE の確認の行を見分けて（`is_confirmation_note`・`split_checker_notes`）、`record-review` は `checker_note_confirmations` に分けて記録し、`notes_count` に数えない。`land finish` の `review` も分ける（Red: 確認の行が `checker_notes` に入る）（GATE-40）
 - [ ] 3. `land_finish` のイベントに、判定・来歴・Checker のモデル・トークン数・指摘の数・確認の行の数を足す（REJECTED に `elapsed_sec` も）（Red: イベントに `decision` がない）（LAND-6）
 - [ ] 4. `auto-dev land report [--phase] [--json]`（タスクごとと全体の集計、費用の目安、関門のハッシュの一致）（Red: `land report` がない）（RPT-20）
 

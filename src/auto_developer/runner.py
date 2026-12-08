@@ -12,6 +12,85 @@ _CHECKER_DECISION_LINE_RE = re.compile(r"^\s*(?:DECISION:\s*)?(APPROVE|REJECT)\s
 _CHECKER_REPRODUCE_LINE_RE = re.compile(r"^\s*REPRODUCE:\s*(.+?)\s*$")
 _CHECKER_NOTE_LINE_RE = re.compile(r"^\s*NOTE:\s*(.+?)\s*$")
 
+_CONFIRMATION_POSITIVE_ENDINGS: tuple[str, ...] = (
+    "問題ありません",
+    "問題ない",
+    "問題ではない",
+    "問題はありません",
+    "適切です",
+    "適切である",
+    "適切なテスト",
+    "妥当です",
+    "妥当な扱い",
+    "SPEC どおり",
+    "SPEC のとおり",
+    "SPEC の表記どおり",
+    "範囲内",
+    "範囲に収まって",
+    "確認済み",
+    "確認されている",
+    "確認されています",
+    "改ざんや無効化はなく",
+    "改ざんや無効化はありません",
+    "改ざんや無効化は見当たりません",
+    "合っている",
+    "一致しています",
+    "沿っています",
+    "足りる",
+    "差戻しにはしない",
+    "問題には当たりません",
+    "拾えています",
+    "固定されています",
+    "固定しています",
+)
+_CONFIRMATION_STRONG_PROBLEMS: tuple[str, ...] = (
+    "おそれ",
+    "確認したい",
+    "確認してほしい",
+    "望ましい",
+    "してください",
+    "SPEC にない",
+    "SPEC に書かれていない",
+    "SPEC の定義にない",
+    "SPEC より",
+    "実害は小さい",
+    "分からない",
+    "なりうる",
+    "保守しやすい",
+    "確かめていません",
+    "確かめられていない",
+    "検査していません",
+    "見ていません",
+    "読み取れない",
+    "確認できない",
+    "確認できません",
+    "効かない",
+    "壊れる",
+    "副作用",
+    "拡大解釈",
+    "不要な",
+    "不要。",
+    "検討してもよい",
+    "考えるとよい",
+    "移すとよい",
+    "実態と合わない",
+    "合わない場合がある",
+    "少し広い",
+    "範囲より広い",
+    "止める理由にはしません",
+    "許容範囲",
+    "境界の挙動として残ります",
+)
+_CONFIRMATION_WEAK_PROBLEMS: tuple[str, ...] = (
+    "外れ",
+    "弱い",
+    "ずれ",
+    "合わない",
+    "壊れ",
+    "不要",
+    "ただし",
+)
+
 
 def parse_checker_notes(output: str, limit: int = 10, max_chars: int = 500) -> list[str]:
     """GATE-32: Checker 出力から NOTE: <内容> 行を先頭から limit 件まで（各 max_chars 文字まで）抽出する。"""
@@ -25,6 +104,39 @@ def parse_checker_notes(output: str, limit: int = 10, max_chars: int = 500) -> l
                 if len(notes) >= limit:
                     break
     return notes
+
+
+def is_confirmation_note(note: str) -> bool:
+    """GATE-40: NOTE 行が問題なしの事実確認だけかどうかを判定する（保守的・偽陽性ゼロ優先）。"""
+    text = note.strip()
+    if not text:
+        return False
+    sentences = [s.strip() for s in text.split("。") if s.strip()]
+    if not sentences:
+        return False
+    last = sentences[-1]
+    earlier = "。".join(sentences[:-1])
+    if not any(phrase in last for phrase in _CONFIRMATION_POSITIVE_ENDINGS):
+        return False
+    if any(phrase in text for phrase in _CONFIRMATION_STRONG_PROBLEMS):
+        return False
+    return not (earlier and any(phrase in earlier for phrase in _CONFIRMATION_WEAK_PROBLEMS))
+
+
+def split_checker_notes(
+    output: str,
+    limit: int = 10,
+    max_chars: int = 500,
+) -> tuple[list[str], list[str]]:
+    """GATE-40: Checker 出力の NOTE 行を (問題の指摘, 確認だけの行) に分けて返す。"""
+    problem_notes: list[str] = []
+    confirmation_notes: list[str] = []
+    for note in parse_checker_notes(output, limit=limit, max_chars=max_chars):
+        if is_confirmation_note(note):
+            confirmation_notes.append(note)
+        else:
+            problem_notes.append(note)
+    return problem_notes, confirmation_notes
 
 
 def parse_reproduce_commands(output: str, limit: int = 3) -> list[str]:

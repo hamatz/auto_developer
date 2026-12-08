@@ -17,7 +17,7 @@ from auto_developer.checker_client import DEFAULT_MODEL as DEFAULT_CHECKER_MODEL
 from auto_developer.checker_client import run_checker
 from auto_developer.manifest import ManifestValidationError, resolve_team_context
 from auto_developer.metrics import MetricsLog
-from auto_developer.runner import parse_checker_decision, parse_checker_notes
+from auto_developer.runner import parse_checker_decision, split_checker_notes
 from auto_developer.verifier import is_red_first_task
 
 MAX_LAND_FAILURES = 2  # INV-4
@@ -585,13 +585,14 @@ def _run_review_stage(
         decision = parse_checker_decision(checker_text)
         if rr_proc.returncode == 0 and decision in ("APPROVE", "REJECT"):
             provenance, usage, tokens = _read_usage_info(out_file)
-            notes = parse_checker_notes(checker_text)
+            notes, note_confirmations = split_checker_notes(checker_text)
             review_info: dict[str, Any] = {
                 "decision": decision,
                 "checker_model": usage.get("response_model") or checker_model,
                 "provenance": provenance,
                 "tokens": tokens,
                 "notes": notes,
+                "note_confirmations": note_confirmations,
                 "checker_output_dir": str(rdir),
             }
             return {
@@ -602,6 +603,7 @@ def _run_review_stage(
                 "provenance": provenance,
                 "tokens": tokens,
                 "notes": notes,
+                "note_confirmations": note_confirmations,
                 "review_info": review_info,
             }
 
