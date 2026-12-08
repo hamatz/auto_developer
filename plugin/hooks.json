@@ -1,0 +1,16 @@
+{
+  "auto-developer-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "^(write_file|edit_file|read_file|run_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/guard.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

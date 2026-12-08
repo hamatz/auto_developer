@@ -75,7 +75,7 @@
 - [x] 1. `record-review` が判定の読めない出力に `CHECKER_UNDECIDED: <タスク>` を出し、`land finish` はその印でだけやり直す（Red: 印がない）（LAND-4）
 - [x] 2. 着地の細部: 壊れた `teams.json` があるだけのリポジトリをチームの worktree にしない。失敗の種類を覚え、止まった理由を `failed twice: <種類>, <種類>` にする（Red: 壊れた `teams.json` で `NOT_SUPPORTED` になる・理由の文が違う）（LAND-5）
 - [x] 3. `plugin/`（`plugin.json`・`README.md`・スキル `ad-land`・`ad-smoke`）と `scripts/build_plugin.py`（`lib/auto_developer` の同梱、`--out`・`--force`・`--install`）（Red: `scripts/build_plugin.py` がない）（PLUG-1）
-- [ ] 4. 守りのフック（`plugin/hooks.json`・`plugin/scripts/guard.py`）（Red: `plugin/scripts/guard.py` がない）（PLUG-2）
+- [x] 4. 守りのフック（`plugin/hooks.json`・`plugin/scripts/guard.py`）（Red: `plugin/scripts/guard.py` がない）（PLUG-2）
 
 
 ## 止まっていること・判断待ち
