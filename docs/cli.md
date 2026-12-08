@@ -247,6 +247,13 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 
 #### `auto-dev land status`
 
+#### `auto-dev land report`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--phase PHASE` | No | - | Phase name to filter (default: current phase from PLAN.md, or 'all') |
+| `--json` | No | `False` | Output land report in JSON format |
+
 ### `auto-dev teams`
 
 #### `auto-dev teams init`
