@@ -358,6 +358,7 @@ def run_record_review(ctx: CommandContext) -> int:
             checker_notes=checker_notes or None,
             checker_provenance=checker_provenance,
         )
+        print(f"CHECKER_UNDECIDED: {args.task_id}", file=sys.stderr)
         print(
             "CHECKER_POLICY_VIOLATION: Checker output must contain exactly one DECISION line (APPROVE or REJECT)",
             file=sys.stderr,

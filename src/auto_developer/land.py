@@ -471,6 +471,11 @@ def _read_usage_info(out_file: Path) -> tuple[str, dict[str, Any], dict[str, int
     return "VERIFIED", raw, tokens
 
 
+def _has_checker_undecided_marker(stderr_text: str) -> bool:
+    """Return True when record-review emitted a CHECKER_UNDECIDED: marker line (LAND-4)."""
+    return any(line.startswith("CHECKER_UNDECIDED:") for line in stderr_text.splitlines())
+
+
 def _run_review_stage(
     work_dir: Path,
     state: dict[str, Any],
@@ -591,11 +596,7 @@ def _run_review_stage(
                 "review_info": review_info,
             }
 
-        is_undecided = (
-            rr_proc.returncode == 4
-            and decision is None
-            and "DECISION" in rr_text
-        )
+        is_undecided = rr_proc.returncode == 4 and _has_checker_undecided_marker(rr_proc.stderr)
         if is_undecided and attempt == 1:
             continue
 
