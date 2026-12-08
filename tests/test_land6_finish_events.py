@@ -276,14 +276,16 @@ class TestLand6FinishEvents(unittest.TestCase):
             self.assertEqual(ev["note_confirmations_count"], 1)
 
     def test_pre_review_verify_failed_and_halted_omit_review_fields(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp_dir:
+        with tempfile.TemporaryDirectory() as tmp_dir, tempfile.TemporaryDirectory() as home_dir:
             repo = Path(tmp_dir)
             _init_repo(repo, verify_exit=1)
             land_begin(repo)
             (repo / "app.py").write_text("def ok():\n    return True\n", encoding="utf-8")
 
-            p1, rc1 = land_finish(repo, maker_model=MAKER, checker_model=CHECKER)
-            p2, rc2 = land_finish(repo, maker_model=MAKER, checker_model=CHECKER)
+            # 鍵の有無（人間のホームの ~/.config/auto-developer/.env など）に頼らない（PLAN の【手順】）
+            with patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test", "HOME": home_dir}, clear=False):
+                p1, rc1 = land_finish(repo, maker_model=MAKER, checker_model=CHECKER)
+                p2, rc2 = land_finish(repo, maker_model=MAKER, checker_model=CHECKER)
 
             self.assertEqual(rc1, 10, p1)
             self.assertEqual(rc2, 5, p2)
