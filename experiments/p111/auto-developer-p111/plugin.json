@@ -1,0 +1,11 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "auto-developer-p111",
+  "displayName": "Auto Developer (Phase 111 trial)",
+  "version": "0.13.0-p111",
+  "description": "Phase 111 trial: lands each PLAN.md step through `auto-dev land begin` / `auto-dev land finish` (the gate now lives in auto-dev), with the guard hook.",
+  "suggestedPrompts": [
+    "Run the ad-p111-smoke skill and report the result",
+    "Implement the steps in PLAN.md using the ad-p111-land skill"
+  ]
+}
