@@ -139,25 +139,33 @@ def resolve_land_api_key(work_dir: Path) -> str | None:
 
 
 def _is_team_worktree(work_dir: Path) -> bool:
-    """Return True when work_dir is a multi-team worktree or team/* branch."""
+    """Return True when work_dir is on a team/* branch or has a valid TeamContext."""
+    proc = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=work_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    branch = proc.stdout.strip() if proc.returncode == 0 else ""
+    if branch.startswith("team/"):
+        return True
     try:
         team_ctx = resolve_team_context(work_dir, ref="HEAD")
     except ManifestValidationError:
-        return True
-    if team_ctx is not None:
-        return True
-    if (work_dir / ".git").is_file():
-        proc = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
-            cwd=work_dir,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        branch = proc.stdout.strip() if proc.returncode == 0 else ""
-        if branch.startswith("team/"):
-            return True
-    return False
+        return False
+    return team_ctx is not None
+
+
+def _record_failure_kind(state: dict[str, Any], kind: str) -> tuple[int, list[str]]:
+    """Append a failure kind ('verify' or 'reject') and increment failures count (LAND-5)."""
+    raw_kinds = state.get("failure_kinds")
+    kinds = [str(item) for item in raw_kinds] if isinstance(raw_kinds, list) else []
+    kinds.append(kind)
+    failures = int(state.get("failures", 0)) + 1
+    state["failures"] = failures
+    state["failure_kinds"] = kinds
+    return failures, kinds
 
 
 def _build_child_env() -> dict[str, str]:
@@ -365,6 +373,7 @@ def land_begin(
         "title": title,
         "checkpoint": checkpoint,
         "failures": 0,
+        "failure_kinds": [],
         "started_at": started_at,
         "gate_sha256": gate_sha,
     }
@@ -718,14 +727,25 @@ def land_finish(
         v_text = "verify-step timed out after 1800s"
 
     if v_code != 0:
-        failures += 1
-        state["failures"] = failures
+        failures, failure_kinds = _record_failure_kind(state, "verify")
         save_land_state(work_dir, state)
-        if "INV4_FAIL_FAST" in v_text or failures >= MAX_LAND_FAILURES:
+        if "INV4_FAIL_FAST" in v_text:
             return _halt_land(
                 work_dir,
                 state,
-                reason="verification failed twice" if failures >= MAX_LAND_FAILURES else "INV4_FAIL_FAST",
+                reason="INV4_FAIL_FAST",
+                rollback=True,
+                extra={"verify_output": _tail(v_text)},
+                plan_path=plan_path,
+                spec_path=spec_path,
+                verify_script=verify_script,
+                gate_sha256=gate_sha,
+            )
+        if failures >= MAX_LAND_FAILURES:
+            return _halt_land(
+                work_dir,
+                state,
+                reason=f"failed twice: {', '.join(failure_kinds)}",
                 rollback=True,
                 extra={"verify_output": _tail(v_text)},
                 plan_path=plan_path,
@@ -800,15 +820,14 @@ def land_finish(
 
     # 4. REJECT
     if decision == "REJECT":
-        failures += 1
-        state["failures"] = failures
+        failures, failure_kinds = _record_failure_kind(state, "reject")
         save_land_state(work_dir, state)
         reproduction = [line for line in rr_text.splitlines() if line.startswith("REPRODUCTION:")]
         if failures >= MAX_LAND_FAILURES:
             return _halt_land(
                 work_dir,
                 state,
-                reason="rejected after a failed attempt",
+                reason=f"failed twice: {', '.join(failure_kinds)}",
                 rollback=True,
                 extra={
                     "review": review_info,
