@@ -1014,32 +1014,51 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - どの結果でも `land_finish` のイベント（状態・失敗の回数・関門のハッシュ。コミットしたときはコミットとかかった秒数）を書く。イベントが書けなくても結果は変えない（INV-8）。
   - テストはネットワークを使わない（Checker の呼び出しを差し替える）。`docs/cli.md` を作り直す（DX-4）。
 
-## 5. 次のリリース（v0.13.0）で追加する要件
-
-<!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てる。 -->
-
-### 5.1 Phase 112 — プラグインを組み立てる
-
-<!-- 影響分析と設計の判断は docs/contracts/phase112.md を参照。 -->
-
-- [ ] **LAND-4 判定の読めない出力の印（AUD-1032）**: `record-review` は、Checker の出力から判定が1つに決まらないとき（終了コード 4。今の `CHECKER_POLICY_VIOLATION:` の行の出し方は変えない）、その前の行に `CHECKER_UNDECIDED: <タスク>` を標準エラーに出す。`land finish`（LAND-3）は、`record-review` の終了コードが 4 で、この印の行（行の頭が `CHECKER_UNDECIDED:`）があるときだけ、Checker をもう1回呼ぶ。メッセージの文言（`DECISION` を含むか）では判断しない。
-- [ ] **LAND-5 着地の細部（Phase 111 の Checker の NOTE）**:
+- [x] **LAND-4 判定の読めない出力の印**: `record-review` は、Checker の出力から判定が1つに決まらないとき（終了コード 4。今の `CHECKER_POLICY_VIOLATION:` の行の出し方は変えない）、その前の行に `CHECKER_UNDECIDED: <タスク>` を標準エラーに出す。`land finish`（LAND-3）は、`record-review` の終了コードが 4 で、この印の行（行の頭が `CHECKER_UNDECIDED:`）があるときだけ、Checker をもう1回呼ぶ。メッセージの文言（`DECISION` を含むか）では判断しない。
+- [x] **LAND-5 チームの worktree の見分け方と、止まった理由**:
   - `land begin`・`land finish` は、壊れた `teams.json` があるだけ（チームの文脈を読めないだけ）のリポジトリを、チームの worktree として扱わない（`NOT_SUPPORTED` にしない）。`team/` で始まるブランチと、チームの文脈が読めるものは、今までどおり `NOT_SUPPORTED`。
   - 失敗を数えるとき、種類（検証の失敗は `verify`、REJECT は `reject`）を順に状態に覚える（`failure_kinds`）。2回の失敗で止まったときの理由（`reason`）は `failed twice: ` に種類をカンマと空白で並べたもの（例: `failed twice: verify, reject`）。`verify-step` が `INV4_FAIL_FAST` を出して止まったときは今までどおり `INV4_FAIL_FAST`。
-- [ ] **PLUG-1 プラグインを組み立てる**: リポジトリの `plugin/` に、Antigravity のプラグインの元（`plugin.json`、`README.md`、スキル `ad-land`・`ad-smoke`）を置き、`python scripts/build_plugin.py [--name auto-developer] [--out <フォルダ>] [--force] [--install]` で組み立てる。
+
+### 4.15 PLUG — Antigravity のプラグイン
+
+<!-- v0.13（刷新）で加えた。製品は Antigravity のプラグインそのもので、auto-dev のパッケージを同梱し、pip install を求めない。 -->
+
+- [x] **PLUG-1 プラグインを組み立てる**: リポジトリの `plugin/` が Antigravity のプラグインの元（`plugin.json`、`README.md`、スキル `ad-land`・`ad-smoke`）で、`python scripts/build_plugin.py [--name auto-developer] [--out <フォルダ>] [--force] [--install]` で組み立てる。
   - 組み立てたフォルダ: `plugin/` の中身（`__pycache__`・`.DS_Store`・`.pyc` を除く）と、`src/auto_developer` を写した `lib/auto_developer`。`plugin.json` の `name` は `--name`（英数字・`-`・`_` だけ。ほかは終了コード 2）、`version` はパッケージの `__version__`。`scripts/` と `skills/*/scripts/` の `.py` は実行できるようにする。
   - 出力先: 既定は `.dev/plugin/<name>`。`--out` で変えられる。出力先がすでにあれば終了コード 1（`--force` のときは置き換える）。`--install` は `~/.gemini/config/plugins/<name>` に組み立て、すでにあれば `~/.gemini/<name>.old.<時刻>` に移してから組み立てる（プラグインの置き場所に古いものを残さない）。`--install` と `--out` は一緒に使えない（終了コード 2）。
   - 標準出力に JSON（`out`・`name`・`version`・`gate_sha256`（`lib/auto_developer` の関門のハッシュ。LAND-2 と同じ求め方）・`files`（ファイルの数）、移したときは `moved_old_to`）を出して終了コード 0。
   - スキル `ad-land`: `scripts/auto_dev.py` は、プラグインの `lib` を読み込み先の先頭に足して auto-dev の CLI を動かす（`pip install` は要らない）。`SKILL.md` は、`land begin` → 実装 → `land finish --maker-model <モデル>` の手順と、各結果のときにすること（LAND-2・LAND-3 の状態と終了コード）、守ること（`--after-human-decision` を自分で付けない、Checker の出力を変えない・やり直さない、`lib/` を読んで関門の回り道を探さない、鍵を読まない、利用者の言葉で報告する）を書く。説明（`description`）は、SPEC.md・PLAN.md・`scripts/verify_local.sh` のあるワークスペースか、利用者がスキルの名前を言ったときだけ使うと絞る。
   - スキル `ad-smoke`: `scripts/smoke.py` は、Python（3.10 以上か）・Git・同梱の auto-dev（読み込めるか、版、`gate_sha256`）・プラグインの置き場所（`~/.gemini/config/plugins/` の下か）と書き込めるか・ワークスペースの準備（SPEC.md・PLAN.md・`scripts/verify_local.sh`）・鍵の場所（環境変数・`~/.config/auto-developer/.env`・ワークスペースの `.env`。鍵そのものは出さない）・Anthropic の API に届くか・守りのフックのログの最後の行を、JSON で出す。ワークスペースのファイルを変えない。
-  - テストは、組み立てたフォルダの中身と、組み立てたプラグインの `scripts/auto_dev.py` を auto-dev の入っていない状態（`lib` だけ）で動かせることを確かめる。`--install` のテストは `HOME` を一時ディレクトリにする。
-- [ ] **PLUG-2 守りのフック**: `plugin/hooks.json` に PreToolUse のフック（`write_file`・`edit_file`・`read_file`・`run_command`）を置き、`plugin/scripts/guard.py` で判定する。入力（標準入力の JSON の `toolCall.name`・`toolCall.args`・`cwd`）から、次のときは `{"decision": "deny", "reason": ...}`、それ以外は `{"decision": "allow"}` を標準出力に出す（壊れた入力も `allow`）。
+- [x] **PLUG-2 守りのフック**: `plugin/hooks.json` の PreToolUse のフック（`write_file`・`edit_file`・`read_file`・`run_command`）が、`plugin/scripts/guard.py` で判定する。入力（標準入力の JSON の `toolCall.name`・`toolCall.args`・`cwd`）から、次のときは `{"decision": "deny", "reason": ...}`、それ以外は `{"decision": "allow"}` を標準出力に出す（壊れた入力も `allow`）。
   - `write_file`・`edit_file` で、パス（`~` を展開し、相対なら `cwd` から。実際のパスに直す）が、プラグインのフォルダ（`guard.py` から見たプラグインの根。同梱の `lib/` を含む）の中、または `.git` の下の `nightly_evidence`（着地の状態と Evidence）の中。
   - `read_file`・`write_file`・`edit_file` で、パスが `~/.config/auto-developer/` の中の `.env` で始まる名前のファイル。
   - `run_command` で、コマンドの文字が鍵のファイル（`auto-developer/.env`）に触れるとき。または、プラグインのフォルダ（絶対・`~`・`$HOME` の書き方）か `.gemini/config/plugins` か `nightly_evidence` に触れ、書き込みに見える操作（`>`・`tee`・`cp`・`mv`・`rm`・`sed -i` など。`2>&1` と `>/dev/null` は除く）を含むとき。
   - 判定ごとに、時刻・ツール名・判定・理由を `$TMPDIR/auto_developer_hooks.log` に1行足す（書けなくても判定は変えない）。
   - シェルのコマンドの判定は文字によるもので、回り道は防ぎきれない。後から分かる守りは、関門のハッシュ（LAND-2・LAND-3）。
+
+## 5. 次のリリース（v0.13.0）で追加する要件
+
+<!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
+     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計する。 -->
+
+### 5.1 Phase 113 — 着地の記録を集計する
+
+<!-- 影響分析と設計の判断は docs/contracts/phase113.md を参照。 -->
+
+- [ ] **PLUG-3 入力と重なる出力先を拒む（AUD-1033）**: `build_plugin.py`（PLUG-1）は、出力先（`--out`、または既定の `.dev/plugin/<name>`）が、`plugin/` か `src/auto_developer` と同じかその中にあるとき、または `plugin/`・`src/auto_developer`・リポジトリの根のどれかを含む（その祖先である）とき、何も消さず・作らずに終了コード 2 で拒む（`--force` を付けても）。パスは実際のパスに直して比べる。リポジトリの中のほかの場所（既定の `.dev/plugin/` など）は今までどおり使える。
+- [ ] **GATE-40 確認の行を NOTE として数えない**: Checker の `NOTE:` の行（GATE-32）のうち、問題がないと確かめただけの行（確認の行）を、指摘と分けて扱う。
+  - 見分け方（`auto_developer.runner` の `is_confirmation_note`・`split_checker_notes`）: NOTE を「。」で文に分け、最後の文が問題のないことを述べる言い方（「問題ありません」「問題ない」「適切です」「妥当です」「SPEC どおり」「範囲内」「確認済み」「改ざんや無効化はなく」など）を含み、NOTE のどこにも強い指摘の言い方（「おそれ」「確認したい」「望ましい」「してください」「SPEC にない」「実害は小さい」「分からない」「なりうる」など）がなく、最後の文より前に弱い指摘の言い方（「外れ」「弱い」「ずれ」「合わない」「壊れ」「不要」「ただし」など）がないときだけ、確認の行とする。本当の指摘を確認の行にしないことを優先する（見逃した確認の行は、今までどおり指摘として残る）。
+  - 正解付きの集まり `tests/fixtures/checker_notes/labeled_notes.json`（81 行。`confirmation`・`problem`・`borderline`。準備で置いた）で、`problem` の行を確認の行にしないこと（0 件）と、`confirmation` の行を 23 行以上、確認の行にすることを確かめる。
+  - `record-review` は、指摘を今までどおり `checker_notes` に、確認の行を `checker_note_confirmations`（あれば）に記録する。`checker_review` のイベントの `notes_count` は指摘の数だけにし、確認の行があれば `note_confirmations_count` を足す。
+  - `land finish`（LAND-3）の出力の `review` の `notes` は指摘だけにし、確認の行は `note_confirmations` に出す。
+  - 失敗の台帳（RPT-18）と Checker の評価（EVAL-6）は、記録の `checker_notes` と出力をそのまま読む（このフェーズでは変えない）。
+- [ ] **LAND-6 着地のイベントに査読の中身を残す**: `land_finish` のイベント（LAND-3）に、査読があったとき（REJECTED・COMMITTED、査読の後に止まった HALTED）は、判定（`decision`）・来歴の状態（`provenance`）・Checker のモデル（`checker_model`）・トークン数（`input_tokens`・`output_tokens`）・指摘の数（`notes_count`）・確認の行の数（`note_confirmations_count`）を足す。REJECTED のイベントにも `elapsed_sec` を足す。
+- [ ] **RPT-20 着地の集計（`auto-dev land report`）**: `auto-dev land report [--phase <名前>|all] [--json]`。イベントの記録の `land_begin`・`land_finish` を、フェーズ（既定は PLAN.md の今のフェーズ。`all` ならすべて）で絞り、タスクごとに集計する。
+  - タスクごと: 題名、`finish` の回数、状態の並び、最後の状態、最初の `land_begin` から最後のイベントまでの秒数、`finish` の秒数の合計、失敗の回数、判定の並び、来歴の状態の並び、指摘の数、確認の行の数、トークン数、費用の目安、関門のハッシュ（すべて同じなら `gate_consistent` が真）。
+  - 全体: タスクの数、コミットした数、止まった数、1回で通った数（`finish` が1回でコミット）、`finish` の回数、最初から最後までの秒数、指摘と確認の行の数、トークン数、費用の目安、関門のハッシュがすべて同じか。
+  - 費用の目安: 100 万トークンあたりの米ドルを、`claude-sonnet-5-5` は入力 2・出力 10、`claude-opus-5-5` は入力 4・出力 20 として計算する。表にないモデルの費用は null（合計も null）。
+  - `--json` なら JSON、なければ人が読む形で標準出力に出し、終了コード 0（記録がなくても 0）。記録は書かない。
+  - 処理は `src/auto_developer/land_report.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
 
 ## 6. スコープ外
 
