@@ -1,0 +1,11 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "auto-developer",
+  "displayName": "Auto Developer",
+  "version": "0.12.0",
+  "description": "Autonomous step-by-step landing gate (`land begin` / `land finish`) with bundled auto-developer runtime, different-family Checker provenance, and tool guard hooks.",
+  "suggestedPrompts": [
+    "Run the ad-smoke skill and report the result",
+    "Implement the steps in PLAN.md using the ad-land skill"
+  ]
+}
