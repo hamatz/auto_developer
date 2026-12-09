@@ -17,7 +17,7 @@ from auto_developer.checker_client import DEFAULT_MODEL as DEFAULT_CHECKER_MODEL
 from auto_developer.checker_client import run_checker
 from auto_developer.manifest import ManifestValidationError, resolve_team_context
 from auto_developer.metrics import MetricsLog
-from auto_developer.runner import parse_checker_decision, parse_checker_notes
+from auto_developer.runner import parse_checker_decision, split_checker_notes
 from auto_developer.verifier import is_red_first_task
 
 MAX_LAND_FAILURES = 2  # INV-4
@@ -234,6 +234,26 @@ def _record_land_event(
         print(f"METRICS_WARNING: Failed to record '{event_name}': {exc}", file=sys.stderr)
 
 
+def _build_review_event_fields(review_info: dict[str, Any]) -> dict[str, Any]:
+    """Build review-derived fields for `land_finish` events (LAND-6)."""
+    fields: dict[str, Any] = {
+        "decision": review_info["decision"],
+        "provenance": review_info["provenance"],
+        "checker_model": review_info["checker_model"],
+        "notes_count": len(review_info["notes"]),
+        "note_confirmations_count": len(review_info["note_confirmations"]),
+    }
+    tokens = review_info.get("tokens")
+    if isinstance(tokens, dict):
+        inp = tokens.get("input")
+        out = tokens.get("output")
+        if isinstance(inp, int) and not isinstance(inp, bool):
+            fields["input_tokens"] = inp
+        if isinstance(out, int) and not isinstance(out, bool):
+            fields["output_tokens"] = out
+    return fields
+
+
 def _record_land_finish_event(
     work_dir: Path,
     *,
@@ -245,6 +265,7 @@ def _record_land_finish_event(
     gate_sha256_at_begin: str | None = None,
     commit: str | None = None,
     elapsed_sec: float | None = None,
+    review_fields: dict[str, Any] | None = None,
 ) -> None:
     """Record a `land_finish` event with consistent fields (LAND-3 / INV-8)."""
     fields: dict[str, Any] = {
@@ -259,6 +280,8 @@ def _record_land_finish_event(
         fields["commit"] = commit
     if elapsed_sec is not None:
         fields["elapsed_sec"] = elapsed_sec
+    if review_fields:
+        fields.update(review_fields)
     _record_land_event(work_dir, "land_finish", plan_path=plan_path, **fields)
 
 
@@ -409,6 +432,7 @@ def _halt_land(
     spec_path: Path | None,
     verify_script: Path | None,
     gate_sha256: str,
+    review_fields: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Optionally quarantine work via rollback-step, mark state halted, and return exit 5."""
     rb_info: dict[str, Any] | None = None
@@ -438,6 +462,7 @@ def _halt_land(
         failures=failures,
         gate_sha256=gate_sha256,
         gate_sha256_at_begin=state.get("gate_sha256"),
+        review_fields=review_fields,
     )
     return {
         "status": "HALTED",
@@ -585,13 +610,14 @@ def _run_review_stage(
         decision = parse_checker_decision(checker_text)
         if rr_proc.returncode == 0 and decision in ("APPROVE", "REJECT"):
             provenance, usage, tokens = _read_usage_info(out_file)
-            notes = parse_checker_notes(checker_text)
+            notes, note_confirmations = split_checker_notes(checker_text)
             review_info: dict[str, Any] = {
                 "decision": decision,
                 "checker_model": usage.get("response_model") or checker_model,
                 "provenance": provenance,
                 "tokens": tokens,
                 "notes": notes,
+                "note_confirmations": note_confirmations,
                 "checker_output_dir": str(rdir),
             }
             return {
@@ -602,6 +628,7 @@ def _run_review_stage(
                 "provenance": provenance,
                 "tokens": tokens,
                 "notes": notes,
+                "note_confirmations": note_confirmations,
                 "review_info": review_info,
             }
 
@@ -817,6 +844,7 @@ def land_finish(
     rr_text = review_res["rr_text"]
     notes = review_res["notes"]
     review_info = review_res["review_info"]
+    review_event_fields = _build_review_event_fields(review_info)
 
     # 4. REJECT
     if decision == "REJECT":
@@ -839,7 +867,9 @@ def land_finish(
                 spec_path=spec_path,
                 verify_script=verify_script,
                 gate_sha256=gate_sha,
+                review_fields=review_event_fields,
             )
+        elapsed_sec = round(time.time() - t0, 2)
         _record_land_finish_event(
             work_dir,
             plan_path=plan_path,
@@ -848,6 +878,8 @@ def land_finish(
             failures=failures,
             gate_sha256=gate_sha,
             gate_sha256_at_begin=gate_sha_at_begin,
+            elapsed_sec=elapsed_sec,
+            review_fields=review_event_fields,
         )
         return {
             "status": "REJECTED",
@@ -900,6 +932,7 @@ def land_finish(
             spec_path=spec_path,
             verify_script=verify_script,
             gate_sha256=gate_sha,
+            review_fields=review_event_fields,
         )
 
     commit_sha = next(
@@ -919,6 +952,7 @@ def land_finish(
         gate_sha256_at_begin=gate_sha_at_begin,
         commit=commit_sha,
         elapsed_sec=elapsed_sec,
+        review_fields=review_event_fields,
     )
     return {
         "status": "COMMITTED",

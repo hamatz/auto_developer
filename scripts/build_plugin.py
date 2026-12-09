@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import sys
@@ -22,6 +23,28 @@ from auto_developer.land import compute_gate_sha256
 
 _NAME_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 _COPY_IGNORE = shutil.ignore_patterns("__pycache__", ".DS_Store", "*.pyc", "*.pyo")
+
+
+def _output_overlap_reason(
+    dest: Path,
+    *,
+    repo_root: Path,
+    plugin_src: Path,
+    pkg_src: Path,
+) -> str | None:
+    """Return a rejection reason if dest overlaps plugin/, src/auto_developer, or encloses root."""
+    dest_real = Path(os.path.realpath(dest))
+    root_real = Path(os.path.realpath(repo_root))
+    plugin_real = Path(os.path.realpath(plugin_src))
+    pkg_real = Path(os.path.realpath(pkg_src))
+
+    if dest_real.is_relative_to(plugin_real) or plugin_real.is_relative_to(dest_real):
+        return f"output path {dest} overlaps plugin source {plugin_src}"
+    if dest_real.is_relative_to(pkg_real) or pkg_real.is_relative_to(dest_real):
+        return f"output path {dest} overlaps package source {pkg_src}"
+    if root_real.is_relative_to(dest_real):
+        return f"output path {dest} contains repository root {repo_root}"
+    return None
 
 
 def _remove_existing(path: Path) -> None:
@@ -82,6 +105,20 @@ def build_plugin(
     if install:
         gemini_dir = (Path.home() / ".gemini").resolve()
         dest = gemini_dir / "config" / "plugins" / name
+    else:
+        dest = out_dir.resolve() if out_dir is not None else (root / ".dev" / "plugin" / name)
+
+    overlap_reason = _output_overlap_reason(
+        dest,
+        repo_root=root,
+        plugin_src=plugin_src,
+        pkg_src=pkg_src,
+    )
+    if overlap_reason is not None:
+        print(f"ERROR: Refusing unsafe output path: {overlap_reason}.", file=sys.stderr)
+        return {}, 2
+
+    if install:
         if dest.exists() or dest.is_symlink():
             stamp = time.strftime("%Y%m%d%H%M%S")
             backup = gemini_dir / f"{name}.old.{stamp}"
@@ -91,7 +128,6 @@ def build_plugin(
             shutil.move(str(dest), str(backup))
             moved_old_to = str(backup)
     else:
-        dest = out_dir.resolve() if out_dir is not None else (root / ".dev" / "plugin" / name)
         if dest.exists() or dest.is_symlink():
             if not force:
                 print(

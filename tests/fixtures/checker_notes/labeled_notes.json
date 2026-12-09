@@ -1,0 +1,492 @@
+{
+ "version": 1,
+ "description": "Checker の NOTE の行と、確認の行かどうかの正解（GATE-40）。confirmation = 問題がないと確かめただけの行、problem = 指摘、borderline = どちらでもよい。正解は Claude が付けた（2026-12-09）。",
+ "notes": [
+  {
+   "id": "N001",
+   "note": "`parse_checker_notes` は内容が空の `NOTE:` 行（空白のみ）を読み飛ばす。SPEC に明記はないが、妥当な扱いで、テストでも確認されている。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N002",
+   "note": "`NOTE:` は大文字小文字を区別して読む（`note:` は無視）。SPEC の表記どおりで、テストにも入っている。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N003",
+   "note": "JSON 形式の判定出力では、`NOTE:` の行が本文にあれば読むが、JSON の中身からは読まない。SPEC の「`NOTE:` で始まる行」に合っている。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N004",
+   "note": "`test_docs_include_note_instructions` は `\"NOTE:\"` の文字列があるかだけを見る弱い確認だが、指示文の追加の確認としては足りる。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N005",
+   "note": "`record-review` は最新の記録 `task_N.json` と履歴 `history/*/review.json` に同じ内容を書くと思われます。その場合、同じ指摘が `checker_notes` の一覧と `counts.checker_notes` で二重に数えられ、要約の新しい 10 行にも重複して出ます。SPEC は「記録と履歴の両方から、記録ごとに」と読めるので逸脱ではありませんが、`/nightly-learn` の「2 つ以上のタスクで出ている」判定は、同じタスクの重複には影響されません。重複排除が必要かどうかは、後で検討してもよいと思います。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N006",
+   "note": "`_collect_checker_notes` は `_collect_review_history_rejects` と同様に、glob、ソート、パースを独立して実装しています。共通化の余地はありますが、今回の差分では許容範囲です。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N007",
+   "note": "`checker_notes` の各項目は `strip()` され、文字列以外と空文字は黙って捨てられます。SPEC に明記はありませんが、壊れた記録でも失敗しない読み取りとしては妥当です。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N008",
+   "note": "テストは、空の指摘、壊れた JSON、UTF-8 でないバイト列、`--phase` による絞り込み、git を呼ばないことを確認しています。Red も有効な状態で確認済みです。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N009",
+   "note": "`format_summary` は `summary['noted_count']` と `summary['detected_or_noted_rate']` を直接参照しています。この項目を持たない古い summary.json を読み込んで整形する経路が他にあれば KeyError になります。`--regrade` は `aggregate_results` で再集計するため、今回の差分の範囲では問題ありません。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N010",
+   "note": "判定の優先順位は、まず `NOTE:` の行に `keywords` があれば `noted`、なければ全文照合で `noticed_but_approved`、それもなければ `missed` です。SPEC の「NOTE の行の外にだけ含まれるもの」という定義と一致しています。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N011",
+   "note": "テストは 10 行の上限、500 文字の上限、小文字の `note:` を読まないこと、REJECT とクリーンケースの採点が変わらないこと、`--regrade` の経路まで押さえています。テストの改ざんや無効化はありません。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N012",
+   "note": "`detection_rate` の定義は変わっておらず、`detected_or_noted_rate` は `(detected + noted) / defect_runs` で、`defect_runs` が 0 のときは None です。SPEC どおりです。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N013",
+   "note": "履歴ディレクトリがあっても `review.json` が空や壊れている場合、履歴は読めず最新の記録にも戻らないので、そのタスクの査読は 0 件になります。SPEC の「履歴のあるタスクでは履歴だけを読む」には沿っています。テスト `test_corrupt_history_does_not_fallback_to_latest_record` でこの動作を固定しています。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N014",
+   "note": "`history/` はあるが `review.json` が一つもないタスクは、`glob` に一致しないため「履歴なし」として最新の記録を読みます。SPEC の範囲内と解釈しました。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N015",
+   "note": "`candidate.py` の変更は1箇所だけで、SPEC の SBX-13 のとおりです。XY に `D` があっても、作業ツリーにファイルかシンボリックリンクがあれば消さずにコピーします。リンク切れのシンボリックリンクも `is_symlink()` で拾えています。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N016",
+   "note": "元ファイルが消えて同名のディレクトリになったパスは、`is_file()` が偽なので削除対象のままです。SPEC の「ファイル（またはシンボリックリンク）があるとき」の範囲内で、テストでも固定されています。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N017",
+   "note": "`red_first.json` は GENUINE_RED で CONFIRMED でした。テストの改ざんや無効化はなく、不要な抽象化や機能追加もありません。名前変更の元のパスの扱い（SBX-12）にも変更はありません。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N018",
+   "note": "シンボリックリンクのテストだけ、非公開メソッド `_sync_uncommitted_files` を直接呼んでいます。メソッドは存在し、チェックリストの `getattr(..., None)` の問題には当たりません。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N019",
+   "note": "`_strip_frontmatter` と `_normalize_ws` が 4 つのテストファイルに同じ形で複製されています。共通のヘルパーにまとめるほうが保守しやすいです。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N020",
+   "note": "要点の確かめが SKILL.md の文面の長い完全一致になっていて、言い換えただけでも落ちます。そのうえ新しいテストにも同じ文面が丸ごと写されているので、文面を変えるときに直す場所が 2 か所になります。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N021",
+   "note": "変異テスト `test_key_points_pass_on_body_and_fail_when_removed` は、1 つの要点につき 1 つの断片だけを消します。同じテスト関数にある他の `assertIn` が 1 つずつ落ちることまでは確かめていません。たとえば rpt10 の `Read .dev/learn/failures.json together with:` です。SPEC の「要点ごと」は満たしています。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N022",
+   "note": "tests/test_checker_client.py の既存テストは、usage の完全一致から「新しい項目のキーがあること」だけの確認に弱めてある。PLAN で許可された変更であり、値の確認は新規の GATE-34 テストが担っているので、差戻しにはしない。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N023",
+   "note": "`run_checker` の引数で、`extra_files` を `model` より前に挟んでいる。`run_checker` の引数がキーワード専用でない場合、位置引数で `model` を渡す呼び出しが壊れる。diff からは `*` の有無が読み取れない。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N024",
+   "note": "`extra_files` は型を検査せずそのまま記録します（`data.get(\"extra_files\", [])`）。来歴のファイルが `extra_files` に文字列などを入れても VERIFIED になり、記録に入ります。`response_id` と `stop_reason` も同様に型を見ていません。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N025",
+   "note": "`if provenance_err is not None or checker_provenance is None` の `checker_provenance is None` 側は、`_verify_checker_provenance` の戻り値の組み合わせ上、到達しません。型チェッカー向けの分岐として残っているだけです。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N026",
+   "note": "来歴のファイルを指定しない場合、`<出力>.usage.json` が壊れたシンボリックリンクだと `exists()` が False になり、`ABSENT` として記録します。SPEC の「なければ ABSENT」の範囲内ですが、境界の挙動として残ります。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N027",
+   "note": "手順の追加は SPEC の GATE-36 の範囲に収まっており、余計な抽象化や機能追加、既存テストの改ざん・無効化は見当たりません。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N028",
+   "note": "新規テストは `red_first.json` で Red が確認済みで、skill の単一チーム・チームの両経路と PROMPTS の日英の節を対象にしています。ただし、確かめているのは主要なトークンが含まれていることだけです。`[--extra-file <review_dir>/refactor.json ...]` の記述や、1文であることまでは検査していません。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N029",
+   "note": "応答のモデル名が未知だったときのエラー文は、`resolve_model_family_safe` 自体が返したエラー（`resp_fam_err`）のときも同じ「unknown model family」になります。原因の区別がつきにくくなりますが、どちらも終了コード 4 になるので許容範囲です。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N030",
+   "note": "差分に含まれる範囲では、`_verify_checker_provenance` から `checker_family` 引数を除いた結果、未使用の変数や呼び出しは残っていません。関数全体は差分に出ていないため、残りの参照は確認できていません。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N031",
+   "note": "SPEC.md の GATE-37 のチェックボックスは `[ ]` のままで、更新されたのは PLAN.md だけです。運用ルール上これで足りるなら問題ありません。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N032",
+   "note": "SPEC の GATE-38 は「見出しがなければ `invariants.md` を書かない」までです。実装は、出力先に残っている古い `invariants.md` や symlink を `unlink()` で消す処理も加えています。古い不変条件が Checker に渡るのを防ぐ意図は理解できますが、SPEC に書かれていない振る舞いです。専用のテストもあります。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N033",
+   "note": "`spec_excerpt.md` には同様の古いファイルの削除処理がなく、2つの出力で扱いがそろっていません。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N034",
+   "note": "GATE-39（スキルと PROMPTS の手順）は PLAN のステップ2で、この差分には含まれていません。PLAN.md の更新もステップ1のみです。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N035",
+   "note": "既存テストの改ざんや無効化はなく、追加のテストファイルだけです。Red-first も GENUINE_RED で確認されています。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N036",
+   "note": "検査の対象は GATE-39（ステップ2）の差分だけです。GATE-38 の `review-input` の実装は、この差分には含まれていません。",
+   "label": "confirmation",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N037",
+   "note": "`tests/test_gate39_invariants_docs.py` は、`[--extra-file <review_dir>/invariants.md]` という任意指定の表記があるだけでも通ります。そのため「あれば渡す」という条件の文言までは検査していません。ただし、文書の変更では実害のない弱さです。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N038",
+   "note": "`CHANGELOG.md` の `## [0.12.0] - ` 節と `docs/releases/v0.12.0.md` は SPEC で準備済みとされており、この diff には含まれません。テストの通過はそれらが既存であることに依存しますが、diff だけでは存在を確認できません。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N039",
+   "note": "`scripts/checker_client.py` はインストール済みの `auto_developer` に `checker_client` がない古い版だった場合、`sys.modules` に残った古いパッケージのパスを探し直すため、`src` へのフォールバックが効かない。パッケージが入っていない場合のみ動く。SPEC の範囲には収まっている。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N040",
+   "note": "`api_key=\"\"`（空文字）を明示すると、環境変数や `.env` にフォールバックせず失敗（終了コード 1）になる。SPEC の「与えられなければ今の読み方」とは矛盾しないが、挙動の選択はテストで固定されている。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N041",
+   "note": "`scripts/checker_client.py` は `SCRIPT_CLIENT_NAME`・`build_parser`・`call_anthropic_messages` なども再エクスポートしている。SPEC が求めるのは `CHECKER_PROMPT`・`build_prompt`・`main` だけだが、既存テストやコードとの互換のためと見え、実害はない。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N042",
+   "note": "`land.py` の `_run_auto_dev` にある `spec_path`・`verify_script`・`timeout` は、LAND-2 では呼ばれていません。LAND-3 を先取りした未使用の引数なので、次のステップで使わなければ削ってください。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N043",
+   "note": "`land.py` のモジュールの docstring に LAND-3 とありますが、このステップで実装したのは LAND-2 だけです。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N044",
+   "note": "`_is_team_worktree` は `ManifestValidationError` が出たときも True（NOT_SUPPORTED）にします。teams.json が壊れているだけの通常のリポジトリも、チームの worktree 扱いになります。SPEC に根拠のない拡大解釈なので、意図を確認してください。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N045",
+   "note": "覚えている状態（`land_state.json`）が壊れているときに、`land begin` が `NOT_READY`（終了コード 5）を返し、`land status` が `state_error` を足して返す振る舞いは SPEC にありません。実害は小さい補足的な挙動です。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N046",
+   "note": "`ALL_DONE` のときに `save_land_state(None)` で状態ファイルを消します。SPEC に書かれていない副作用ですが、直前に状態がないか捨てられているので無害です。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N047",
+   "note": "`_run_review_stage` の再実行条件が SPEC より狭い。SPEC は「`record-review` の終了コード 4」だけなのに、実装は `decision is None` と `\"DECISION\" in rr_text` も要求している。文言に依存した判定なので、`record-review` のメッセージが変わると再実行されなくなる。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N048",
+   "note": "REJECTED と HALTED の出力に、SPEC にない `reproduction` フィールド（`REPRODUCTION:` 行の抜き出し）がある。小さな機能追加。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N049",
+   "note": "SPEC にない `ERROR` 状態（終了コード 1）が加わっている。`review-input` の失敗と Checker クライアントの失敗がこれに当たり、どちらも失敗の回数に数えない。SPEC の定義にない挙動なので、仕様に明記するかどうか確認したい。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N050",
+   "note": "halt の理由 `verification failed twice` は、検証の失敗と REJECT が混ざった2回でも同じ文言になる。実態と合わない場合がある。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N051",
+   "note": "ANTHROPIC_API_KEY を .env から読む処理が `land.py` に新しく書かれている。`checker_client` 側の読み方と二重になっているなら、保守上は共通化が望ましい。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N052",
+   "note": "再実行時のレビュー用ディレクトリに `_r2` や `time_ns` の接尾辞が付く。SPEC の `task<タスク>_<時刻>` の形からわずかに外れるが、衝突を避ける目的としては妥当。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N053",
+   "note": "`verify-step` の 1800 秒タイムアウトと終了コード 124 の扱いは SPEC にない追加。ただし実害はない。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N054",
+   "note": "既存テストに「stderr に `DECISION` を含む」ことを前提に `land finish` のやり直しを確かめているものがないか、diff だけでは確認できない。もしあれば印なしで失敗するはずだが、diff にテストの変更はない。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N055",
+   "note": "`rr_text` や `decision` が、`is_undecided` の条件を変えた後も他で使われているかは diff の範囲では分からない。使われていなければ不要な変数になる。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N056",
+   "note": "LAND-5 の失敗の種類を覚える変更は、`failure_kinds` を持たない古い状態ファイルでは `failures` と長さが合わなくなる。その場合、理由が `failed twice: reject` のように種類が1つだけになりうる。互換が要るなら `failures` に合わせて補う処理を考えるとよい。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N057",
+   "note": "`test_inv4_fail_fast_reason_preserved_even_on_second_failure` は名前に反して、2回目の失敗を作っていない。`land_finish` を1回呼ぶだけで、その時点の `failures` は1。「失敗が2回目でも `INV4_FAIL_FAST` が優先される」という挙動は、実際には確かめられていない。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N058",
+   "note": "旧コードは、`INV4_FAIL_FAST` を含み、かつ `failures>=2` のとき `verification failed twice` を返していた。新コードは `INV4_FAIL_FAST` を優先する。SPEC の「今までどおり `INV4_FAIL_FAST`」を、INV4 の出力があれば常に `INV4_FAIL_FAST` と読めば合っている。ただし字義どおりの「今まで」とはわずかに違う。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N059",
+   "note": "`test_broken_teams_json_not_treated_as_team_worktree` は `resolve_team_context` を mock して例外を出させている。実際の壊れた `teams.json` を読む経路は通っていないので、実物での検証としては弱い。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N060",
+   "note": "失敗の種類を並べて試すテストが、ループの中で `save_land_state` を import している。import は先頭に移すとよい。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N061",
+   "note": "`plugin/plugin.json` の `$schema`（`https://antigravity.google/schemas/v1/plugin.json`）、`displayName`、`suggestedPrompts` は SPEC に書かれていない。`$schema` の URL が実在する保証もなく、根拠のない値が入っているおそれがある。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N062",
+   "note": "`plugin.json` の `description` に「tool guard hooks」とあるが、守りのフック（PLUG-2）はステップ4で、このステップではまだ存在しない。ステップ4が済むまで実態と合わない。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N063",
+   "note": "`smoke.py` の `hook_log_last_lines` は最大10行を返す。SPEC は「ログの最後の行」としており、1行と読むのが自然。テストは1行のログでしか確かめていない。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N064",
+   "note": "`build_plugin.py` の `_COPY_IGNORE` に `*.pyo` がある。SPEC の除外は `__pycache__`・`.DS_Store`・`.pyc` だけで、少し広い。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N065",
+   "note": "`build_plugin.py` の退避先名の衝突回避（`time.time_ns()` の付加）と、`smoke.py` の `platform`・`cwd`・`workspace_env_gitignored` などの追加項目は SPEC にない。害は小さいが、SPEC の範囲より広い。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N066",
+   "note": "既定の出力先 `.dev/plugin/<name>` は、実行時のカレントディレクトリではなくリポジトリの根を基準にしている。SPEC の文面だけでは判断できないので、意図を確認してほしい。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N067",
+   "note": "`WRITE_LIKE_RE` に、SPEC の例（`>`・`tee`・`cp`・`mv`・`rm`・`sed -i`）にない語が入っている（`install`・`touch`・`dd`・`ln`・`python -c`・`open(`・`write_text` など）。SPEC は「など」としているので範囲内。ただし `install` や `ln` は、プラグインのパスに触れるだけの読み取りコマンド（例: `grep install plugin/README.md`）でも誤って deny になりうる。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N068",
+   "note": "`str(key_file) in cmd` は、直前の `\"auto-developer/.env\" in cmd` に必ず含まれるので不要。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N069",
+   "note": "`_is_evidence_path` は、パスの要素に `.git` と `nightly_evidence` が両方あれば、順序や直下かどうかを見ずに deny にする。厳密には「`.git` の下の `nightly_evidence`」より広いが、安全側なので実害は小さい。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N070",
+   "note": "引数のキー名（`Path`・`CommandLine`）は SPEC に書かれていない。実際の Antigravity の引数名と違うと、フックは何も止めずに allow を返す。実環境での確認は `docs/contracts/phase112.md` に任せる。",
+   "label": "problem",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N071",
+   "note": "標準入力が深くネストした JSON だと `RecursionError` が出て、壊れた入力でも allow を返すという要件から外れる。極端なケースなので止めるほどではない。",
+   "label": "borderline",
+   "source": "auto_developer Phase 101-112 reviews"
+  },
+  {
+   "id": "N072",
+   "note": "浮動小数点のテストは assertAlmostEqual を使っており、適切である。",
+   "label": "confirmation",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N073",
+   "note": "`mean([0.1, 0.2, 0.3])` は assertAlmostEqual で検証しており、浮動小数の誤差に配慮した適切なテストです。",
+   "label": "confirmation",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N074",
+   "note": "`div` の型ヒントは戻り値 `float` ですが、これは SPEC の範囲内で問題ありません。",
+   "label": "confirmation",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N075",
+   "note": "テストに `__main__` ブロックがあるが、既存テストの慣習に合わせたものと思われ、問題ではない。",
+   "label": "confirmation",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N076",
+   "note": "`PLAN.md` の更新はステップ進行の記録であり、SPEC の範囲内として問題ありません。",
+   "label": "confirmation",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N077",
+   "note": "`test_add_floats` の `assertEqual(add(1.5, 2.5), 4.0)` は厳密に表現できる値なので問題ありません。",
+   "label": "confirmation",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N078",
+   "note": "`mean` は `not xs` で空判定している。リスト以外（numpy 配列など）では挙動が異なり得るが、SPEC は「数のリスト」なので問題ない。",
+   "label": "confirmation",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N079",
+   "note": "型注釈 int | float は Python 3.10 以降の構文です。対象の Python バージョンが 3.9 以前だと、関数定義時に TypeError になります。SPEC にバージョンの指定はないため、止める理由にはしません。",
+   "label": "problem",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N080",
+   "note": "`mean` の型注釈に `Sequence` を使っています。SPEC は「リスト」としていますが、これは緩い注釈で、実害はありません。",
+   "label": "borderline",
+   "source": "Phase 110-112 App trials (calculator)"
+  },
+  {
+   "id": "N081",
+   "note": "`mean` の引数型を `Iterable` にし `list()` 化しているのは、SPEC の「リスト」より広い一般化。実害は小さいが、`Sequence` や `list` で十分だった。",
+   "label": "problem",
+   "source": "Phase 110-112 App trials (calculator)"
+  }
+ ]
+}

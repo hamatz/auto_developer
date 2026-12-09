@@ -747,7 +747,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # Subcommand: land
-    land_parser = subparsers.add_parser("land", help="Landing gate commands (begin, finish, status)")
+    land_parser = subparsers.add_parser(
+        "land", help="Landing gate commands (begin, finish, status, report)"
+    )
     land_subparsers = land_parser.add_subparsers(
         dest="land_subcommand", help="Landing gate subcommand actions"
     )
@@ -779,6 +781,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     land_subparsers.add_parser(
         "status", help="Show remembered landing state and current gate_sha256"
+    )
+    land_report_parser = land_subparsers.add_parser(
+        "report", help="Summarize land_begin and land_finish events per task and phase"
+    )
+    land_report_parser.add_argument(
+        "--phase",
+        type=str,
+        default=None,
+        help="Phase name to filter (default: current phase from PLAN.md, or 'all')",
+    )
+    land_report_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output land report in JSON format",
     )
 
     # Subcommand: teams
