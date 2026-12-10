@@ -234,15 +234,21 @@ def _record_land_event(
         print(f"METRICS_WARNING: Failed to record '{event_name}': {exc}", file=sys.stderr)
 
 
-def _build_review_event_fields(review_info: dict[str, Any]) -> dict[str, Any]:
-    """Build review-derived fields for `land_finish` events (LAND-6)."""
-    fields: dict[str, Any] = {
-        "decision": review_info["decision"],
-        "provenance": review_info["provenance"],
-        "checker_model": review_info["checker_model"],
-        "notes_count": len(review_info["notes"]),
-        "note_confirmations_count": len(review_info["note_confirmations"]),
-    }
+def _build_review_event_fields(review_info: Any) -> dict[str, Any]:
+    """Build review-derived fields for `land_finish` events without raising (LAND-6 / LAND-7)."""
+    if not isinstance(review_info, dict):
+        return {}
+    fields: dict[str, Any] = {}
+    for key in ("decision", "provenance", "checker_model"):
+        val = review_info.get(key)
+        if isinstance(val, str) and val:
+            fields[key] = val
+    notes = review_info.get("notes")
+    if isinstance(notes, (list, tuple)):
+        fields["notes_count"] = len(notes)
+    confirmations = review_info.get("note_confirmations")
+    if isinstance(confirmations, (list, tuple)):
+        fields["note_confirmations_count"] = len(confirmations)
     tokens = review_info.get("tokens")
     if isinstance(tokens, dict):
         inp = tokens.get("input")
@@ -252,6 +258,15 @@ def _build_review_event_fields(review_info: dict[str, Any]) -> dict[str, Any]:
         if isinstance(out, int) and not isinstance(out, bool):
             fields["output_tokens"] = out
     return fields
+
+
+def _safe_build_review_event_fields(review_info: Any) -> dict[str, Any]:
+    """Safely build review fields so telemetry never alters landing outcomes (INV-8 / LAND-7)."""
+    try:
+        return _build_review_event_fields(review_info)
+    except Exception as exc:  # noqa: BLE001
+        print(f"METRICS_WARNING: Failed to build review event fields: {exc}", file=sys.stderr)
+        return {}
 
 
 def _record_land_finish_event(
@@ -844,7 +859,7 @@ def land_finish(
     rr_text = review_res["rr_text"]
     notes = review_res["notes"]
     review_info = review_res["review_info"]
-    review_event_fields = _build_review_event_fields(review_info)
+    review_event_fields = _safe_build_review_event_fields(review_info)
 
     # 4. REJECT
     if decision == "REJECT":
