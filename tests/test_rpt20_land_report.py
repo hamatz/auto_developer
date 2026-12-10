@@ -129,7 +129,7 @@ class TestRpt20LandReport(unittest.TestCase):
                     "elapsed_sec": 12.0,
                     "decision": "APPROVE",
                     "provenance": "VERIFIED",
-                    "checker_model": "claude-opus-5-5-20260101",
+                    "checker_model": "claude-opus-5-5",
                     "input_tokens": 500_000,
                     "output_tokens": 100_000,
                     "notes_count": 0,
