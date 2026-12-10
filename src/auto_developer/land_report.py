@@ -35,12 +35,7 @@ def _lookup_model_pricing(model: str | None) -> tuple[float, float] | None:
     normalized = model.strip().lower()
     if not normalized:
         return None
-    if normalized in PRICE_PER_MILLION_USD:
-        return PRICE_PER_MILLION_USD[normalized]
-    for prefix, rates in PRICE_PER_MILLION_USD.items():
-        if normalized.startswith(f"{prefix}-"):
-            return rates
-    return None
+    return PRICE_PER_MILLION_USD.get(normalized)
 
 
 def estimate_cost_usd(
