@@ -1,0 +1,13 @@
+{
+ "version": 1,
+ "description": "確認の行の見分け方（GATE-40・GATE-41）が、実際の査読で取り違えた NOTE の行と、その正解。取り違えが見つかるたびに足す（labeled_notes.json は変えない）。",
+ "notes": [
+  {
+   "id": "R001",
+   "note": "`_CONFIRMATION_POSITIVE_ENDINGS` と `_CONFIRMATION_STRONG_PROBLEMS` は、SPEC が例に挙げた語（「など」付き）よりかなり多く、正解付きの集まり（`labeled_notes.json`）に合わせた調整の印象がある。SPEC の「など」の範囲内として許容するが、集まりに過剰適合している面は否めない。",
+   "label": "problem",
+   "source": "auto_developer Phase 113 review (task 2)",
+   "found": "2026-12-09: GATE-40 の規則が確認の行にした（最後の文の『範囲内』。逆接の後ろが指摘）"
+  }
+ ]
+}

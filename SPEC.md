@@ -273,6 +273,12 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - チームの worktree の中で実行したときは、`spec_excerpt.md` と同じく、その worktree の SPEC.md から切り出す。
   - `spec_excerpt.md`・`diff.patch` など、ほかの出力と `record-review` の照合（GATE-31・GATE-35）は変えない。
 - [x] **GATE-39 不変条件を Checker に渡す手順**: スキル `/nightly-run` の Checker を呼ぶ手順（単一チームとチームの両方）と、PROMPTS.md・PROMPTS.en.md の「差分を査読する」の節の Checker のクライアントの使い方（GATE-36）に、`<review_dir>/invariants.md` があれば `--extra-file <review_dir>/invariants.md` で Checker に渡すことを書く。要点をテストで確かめる。
+- [x] **GATE-40 確認の行を NOTE として数えない**: Checker の `NOTE:` の行（GATE-32）のうち、問題がないと確かめただけの行（確認の行）を、指摘と分けて扱う。
+  - 見分け方（`auto_developer.runner` の `is_confirmation_note`・`split_checker_notes`）: NOTE を「。」で文に分け、最後の文が問題のないことを述べる言い方（「問題ありません」「問題ない」「適切です」「妥当です」「SPEC どおり」「範囲内」「確認済み」「改ざんや無効化はなく」など）を含み、NOTE のどこにも強い指摘の言い方（「おそれ」「確認したい」「望ましい」「してください」「SPEC にない」「実害は小さい」「分からない」「なりうる」など）がなく、最後の文より前に弱い指摘の言い方（「外れ」「弱い」「ずれ」「合わない」「壊れ」「不要」「ただし」など）がないときだけ、確認の行とする。本当の指摘を確認の行にしないことを優先する（見逃した確認の行は、今までどおり指摘として残る）。
+  - 正解付きの集まり `tests/fixtures/checker_notes/labeled_notes.json`（`confirmation`・`problem`・`borderline`。Claude が正解を付けた評価の資料）で、`problem` の行を確認の行にしないこと（0 件）と、`confirmation` の行を 23 行以上、確認の行にすることを確かめる。
+  - `record-review` は、指摘を今までどおり `checker_notes` に、確認の行を `checker_note_confirmations`（あれば）に記録する。`checker_review` のイベントの `notes_count` は指摘の数だけにし、確認の行があれば `note_confirmations_count` を足す。
+  - `land finish`（LAND-3）の出力の `review` の `notes` は指摘だけにし、確認の行は `note_confirmations` に出す。
+  - 失敗の台帳（RPT-18）は記録の `checker_notes` を、Checker の評価（EVAL-6）は出力をそのまま読む。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -370,6 +376,12 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **RPT-18 台帳に止めない指摘を入れる**: `auto-dev failures`（RPT-9）の台帳に、査読の記録と履歴（GATE-12。Evidence の場所の直下と `archive/` の下）の `checker_notes` を、記録ごとに（フェーズ・タスク・判定・記録の場所と、指摘の一覧）`checker_notes` として加え、`counts` に `checker_notes`（指摘の行の合計）を加える。人が読む要約に、新しいものから 10 行までの指摘（フェーズ・タスクつき）を出す。`--phase` で絞れる。読むだけ・終了コード 0（RPT-9）は変えない。
   - スキル `/nightly-learn`（RPT-10）の読むものに、台帳の `checker_notes` を加える（同じ種類の指摘が2つ以上のタスクで出ていれば、ほかの失敗と同じようにまとめの材料にする）。
 - [x] **RPT-19 台帳で同じ査読を二度数えない（AUD-1030）**: `auto-dev failures` の `checker_notes`（RPT-18）は、査読の記録の履歴（`reviews/task_*/history/*/review.json`。GATE-12）があるタスクでは履歴だけを読み、最新の記録（`reviews/task_*.json`）は読まない。履歴のないタスクだけ、最新の記録を読む（GATE-12 より前の記録のため）。Evidence の場所の直下と `archive/` の下の両方で同じ。`counts` の `checker_notes` と要約もこの一覧から数える。
+- [x] **RPT-20 着地の集計（`auto-dev land report`）**: `auto-dev land report [--phase <名前>|all] [--json]`。イベントの記録の `land_begin`・`land_finish` を、フェーズ（既定は PLAN.md の今のフェーズ。`all` ならすべて）で絞り、タスクごとに集計する。
+  - タスクごと: 題名、`finish` の回数、状態の並び、最後の状態、最初の `land_begin` から最後のイベントまでの秒数、`finish` の秒数の合計、失敗の回数、判定の並び、来歴の状態の並び、指摘の数、確認の行の数、トークン数、費用の目安、関門のハッシュ（すべて同じなら `gate_consistent` が真）。
+  - 全体: タスクの数、コミットした数、止まった数、1回で通った数（`finish` が1回でコミット）、`finish` の回数、最初から最後までの秒数、指摘と確認の行の数、トークン数、費用の目安、関門のハッシュがすべて同じか。
+  - 費用の目安: 100 万トークンあたりの米ドルを、`claude-sonnet-5-5` は入力 2・出力 10、`claude-opus-5-5` は入力 4・出力 20 として計算する。表にないモデルの費用は null（合計も null）。
+  - `--json` なら JSON、なければ人が読む形で標準出力に出し、終了コード 0（記録がなくても 0）。記録は書かない。
+  - 処理は `src/auto_developer/land_report.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
 
 ### 4.5 BDL — 提出パッケージ（Evidence Bundle）
 
@@ -1018,6 +1030,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **LAND-5 チームの worktree の見分け方と、止まった理由**:
   - `land begin`・`land finish` は、壊れた `teams.json` があるだけ（チームの文脈を読めないだけ）のリポジトリを、チームの worktree として扱わない（`NOT_SUPPORTED` にしない）。`team/` で始まるブランチと、チームの文脈が読めるものは、今までどおり `NOT_SUPPORTED`。
   - 失敗を数えるとき、種類（検証の失敗は `verify`、REJECT は `reject`）を順に状態に覚える（`failure_kinds`）。2回の失敗で止まったときの理由（`reason`）は `failed twice: ` に種類をカンマと空白で並べたもの（例: `failed twice: verify, reject`）。`verify-step` が `INV4_FAIL_FAST` を出して止まったときは今までどおり `INV4_FAIL_FAST`。
+- [x] **LAND-6 着地のイベントに査読の中身を残す**: `land_finish` のイベント（LAND-3）に、査読があったとき（REJECTED・COMMITTED、査読の後に止まった HALTED）は、判定（`decision`）・来歴の状態（`provenance`）・Checker のモデル（`checker_model`）・トークン数（`input_tokens`・`output_tokens`）・指摘の数（`notes_count`）・確認の行の数（`note_confirmations_count`）を足す。REJECTED のイベントにも `elapsed_sec` を足す。
 
 ### 4.15 PLUG — Antigravity のプラグイン
 
@@ -1035,30 +1048,21 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `run_command` で、コマンドの文字が鍵のファイル（`auto-developer/.env`）に触れるとき。または、プラグインのフォルダ（絶対・`~`・`$HOME` の書き方）か `.gemini/config/plugins` か `nightly_evidence` に触れ、書き込みに見える操作（`>`・`tee`・`cp`・`mv`・`rm`・`sed -i` など。`2>&1` と `>/dev/null` は除く）を含むとき。
   - 判定ごとに、時刻・ツール名・判定・理由を `$TMPDIR/auto_developer_hooks.log` に1行足す（書けなくても判定は変えない）。
   - シェルのコマンドの判定は文字によるもので、回り道は防ぎきれない。後から分かる守りは、関門のハッシュ（LAND-2・LAND-3）。
+- [x] **PLUG-3 入力と重なる出力先を拒む**: `build_plugin.py`（PLUG-1）は、出力先（`--out`、または既定の `.dev/plugin/<name>`）が、`plugin/` か `src/auto_developer` と同じかその中にあるとき、または `plugin/`・`src/auto_developer`・リポジトリの根のどれかを含む（その祖先である）とき、何も消さず・作らずに終了コード 2 で拒む（`--force` を付けても）。パスは実際のパスに直して比べる。リポジトリの中のほかの場所（既定の `.dev/plugin/` など）は今までどおり使える。
 
 ## 5. 次のリリース（v0.13.0）で追加する要件
 
 <!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計する。 -->
+     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計した（RPT-20）。Phase 114 は手直し。 -->
 
-### 5.1 Phase 113 — 着地の記録を集計する
+### 5.1 Phase 114 — 着地と集計の手直し
 
-<!-- 影響分析と設計の判断は docs/contracts/phase113.md を参照。 -->
+<!-- 影響分析と設計の判断は docs/contracts/phase114.md を参照。 -->
 
-- [ ] **PLUG-3 入力と重なる出力先を拒む（AUD-1033）**: `build_plugin.py`（PLUG-1）は、出力先（`--out`、または既定の `.dev/plugin/<name>`）が、`plugin/` か `src/auto_developer` と同じかその中にあるとき、または `plugin/`・`src/auto_developer`・リポジトリの根のどれかを含む（その祖先である）とき、何も消さず・作らずに終了コード 2 で拒む（`--force` を付けても）。パスは実際のパスに直して比べる。リポジトリの中のほかの場所（既定の `.dev/plugin/` など）は今までどおり使える。
-- [ ] **GATE-40 確認の行を NOTE として数えない**: Checker の `NOTE:` の行（GATE-32）のうち、問題がないと確かめただけの行（確認の行）を、指摘と分けて扱う。
-  - 見分け方（`auto_developer.runner` の `is_confirmation_note`・`split_checker_notes`）: NOTE を「。」で文に分け、最後の文が問題のないことを述べる言い方（「問題ありません」「問題ない」「適切です」「妥当です」「SPEC どおり」「範囲内」「確認済み」「改ざんや無効化はなく」など）を含み、NOTE のどこにも強い指摘の言い方（「おそれ」「確認したい」「望ましい」「してください」「SPEC にない」「実害は小さい」「分からない」「なりうる」など）がなく、最後の文より前に弱い指摘の言い方（「外れ」「弱い」「ずれ」「合わない」「壊れ」「不要」「ただし」など）がないときだけ、確認の行とする。本当の指摘を確認の行にしないことを優先する（見逃した確認の行は、今までどおり指摘として残る）。
-  - 正解付きの集まり `tests/fixtures/checker_notes/labeled_notes.json`（81 行。`confirmation`・`problem`・`borderline`。準備で置いた）で、`problem` の行を確認の行にしないこと（0 件）と、`confirmation` の行を 23 行以上、確認の行にすることを確かめる。
-  - `record-review` は、指摘を今までどおり `checker_notes` に、確認の行を `checker_note_confirmations`（あれば）に記録する。`checker_review` のイベントの `notes_count` は指摘の数だけにし、確認の行があれば `note_confirmations_count` を足す。
-  - `land finish`（LAND-3）の出力の `review` の `notes` は指摘だけにし、確認の行は `note_confirmations` に出す。
-  - 失敗の台帳（RPT-18）と Checker の評価（EVAL-6）は、記録の `checker_notes` と出力をそのまま読む（このフェーズでは変えない）。
-- [ ] **LAND-6 着地のイベントに査読の中身を残す**: `land_finish` のイベント（LAND-3）に、査読があったとき（REJECTED・COMMITTED、査読の後に止まった HALTED）は、判定（`decision`）・来歴の状態（`provenance`）・Checker のモデル（`checker_model`）・トークン数（`input_tokens`・`output_tokens`）・指摘の数（`notes_count`）・確認の行の数（`note_confirmations_count`）を足す。REJECTED のイベントにも `elapsed_sec` を足す。
-- [ ] **RPT-20 着地の集計（`auto-dev land report`）**: `auto-dev land report [--phase <名前>|all] [--json]`。イベントの記録の `land_begin`・`land_finish` を、フェーズ（既定は PLAN.md の今のフェーズ。`all` ならすべて）で絞り、タスクごとに集計する。
-  - タスクごと: 題名、`finish` の回数、状態の並び、最後の状態、最初の `land_begin` から最後のイベントまでの秒数、`finish` の秒数の合計、失敗の回数、判定の並び、来歴の状態の並び、指摘の数、確認の行の数、トークン数、費用の目安、関門のハッシュ（すべて同じなら `gate_consistent` が真）。
-  - 全体: タスクの数、コミットした数、止まった数、1回で通った数（`finish` が1回でコミット）、`finish` の回数、最初から最後までの秒数、指摘と確認の行の数、トークン数、費用の目安、関門のハッシュがすべて同じか。
-  - 費用の目安: 100 万トークンあたりの米ドルを、`claude-sonnet-5-5` は入力 2・出力 10、`claude-opus-5-5` は入力 4・出力 20 として計算する。表にないモデルの費用は null（合計も null）。
-  - `--json` なら JSON、なければ人が読む形で標準出力に出し、終了コード 0（記録がなくても 0）。記録は書かない。
-  - 処理は `src/auto_developer/land_report.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
+- [ ] **GATE-41 確認の行の見分け方の手直し**: GATE-40 の見分け方で、最後の文に逆接（「が、」「けど、」「けれど、」「けれども、」「ものの、」「一方で、」「一方、」「とはいえ、」）があるときは、最後の逆接より後ろの部分だけで「問題のない言い方」を見る（「Aとして許容するが、Bは否めない」は B で判断する。「弱い確認だが、確認としては足りる」は確認の行のまま）。強い指摘の言い方に「否めない」を足す。
+  - 実際の査読で取り違えた行の集まり `tests/fixtures/checker_notes/regressions.json`（準備で置いた。Phase 113 の査読で確認の行と取り違えた行 R001 を `problem` として）を加える。`labeled_notes.json`（変えない）と `regressions.json` の両方で、`problem` の行を確認の行にしないこと（0 件。R001 を含む）と、`labeled_notes.json` の `confirmation` の行を 23 行以上、確認の行にすることを確かめる。
+- [ ] **LAND-7 着地のイベントの項目は、欠けても着地を止めない（Phase 113 の Checker の NOTE）**: `land_finish` のイベントに足す査読の項目（LAND-6）は、査読の情報に項目がない・型が違うときはその項目を足さないだけにし、例外にしない。項目を作るときにどんな例外が出ても、`land finish` の結果（状態・終了コード・コミット）は変えない（INV-8）。
+- [ ] **RPT-21 費用の表は名前の完全一致（Phase 113 の Checker の NOTE）**: `land report`（RPT-20）の費用の目安は、Checker のモデルの名前（前後の空白を除き、小文字にしたもの）が表の名前と完全に一致するときだけ計算し、ほかは null にする（日付などが付いた名前、`claude-opus-5-5-20260101` なども null）。
 
 ## 6. スコープ外
 
