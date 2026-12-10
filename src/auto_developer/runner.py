@@ -80,6 +80,17 @@ _CONFIRMATION_STRONG_PROBLEMS: tuple[str, ...] = (
     "止める理由にはしません",
     "許容範囲",
     "境界の挙動として残ります",
+    "否めない",
+)
+_CONFIRMATION_ADVERSATIVES: tuple[str, ...] = (
+    "が、",
+    "けど、",
+    "けれど、",
+    "けれども、",
+    "ものの、",
+    "一方で、",
+    "一方、",
+    "とはいえ、",
 )
 _CONFIRMATION_WEAK_PROBLEMS: tuple[str, ...] = (
     "外れ",
@@ -106,8 +117,20 @@ def parse_checker_notes(output: str, limit: int = 10, max_chars: int = 500) -> l
     return notes
 
 
+def _tail_after_last_adversative(sentence: str) -> str:
+    """GATE-41: 最後の文に逆接があれば、最後の逆接より後ろの部分だけを返す。"""
+    best_end = -1
+    for sep in _CONFIRMATION_ADVERSATIVES:
+        idx = sentence.rfind(sep)
+        if idx != -1 and idx + len(sep) > best_end:
+            best_end = idx + len(sep)
+    if best_end != -1:
+        return sentence[best_end:]
+    return sentence
+
+
 def is_confirmation_note(note: str) -> bool:
-    """GATE-40: NOTE 行が問題なしの事実確認だけかどうかを判定する（保守的・偽陽性ゼロ優先）。"""
+    """GATE-40 / GATE-41: NOTE 行が問題なしの事実確認だけかどうかを判定する（保守的・偽陽性ゼロ優先）。"""
     text = note.strip()
     if not text:
         return False
@@ -116,7 +139,8 @@ def is_confirmation_note(note: str) -> bool:
         return False
     last = sentences[-1]
     earlier = "。".join(sentences[:-1])
-    if not any(phrase in last for phrase in _CONFIRMATION_POSITIVE_ENDINGS):
+    tail = _tail_after_last_adversative(last)
+    if not any(phrase in tail for phrase in _CONFIRMATION_POSITIVE_ENDINGS):
         return False
     if any(phrase in text for phrase in _CONFIRMATION_STRONG_PROBLEMS):
         return False
