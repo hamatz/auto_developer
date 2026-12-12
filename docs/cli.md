@@ -268,6 +268,12 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | --- | --- | --- | --- |
 | `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
 
+#### `auto-dev intake check`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
+
 ### `auto-dev teams`
 
 #### `auto-dev teams init`

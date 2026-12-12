@@ -72,7 +72,7 @@
 
 ## ステップ
 - [x] 1. `auto-dev intake start`・`auto-dev intake approve`（受付の場所、`git init`、承認の記録と番号、イベント）（Red: `intake` のサブコマンドがない）（INTAKE-1）
-- [ ] 2. `auto-dev intake check`（承認と brief の一致、シナリオ・要件・ステップのつながり、`Red:`、題名の長さ、未決の印）（Red: `intake check` がない）（INTAKE-2）
+- [x] 2. `auto-dev intake check`（承認と brief の一致、シナリオ・要件・ステップのつながり、`Red:`、題名の長さ、未決の印）（Red: `intake check` がない）（INTAKE-2）
 - [ ] 3. `auto-dev intake review`（別系統の査読 1 回、履歴、質問の縛り、イベント）（Red: `intake review` がない）（INTAKE-3）
 
 

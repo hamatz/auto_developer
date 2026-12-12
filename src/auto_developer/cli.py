@@ -800,7 +800,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Subcommand: intake
     intake_parser = subparsers.add_parser(
-        "intake", help="Intake workflow commands (start, approve)"
+        "intake", help="Intake workflow commands (start, approve, check)"
     )
     intake_subparsers = intake_parser.add_subparsers(
         dest="intake_subcommand", help="Intake subcommand actions"
@@ -818,6 +818,15 @@ def build_parser() -> argparse.ArgumentParser:
         "approve", help="Record approval of brief.md with an incrementing sequence number"
     )
     intake_approve_parser.add_argument(
+        "--name",
+        type=str,
+        required=True,
+        help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
+    )
+    intake_check_parser = intake_subparsers.add_parser(
+        "check", help="Validate brief.md, approval.json, draft/SPEC.md, and draft/PLAN.md"
+    )
+    intake_check_parser.add_argument(
         "--name",
         type=str,
         required=True,

@@ -14,6 +14,20 @@ from typing import Any
 from auto_developer.metrics import MetricsLog
 
 INTAKE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+MAX_STEP_BODY_LEN = 60
+MAX_STEP_RED_LEN = 60
+UNRESOLVED_MARKERS: tuple[str, ...] = ("TBD", "TODO", "未定", "要確認", "??", "？？")
+
+_SCENARIO_ROW_RE = re.compile(r"^\s*\|\s*(S-\d+)\s*\|")
+_SPEC_REQ_LINE_RE = re.compile(r"^\s*-\s*\[\s*\]\s*\*\*([A-Z][A-Z0-9]*-\d+)\s+[^*]+\*\*")
+_SPEC_SCENARIO_REF_RE = re.compile(r"（シナリオ:\s*(S-\d+(?:\s*[,、]\s*S-\d+)*)\s*）")
+_SPEC_INVARIANTS_HEADING_RE = re.compile(r"^##\s+.*不変条件", re.MULTILINE)
+_PLAN_STEP_LINE_RE = re.compile(r"^\s*-\s*\[\s*\]\s*(\d+)\.\s*(.+?)\s*$")
+_PLAN_RED_RE = re.compile(r"（Red:\s*([^）]+)）")
+_PLAN_TRAILING_REQS_RE = re.compile(
+    r"（([A-Z][A-Z0-9]*-\d+(?:\s*[,、]\s*[A-Z][A-Z0-9]*-\d+)*)）\s*$"
+)
+_ID_SPLIT_RE = re.compile(r"[,、]")
 
 
 def _validate_name(name: str) -> str | None:
@@ -160,3 +174,189 @@ def intake_approve(
         "status": "APPROVED",
         **record,
     }, 0
+
+
+def _split_ids(raw: str) -> list[str]:
+    return [part.strip() for part in _ID_SPLIT_RE.split(raw) if part.strip()]
+
+
+def _extract_scenarios(brief_text: str, errors: list[str]) -> set[str]:
+    scenarios: set[str] = set()
+    for line in brief_text.splitlines():
+        match = _SCENARIO_ROW_RE.match(line)
+        if not match:
+            continue
+        sid = match.group(1)
+        if sid in scenarios:
+            errors.append(f"brief.md: duplicate scenario ID '{sid}'")
+        else:
+            scenarios.add(sid)
+    if not scenarios:
+        errors.append("brief.md: at least one scenario row '| S-<num> |' is required")
+    return scenarios
+
+
+def _extract_spec_requirements(
+    spec_text: str,
+    scenarios: set[str],
+    errors: list[str],
+) -> set[str]:
+    reqs: set[str] = set()
+    referenced_scenarios: set[str] = set()
+    for line in spec_text.splitlines():
+        match = _SPEC_REQ_LINE_RE.match(line)
+        if not match:
+            continue
+        rid = match.group(1)
+        if rid in reqs:
+            errors.append(f"draft/SPEC.md: duplicate requirement ID '{rid}'")
+        else:
+            reqs.add(rid)
+        sref = _SPEC_SCENARIO_REF_RE.search(line)
+        if not sref:
+            errors.append(f"draft/SPEC.md: requirement '{rid}' missing '（シナリオ: S-...）'")
+            continue
+        for sid in _split_ids(sref.group(1)):
+            referenced_scenarios.add(sid)
+            if sid not in scenarios:
+                errors.append(
+                    f"draft/SPEC.md: requirement '{rid}' references unknown scenario '{sid}'"
+                )
+    if not reqs:
+        errors.append("draft/SPEC.md: at least one requirement '- [ ] **ID Name**' is required")
+    for sid in sorted(scenarios - referenced_scenarios):
+        errors.append(f"brief.md: scenario '{sid}' is not covered by any requirement in SPEC.md")
+    if not _SPEC_INVARIANTS_HEADING_RE.search(spec_text):
+        errors.append("draft/SPEC.md: missing '## ' heading containing '不変条件'")
+    return reqs
+
+
+def _extract_plan_steps_section(plan_text: str) -> str | None:
+    lines = plan_text.splitlines()
+    in_steps = False
+    collected: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## ステップ"):
+            in_steps = True
+            continue
+        if in_steps and stripped.startswith("## "):
+            break
+        if in_steps:
+            collected.append(line)
+    return "\n".join(collected) if in_steps else None
+
+
+def _check_plan(plan_text: str, reqs: set[str], errors: list[str]) -> None:
+    if not re.search(r"^##\s+現在の目標", plan_text, re.MULTILINE):
+        errors.append("draft/PLAN.md: missing '## 現在の目標' section")
+    steps_section = _extract_plan_steps_section(plan_text)
+    if steps_section is None:
+        errors.append("draft/PLAN.md: missing '## ステップ' section")
+        return
+
+    step_count = 0
+    referenced_reqs: set[str] = set()
+    for line in steps_section.splitlines():
+        match = _PLAN_STEP_LINE_RE.match(line)
+        if not match:
+            continue
+        step_count += 1
+        step_num, title = match.group(1), match.group(2)
+
+        red_match = _PLAN_RED_RE.search(title)
+        if not red_match:
+            errors.append(f"draft/PLAN.md: step {step_num} missing '（Red: ...）'")
+        else:
+            red_text = red_match.group(1).strip()
+            if len(red_text) > MAX_STEP_RED_LEN:
+                errors.append(
+                    f"draft/PLAN.md: step {step_num} Red description is too long "
+                    f"({len(red_text)} > {MAX_STEP_RED_LEN})"
+                )
+
+        req_match = _PLAN_TRAILING_REQS_RE.search(title)
+        if not req_match:
+            errors.append(f"draft/PLAN.md: step {step_num} missing trailing '（<REQ_IDS>）'")
+        else:
+            for rid in _split_ids(req_match.group(1)):
+                referenced_reqs.add(rid)
+                if rid not in reqs:
+                    errors.append(
+                        f"draft/PLAN.md: step {step_num} references unknown requirement '{rid}'"
+                    )
+
+        body = _PLAN_TRAILING_REQS_RE.sub("", title)
+        body = _PLAN_RED_RE.sub("", body).strip()
+        if len(body) > MAX_STEP_BODY_LEN:
+            errors.append(
+                f"draft/PLAN.md: step {step_num} title body is too long "
+                f"({len(body)} > {MAX_STEP_BODY_LEN})"
+            )
+
+    if step_count == 0:
+        errors.append("draft/PLAN.md: at least one step '- [ ] <num>. <title>' is required")
+    for rid in sorted(reqs - referenced_reqs):
+        errors.append(f"draft/SPEC.md: requirement '{rid}' is not covered by any step in PLAN.md")
+
+
+def _check_unresolved_markers(label: str, text: str, errors: list[str]) -> None:
+    for marker in UNRESOLVED_MARKERS:
+        if marker in text:
+            errors.append(f"{label}: contains unresolved marker '{marker}'")
+
+
+def intake_check(work_dir: Path, *, name: str) -> tuple[dict[str, Any], int]:
+    """Validate brief.md, approval.json, draft/SPEC.md, and draft/PLAN.md (INTAKE-2)."""
+    err = _validate_name(name)
+    if err is not None:
+        return {"status": "ERROR", "error": err}, 2
+
+    idir = _intake_dir(work_dir, name)
+    brief_path = idir / "brief.md"
+    spec_path = idir / "draft" / "SPEC.md"
+    plan_path = idir / "draft" / "PLAN.md"
+    approval_path = idir / "approval.json"
+    errors: list[str] = []
+
+    if not brief_path.is_file():
+        errors.append(f"missing file: {brief_path}")
+    if not spec_path.is_file():
+        errors.append(f"missing file: {spec_path}")
+    if not plan_path.is_file():
+        errors.append(f"missing file: {plan_path}")
+
+    if not approval_path.is_file():
+        errors.append("missing approval.json (run 'auto-dev intake approve' first)")
+    elif brief_path.is_file():
+        try:
+            approval = json.loads(approval_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            errors.append("approval.json is unreadable or invalid JSON")
+        else:
+            if not isinstance(approval, dict):
+                errors.append("approval.json must be a JSON object")
+            elif approval.get("brief_sha256") != _sha256_file(brief_path):
+                errors.append("brief.md changed after approval (re-run 'auto-dev intake approve')")
+
+    brief_text = brief_path.read_text(encoding="utf-8", errors="replace") if brief_path.is_file() else ""
+    spec_text = spec_path.read_text(encoding="utf-8", errors="replace") if spec_path.is_file() else ""
+    plan_text = plan_path.read_text(encoding="utf-8", errors="replace") if plan_path.is_file() else ""
+
+    scenarios = _extract_scenarios(brief_text, errors) if brief_path.is_file() else set()
+    reqs = (
+        _extract_spec_requirements(spec_text, scenarios, errors) if spec_path.is_file() else set()
+    )
+    if plan_path.is_file():
+        _check_plan(plan_text, reqs, errors)
+
+    if brief_path.is_file():
+        _check_unresolved_markers("brief.md", brief_text, errors)
+    if spec_path.is_file():
+        _check_unresolved_markers("draft/SPEC.md", spec_text, errors)
+    if plan_path.is_file():
+        _check_unresolved_markers("draft/PLAN.md", plan_text, errors)
+
+    if errors:
+        return {"status": "NG", "errors": errors}, 3
+    return {"status": "OK", "errors": []}, 0
