@@ -279,6 +279,8 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `record-review` は、指摘を今までどおり `checker_notes` に、確認の行を `checker_note_confirmations`（あれば）に記録する。`checker_review` のイベントの `notes_count` は指摘の数だけにし、確認の行があれば `note_confirmations_count` を足す。
   - `land finish`（LAND-3）の出力の `review` の `notes` は指摘だけにし、確認の行は `note_confirmations` に出す。
   - 失敗の台帳（RPT-18）は記録の `checker_notes` を、Checker の評価（EVAL-6）は出力をそのまま読む。
+- [x] **GATE-41 確認の行の見分け方の手直し**: GATE-40 の見分け方で、最後の文に逆接（「が、」「けど、」「けれど、」「けれども、」「ものの、」「一方で、」「一方、」「とはいえ、」）があるときは、最後の逆接より後ろの部分だけで「問題のない言い方」を見る（「Aとして許容するが、Bは否めない」は B で判断する。「弱い確認だが、確認としては足りる」は確認の行のまま）。強い指摘の言い方に「否めない」を足す。
+  - 実際の査読で取り違えた行は `tests/fixtures/checker_notes/regressions.json` に足していく（`labeled_notes.json` は変えない）。`labeled_notes.json`（変えない）と `regressions.json` の両方で、`problem` の行を確認の行にしないこと（0 件。R001 を含む）と、`labeled_notes.json` の `confirmation` の行を 23 行以上、確認の行にすることを確かめる。
 
 ### 4.3 RCV — 失敗時の保全と復旧
 
@@ -382,6 +384,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 費用の目安: 100 万トークンあたりの米ドルを、`claude-sonnet-5-5` は入力 2・出力 10、`claude-opus-5-5` は入力 4・出力 20 として計算する。表にないモデルの費用は null（合計も null）。
   - `--json` なら JSON、なければ人が読む形で標準出力に出し、終了コード 0（記録がなくても 0）。記録は書かない。
   - 処理は `src/auto_developer/land_report.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
+- [x] **RPT-21 費用の表は名前の完全一致**: `land report`（RPT-20）の費用の目安は、Checker のモデルの名前（前後の空白を除き、小文字にしたもの）が表の名前と完全に一致するときだけ計算し、ほかは null にする（日付などが付いた名前、`claude-opus-5-5-20260101` なども null）。
 
 ### 4.5 BDL — 提出パッケージ（Evidence Bundle）
 
@@ -1031,6 +1034,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - `land begin`・`land finish` は、壊れた `teams.json` があるだけ（チームの文脈を読めないだけ）のリポジトリを、チームの worktree として扱わない（`NOT_SUPPORTED` にしない）。`team/` で始まるブランチと、チームの文脈が読めるものは、今までどおり `NOT_SUPPORTED`。
   - 失敗を数えるとき、種類（検証の失敗は `verify`、REJECT は `reject`）を順に状態に覚える（`failure_kinds`）。2回の失敗で止まったときの理由（`reason`）は `failed twice: ` に種類をカンマと空白で並べたもの（例: `failed twice: verify, reject`）。`verify-step` が `INV4_FAIL_FAST` を出して止まったときは今までどおり `INV4_FAIL_FAST`。
 - [x] **LAND-6 着地のイベントに査読の中身を残す**: `land_finish` のイベント（LAND-3）に、査読があったとき（REJECTED・COMMITTED、査読の後に止まった HALTED）は、判定（`decision`）・来歴の状態（`provenance`）・Checker のモデル（`checker_model`）・トークン数（`input_tokens`・`output_tokens`）・指摘の数（`notes_count`）・確認の行の数（`note_confirmations_count`）を足す。REJECTED のイベントにも `elapsed_sec` を足す。
+- [x] **LAND-7 着地のイベントの項目は、欠けても着地を止めない**: `land_finish` のイベントに足す査読の項目（LAND-6）は、査読の情報に項目がない・型が違うときはその項目を足さないだけにし、例外にしない。項目を作るときにどんな例外が出ても、`land finish` の結果（状態・終了コード・コミット）は変えない（INV-8）。
 
 ### 4.15 PLUG — Antigravity のプラグイン
 
@@ -1053,16 +1057,35 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 ## 5. 次のリリース（v0.13.0）で追加する要件
 
 <!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計した（RPT-20）。Phase 114 は手直し。 -->
+     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計した（RPT-20）。Phase 115 は工場の外の受付の試し（experiments/p115）。Phase 116 で受付の中核を auto-dev の側に置く。 -->
 
-### 5.1 Phase 114 — 着地と集計の手直し
+### 5.1 Phase 116 — 受付の中核（`auto-dev intake`）
 
-<!-- 影響分析と設計の判断は docs/contracts/phase114.md を参照。 -->
+<!-- 受付は、利用者の言葉を、承認された要約（brief）と、検査・査読を通った SPEC・PLAN の下書きにする（docs/contracts/v0.13-draft.md の 2.1.1）。
+     Phase 115 の工場の外の試し（experiments/p115）を、Maker が触れない auto-dev の側に置く。採用・`/goal` への指示書・プラグインへの組み込みは Phase 117。
+     影響分析と設計の判断は docs/contracts/phase116.md を参照。 -->
 
-- [ ] **GATE-41 確認の行の見分け方の手直し**: GATE-40 の見分け方で、最後の文に逆接（「が、」「けど、」「けれど、」「けれども、」「ものの、」「一方で、」「一方、」「とはいえ、」）があるときは、最後の逆接より後ろの部分だけで「問題のない言い方」を見る（「Aとして許容するが、Bは否めない」は B で判断する。「弱い確認だが、確認としては足りる」は確認の行のまま）。強い指摘の言い方に「否めない」を足す。
-  - 実際の査読で取り違えた行の集まり `tests/fixtures/checker_notes/regressions.json`（準備で置いた。Phase 113 の査読で確認の行と取り違えた行 R001 を `problem` として）を加える。`labeled_notes.json`（変えない）と `regressions.json` の両方で、`problem` の行を確認の行にしないこと（0 件。R001 を含む）と、`labeled_notes.json` の `confirmation` の行を 23 行以上、確認の行にすることを確かめる。
-- [ ] **LAND-7 着地のイベントの項目は、欠けても着地を止めない（Phase 113 の Checker の NOTE）**: `land_finish` のイベントに足す査読の項目（LAND-6）は、査読の情報に項目がない・型が違うときはその項目を足さないだけにし、例外にしない。項目を作るときにどんな例外が出ても、`land finish` の結果（状態・終了コード・コミット）は変えない（INV-8）。
-- [ ] **RPT-21 費用の表は名前の完全一致（Phase 113 の Checker の NOTE）**: `land report`（RPT-20）の費用の目安は、Checker のモデルの名前（前後の空白を除き、小文字にしたもの）が表の名前と完全に一致するときだけ計算し、ほかは null にする（日付などが付いた名前、`claude-opus-5-5-20260101` なども null）。
+- [ ] **INTAKE-1 受付の始まりと承認（`auto-dev intake start`・`auto-dev intake approve`）**: どちらも `--name <名前>`（英小文字・数字・`-`。先頭は英小文字か数字、41 文字まで。ほかは終了コード 2）。受付の場所は `<作業ディレクトリ>/.dev/intake/<名前>/`。
+  - `start`: 作業ディレクトリが Git のリポジトリでなければ `git init -b main` する。受付の場所と `draft/` を作り、`.gitignore` に `.dev/` の行がなければ足す。JSON（`status` が `STARTED`、`dir`・`brief`・`draft_spec`・`draft_plan` のパス）を出して終了コード 0。
+  - `approve`: `brief.md` がなければ終了コード 2。あれば、承認の記録 `approval.json`（`brief_sha256`、承認の番号 `seq`（前の記録の `seq` に 1 を足す。初めは 1）、`approved_at`）を書き、JSON（`status` が `APPROVED` と記録の中身）を出して終了コード 0。
+  - `intake_start`・`intake_approve` のイベント（名前、承認の番号と `brief_sha256`）を書く。書けなくても結果は変えない（INV-8）。
+  - 承認のコマンドを利用者の確認なしに走らせないこと（Antigravity の App で確認を出させるフック）は、Phase 117 でプラグインに入れる。
+- [ ] **INTAKE-2 受付の検査（`auto-dev intake check --name <名前>`）**: `brief.md`・`draft/SPEC.md`・`draft/PLAN.md` を検査し、JSON（`status` が `OK` か `NG`、`errors` の一覧）を出す。合格なら終了コード 0、誤りがあれば 3。検査すること:
+  - 3 つのファイルがある。承認の記録があり、その `brief_sha256` が今の `brief.md` と同じ（違えば「承認の後に brief が変わった」）。
+  - brief のシナリオ（表の行の `| S-<番号> |`）が 1 つ以上あり、ID が重ならない。
+  - SPEC の要件（`- [ ] **<大文字>-<番号> <名前>**`）が 1 つ以上あり、ID が重ならない。どの要件の行にも `（シナリオ: S-…）` があり、知らないシナリオを指さない。どのシナリオも、どれかの要件に入っている。SPEC に、見出しに「不変条件」を含む `## ` の節がある。
+  - PLAN に `## 現在の目標` と `## ステップ` があり、ステップ（`- [ ] <番号>. <題名>`）が 1 つ以上ある。どのステップの題名にも `（Red: …）` があり、末尾が要件の ID の `（…）`（カンマ区切り）で、知らない要件を指さない。どの要件も、どれかのステップに入っている。
+  - ステップの題名の本文（`（Red: …）` と末尾の要件の ID を除いたもの）は 60 文字以下、`（Red: …）` の中は 60 文字以下（詳しいことは SPEC の受け入れ基準に書く）。
+  - 3 つのファイルのどれにも、未決の印（`TBD`・`TODO`・`未定`・`要確認`・`??`・`？？`）がない。
+- [ ] **INTAKE-3 受付の査読（`auto-dev intake review --name <名前> [--model claude-sonnet-5-5]`）**: 別系統のモデル（Anthropic の API）に、brief・SPEC・PLAN の下書きを 1 回読ませる。
+  - 検査（INTAKE-2）が通らなければ、何も呼ばずに `NG` と誤りの一覧で終了コード 3。鍵（`land finish` と同じ読み方）がなければ `NO_API_KEY` で終了コード 2。
+  - **質問の縛り**: 最新の査読が REJECT で、利用者への質問（`QUESTION:` の行）があり、その査読のときの承認の番号と今の承認の番号が同じなら、何も呼ばずに `QUESTIONS_PENDING`（その質問の一覧）で終了コード 5。利用者に質問を回し、承認し直すまで、次の査読に進めない。
+  - 依頼の文は `auto_developer.intake` の中に持つ（brief のシナリオが SPEC に意味を変えずに入っているか、Maker が迷いそうなあいまいさ、PLAN がすべての要件を小さな Red のステップで覆うか、「作らないもの」を作ろうとしていないか、を確かめ、利用者に聞かないと決められないことは `QUESTION:`（5 つまで）、止めるほどではない指摘は `NOTE:`（10 行まで）、最後の行に判定）。続けて `--- brief.md ---`・`--- SPEC.md ---`・`--- PLAN.md ---` とそれぞれの中身を渡す。
+  - 査読の履歴: 回ごとに `reviews/<番号>/`（1 から）に `review.txt`（応答の文字）と `review.json`（番号、判定（GATE-5 と同じ読み方。読めなければ `UNDECIDED`）、質問、NOTE（GATE-32 と同じ読み方）、そのときの承認の番号、依頼と応答のモデル、応答の ID、トークン数、brief・SPEC・PLAN と出力の SHA-256、時刻）を書く。受付の場所の直下の `review.json` は最新の写し。前の回は書き換えない。
+  - 結果: 記録の中身を JSON で出し、APPROVE なら終了コード 0、それ以外は 4。`intake_review` のイベント（名前、番号、判定、質問の数、Checker のモデル、トークン数）を書く（INV-8）。
+  - テストはネットワークを使わない（API の呼び出しを差し替える）。
+
+各要件の処理は `src/auto_developer/intake.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
 
 ## 6. スコープ外
 
