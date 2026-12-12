@@ -4,19 +4,19 @@
 現在のタスク進捗と次の一手。会話ログではなく、ここに状態を残す。
 実装エージェントは1回に1ステップだけを担当し、終わったらチェックを付けてコミットする。
 セッションが切れても、SPEC.md・このファイル・git の履歴を読めば作業を再開できる状態に保つ。
-前のフェーズの PLAN は git の履歴で参照する（Phase 113 は 1fe52d7 時点の PLAN.md）。
+前のフェーズの PLAN は git の履歴で参照する（Phase 114 は 8f946f3 時点の PLAN.md）。
 -->
 
 ## 現在の目標
-- Phase 114: 着地と集計の手直し（SPEC.md 5.1: GATE-41・LAND-7・RPT-21）。
-  - v0.13 は刷新の版（docs/contracts/v0.13-draft.md）。受付（Spec Compiler の対話）の前に、Phase 113 の確認で見つけたものを直す（人間、2026-12-09）。
-  - GATE-41 は、GATE-40 の規則が Phase 113 の実際の査読で本当の指摘を確認の行にしたもの。LAND-7・RPT-21 は Phase 113 の Checker の NOTE から。
-  - 要件ごとの影響分析と設計の判断は docs/contracts/phase114.md を参照する。
+- Phase 116: 受付の中核（SPEC.md 5.1: INTAKE-1・INTAKE-2・INTAKE-3）。
+  - v0.13 は刷新の版（docs/contracts/v0.13-draft.md）。Phase 115 の工場の外の試し（`experiments/p115`）で、App の受付から `/goal` で 19 ステップのアプリまで作れた。その受付の本体を、Maker が触れない auto-dev の側に置く。
+  - 質問つきの REJECT の後は、承認し直すまで次の査読に進めない（人間、2026-12-12）。査読の履歴を回ごとに残す。ステップの題名の長さを検査する。
+  - 要件ごとの影響分析と設計の判断は docs/contracts/phase116.md を参照する。
 - 主な使い方は、エージェントが auto-dev を呼ぶ経路。このフェーズでも、今までどおりの手順（下の作業手順）で開発する。
 - このリポジトリの Red-First の確認は `enforce`（Phase 83 から）。検証スクリプトは、テストを `scripts/run_tests_parallel.py` で並列に実行する。
-- スコープ外: Checker への指示（PROMPTS.md・`CHECKER_PROMPT`）を変えること、受付（115〜）、`experiments/` とリポジトリの直下の `plugin.json`・`skills/` の変更。
+- スコープ外: 採用（`intake adopt`）・`/goal` への指示書・プラグインのスキルとフック・`land report` への受付の費用（Phase 117 の予定）、INV-12 の改め、`experiments/` とリポジトリの直下の `plugin.json`・`skills/` の変更。
 
-## 作業手順（Phase 114・LESSONS.md に基づく）
+## 作業手順（Phase 116・LESSONS.md に基づく）
 - 各行の印: 【機械】はツールが守る（破れば止まる・拒否される）。【手順】はエージェントが読んで守る。【手順】の行を、フェーズごとに機械に移して減らしていく（v0.11-draft の 2.2）。
 - 【機械: INV-6】 Maker と Checker は別系統のモデルにする（`commit-step` が終了コード 4 で強制する）。使うモデルを変えたときは、この節と「記録」に書く。
   - Maker: `gemini-4-hydrogen-medium`
@@ -25,17 +25,17 @@
 - 【機械: GATE-16・GATE-17】 **Red-First の確認**: 題名に `Red-First` か `Red:` を含むステップでは、`verify-step` が、そのステップで変えたテストがチェックポイントのコードでは失敗し、今のコードでは通ることを、一時クローンの中で確かめる。このリポジトリは `enforce` なので、確かめられなければ `RED_FIRST_NOT_CONFIRMED:` で検証の失敗になる（INV-4 の回数に数える）。結果は `red_first.json` のファイルごとの理由を見て、テストが本当にチェックポイントで失敗しないなら、テストを直す。
 - 【機械: DX-13】 **検証の制限時間**: 検証スクリプトの先頭の行（`# auto-dev: verify-timeout=1200`）で決まる（DX-13）。`auto-dev verify-step --checkpoint <SHA> --task-id <n>` でよい。打ち切られた場合は、出力の案内に従う。
 - 【機械: GATE-5】 **Checker の完了の通知だけでは、次に進まない。** Checker のプロセスが終わり、出力ファイルから判定が1つに決まること（GATE-5 の判定の読み取りの規則）を確かめてから記録する。
-- 【手順（来歴の照合は、record-review が機械で行う。GATE-35・GATE-37）】 **Checker は `scripts/checker_client.py` で呼ぶ**（Phase 106 から）: `python scripts/checker_client.py --model claude-sonnet-5-5 --spec-file .dev/checker/p114_task<n>/spec_excerpt.md --diff-file .dev/checker/p114_task<n>/diff.patch --extra-file .dev/checker/p114_task<n>/red_first.json --extra-file .dev/checker/p114_task<n>/invariants.md --out .dev/checker/review_p114_task<n>.txt`（`red_first.json`・`invariants.md` がなければ、その `--extra-file` を付けない。振る舞いを保つステップでは `--extra-file .dev/checker/p114_task<n>/refactor.json` も付ける。やり直したときは出力の名前に `_v2` などを付ける）。依頼の文は PROMPTS.md の Checker のプロンプト（判定行・`NOTE:`・`REPRODUCE:` の書き方を含む）で、`max_tokens` は 16384。クライアントが出力の横に `.usage.json` を書き、`record-review` がそれを照らし合わせて `checker_provenance` を `VERIFIED` にする。食い違い（終了コード 4）やクライアントの誤り（鍵がない、API の誤り）のときは、ほかの方法で Checker を呼ばずに、止まって報告する。
+- 【手順（来歴の照合は、record-review が機械で行う。GATE-35・GATE-37）】 **Checker は `scripts/checker_client.py` で呼ぶ**（Phase 106 から）: `python scripts/checker_client.py --model claude-sonnet-5-5 --spec-file .dev/checker/p116_task<n>/spec_excerpt.md --diff-file .dev/checker/p116_task<n>/diff.patch --extra-file .dev/checker/p116_task<n>/red_first.json --extra-file .dev/checker/p116_task<n>/invariants.md --out .dev/checker/review_p116_task<n>.txt`（`red_first.json`・`invariants.md` がなければ、その `--extra-file` を付けない。振る舞いを保つステップでは `--extra-file .dev/checker/p116_task<n>/refactor.json` も付ける。やり直したときは出力の名前に `_v2` などを付ける）。依頼の文は PROMPTS.md の Checker のプロンプト（判定行・`NOTE:`・`REPRODUCE:` の書き方を含む）で、`max_tokens` は 16384。クライアントが出力の横に `.usage.json` を書き、`record-review` がそれを照らし合わせて `checker_provenance` を `VERIFIED` にする。食い違い（終了コード 4）やクライアントの誤り（鍵がない、API の誤り）のときは、ほかの方法で Checker を呼ばずに、止まって報告する。
 - 【手順】 **人間のホームに触れるテスト**（`build_plugin.py --install`、smoke の鍵の場所、守りのフックの鍵のファイル、着地の `NO_API_KEY`）は、`HOME` を一時ディレクトリに差し替え、環境変数 `ANTHROPIC_API_KEY` を外して書く（人間の Mac には `~/.config/auto-developer/.env` があり、`~/.gemini/config/plugins/` に本物を作ってはいけない）。Checker の呼び出しは `auto_developer.land` の名前（`run_checker`）を差し替える（DX-22）。
-- 【手順】 **確認の行の見分け方（GATE-40）は、`tests/fixtures/checker_notes/labeled_notes.json` で確かめる。** この集まりは準備で置いた評価の資料なので変えない（正解に合わせて行を足したり、ラベルを書き換えたりしない）。`problem` の行を1つでも確認の行にするなら、規則を直す。
+- 【手順】 **受付の査読のテストは、API の呼び出しを `auto_developer.intake` の名前（`call_anthropic_messages`）で差し替える（DX-22）。** `intake start` のテストは一時ディレクトリの中で、Git のリポジトリでない場所と、ある場所の両方で書く。
 - 【手順】 **組み立てたプラグインのテスト**は、組み立てを一時ディレクトリに出し（`--out`）、`scripts/auto_dev.py` を `auto_developer` の入っていない状態で動かす（子のプロセスの環境から `PYTHONPATH` を外す。開発用に入れた auto-dev ではなく、同梱の `lib` が使われることを、`land` の出力の `gate_sha256` が組み立ての出力のものと一致することで確かめる）。
 - 【機械: GATE-27・GATE-28】 **振る舞いを保つステップ**: 題名に `Refactor:` を含むステップでは（このフェーズにはない。ステップ 1 は処理を移すが、`scripts/checker_client.py` の中身が変わり新しいモジュールを足すので Red-First のステップにする）、`verify-step` が検証スクリプトの前に、テストのファイルの追加・削除・意味の変更、`.py` でないファイル（PLAN.md と LESSONS.md を除く）の変更を `REFACTOR_CHECK_FAILED:` で止める。テストで変えてよいのは、製品のモジュールをどこから引くか（import と、差し替え先のモジュールの部分）だけ（GATE-29）。`review-input` の出力の `refactor.json` を Checker に渡す。
 - 【機械: DX-22】 テストの `mock.patch` の差し替え先は、処理を移した先のモジュールに向け直す。`python scripts/check_patch_targets.py` が `NOT_LOOKED_UP` を出したら、その差し替え先を直す（全テストの中でも確かめる）。
 - 【手順】 **設計の指針**: 新しいモジュール・クラス・関数を書くとき、大きな関数に書き足すときは、`skills/agent-friendly-python/SKILL.md` に従う（入口を薄く保つ、分岐はすべての道で値を返す、環境ごとの処理は関数に分ける、テストの差し替えは名前を引く場所に向ける、など）。Checker には、このスキルの最後のチェックリストでも差分を見るよう求める。指針から外れる書き方が要るときは、理由を「止まっていること・判断待ち」に書く。
 - 【機械: GATE-13・GATE-31】 Checker への入力は、要約・再構成しない。SPEC の節は `review-input` が書く `spec_excerpt.md`（5.1 の全体）をそのまま渡す（`record-review` が、それか SPEC.md の全体でなければ拒む）。
   1. SPEC の該当節: 下の 2 の `review-input` が出力先に書く `spec_excerpt.md`（Checker と `record-review` の `--spec-file` に、変えずに渡す）。
-  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p114_task<n>`（やり直したときは `_v2` などを付ける）
-  3. Checker の出力: `scripts/checker_client.py` の `--out` で `.dev/checker/review_p114_task<n>.txt` に書く（やり直したときは `_v2` などを付け、上書きしない）。
+  2. 差分: `auto-dev review-input --task-id <n> --out-dir .dev/checker/p116_task<n>`（やり直したときは `_v2` などを付ける）
+  3. Checker の出力: `scripts/checker_client.py` の `--out` で `.dev/checker/review_p116_task<n>.txt` に書く（やり直したときは `_v2` などを付け、上書きしない）。
 - 【手順】 verify-step の前に `git status --porcelain` を確認し、意図しないファイルがないことを確かめる。実験は `mktemp -d` の中で行う。
 - 【機械: DX-9】 `--checkpoint` にはコミットの SHA を渡す（`git rev-parse HEAD`）。
 - 【機械: GATE-13（同じ入力で Checker を2回実行しないことだけは手順）】 査読記録の順序（**この順番を崩さない**）:
@@ -64,32 +64,31 @@
 - 【手順】 各ステップは `auto-dev pre-flight` で始める（`task_start` のイベントが書かれ、ダッシュボードの時系列に Maker の開始が出る。Phase 76 のステップ 2〜5 では呼ばれていなかった）。
 
 ## 既存テスト変更の理由 (AGENTS.md Rule 2 に準拠)
-<!-- docs/contracts/phase114.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
-- ステップ 3（RPT-21）: `tests/test_rpt20_land_report.py` の `test_aggregates_tasks_phase_filter_cost_and_gate_consistency` は、日付付きのモデル名 `claude-opus-5-5-20260101`（資料の 132 行目あたり）にも費用が付くことを前提にしている。資料のモデル名を `claude-opus-5-5` に変えてよい（期待値・アサーションは変えない）。日付付きの名前が null になることは、新しいテストで確かめる。
-- ステップ 1・2: 準備の試しの実装で、ほかの既存テストは落ちなかった。GATE-40 のテスト（`test_gate40_confirmation_notes.py`）は `labeled_notes.json` だけを読み、今の規則でも通る（`regressions.json` は GATE-41 の新しいテストが読む）。
+<!-- docs/contracts/phase116.md の 4 章の影響分析から作成。ここに書いていない既存テストは変更しない。 -->
+- 準備の試しの実装（3 ステップすべて）で、既存テストは1つも落ちなかった。既存テストは変えない。`docs/cli.md` は各ステップで作り直す（DX-4）。
 - 失敗した既存テストがあれば、変えずに止まって報告する。
 - `tests/fixtures/checker_eval/` と `tests/fixtures/checker_notes/` の下は変えない（評価の集まり）。
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [x] 1. 確認の行の見分け方: 最後の文の逆接より後ろだけで「問題のない言い方」を見る。強い指摘の言い方に「否めない」を足す（Red: `regressions.json` の R001 が確認の行になる）（GATE-41）
-- [x] 2. `land_finish` のイベントの査読の項目は、欠けても型が違っても例外にせず、項目を作るときの例外で着地の結果を変えない（Red: 項目の欠けた査読の情報で `land finish` が落ちる）（LAND-7）
-- [x] 3. `land report` の費用の表は、モデルの名前の完全一致だけ（Red: `claude-opus-5-5-20260101` に費用が付く）（RPT-21）
+- [x] 1. `auto-dev intake start`・`auto-dev intake approve`（受付の場所、`git init`、承認の記録と番号、イベント）（Red: `intake` のサブコマンドがない）（INTAKE-1）
+- [x] 2. `auto-dev intake check`（承認と brief の一致、シナリオ・要件・ステップのつながり、`Red:`、題名の長さ、未決の印）（Red: `intake check` がない）（INTAKE-2）
+- [x] 3. `auto-dev intake review`（別系統の査読 1 回、履歴、質問の縛り、イベント）（Red: `intake review` がない）（INTAKE-3）
 
 
 ## 止まっていること・判断待ち
 - なし。
 
 ## 人間が行うこと（Maker は実行しない）
-- [ ] Phase 114 の準備コミット: SPEC.md（Phase 113 の要件を 4 章へ: GATE-40 は 4.2、RPT-20 は 4.4、LAND-6 は 4.14、PLUG-3 は 4.15。5.1 に GATE-41・LAND-7・RPT-21）、PLAN.md、`tests/fixtures/checker_notes/regressions.json`（新規）、docs/contracts/phase114.md、docs/contracts/v0.13-draft.md。
-- Phase 113 の記録の退避は、Claude が準備の最後に行った（`.git/nightly_evidence/archive/phase113/`）。
+- [ ] Phase 116 の準備コミット: SPEC.md（Phase 114 の要件を 4 章へ: GATE-41 は 4.2、RPT-21 は 4.4、LAND-7 は 4.14。5.1 に INTAKE-1〜3）、PLAN.md、docs/contracts/phase116.md、docs/contracts/v0.13-draft.md。
+- Phase 114 の記録の退避は、Claude が準備の最後に行った（`.git/nightly_evidence/archive/phase114/`）。
 - [ ] ステップ 3 の完了後:
   - Linux で、全テストを `AUTO_DEV_REQUIRE_SANDBOX=1` 付きで実行する（鍵のない環境）。CI（macOS・Ubuntu × Python 3.10・3.12、gitleaks）が通ることを確かめる。
   - 査読の記録と Checker の出力ファイルを突き合わせ、記録されていない出力が0件であることを確かめる。`checker_provenance` が `VERIFIED` であることを確かめる。
-  - 独立監査は `--audit-baseline <Phase 114 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
-  - 試しに、`python scripts/build_plugin.py --install --name auto-developer-next` で入れたプラグインで App の `/goal` を回し、`land report` で集計を見る（今の工場のプラグイン `auto-developer` とぶつけない。Claude が手順を用意する）。
+  - 独立監査は `--audit-baseline <Phase 116 の準備のコミット>` で行う。その後に Bundle を作り、`verify-bundle` が VERIFIED になることを確かめる。監査の指摘があれば `auto-dev audit-verdict` で判定を記録する。
 
 ## 記録
+- 2026-12-12: Phase 116（受付の中核）の準備。Phase 114 は3ステップとも1回で通り、来歴 VERIFIED、監査の指摘 0。Phase 115（工場の外、受付の試し、7d314e6）で、App の受付（質問 → 承認 → 査読の質問 → 承認し直し → 査読 → 採用）から `/goal` で 19 ステップのアプリまで作れた（約 20 分、$0.63。承認のとき App が確認を出した。アプリはブラウザで動いた）。準備の試しの実装で、既存テストの変更なし、全テスト 1652 件が通った。
 - 2026-12-09: Phase 114（着地と集計の手直し）の準備。Phase 113 は4ステップとも1回で通り、来歴 VERIFIED、監査の指摘 0。確認で、鍵のない環境で落ちるテスト（工場の外で直した、60aa796）と、GATE-40 の規則が本当の指摘を確認の行にした1件を見つけた。Phase 112 の記録の退避が抜けていた（Bundle などから `archive/phase112/` を組み立て直した）。記録の退避は今後 Claude が行う（人間）。準備の試しの実装で、既存テストの変更は RPT-21 の1件（資料のモデル名だけ）、全テスト 1641 件が通った。
 - 2026-12-09: Phase 113（着地の記録を集計する）の準備。Phase 112 は4ステップとも1回で通り、来歴 VERIFIED。監査の指摘 AUD-1033（real。複製で再現: `--out . --force` で複製が消えた）。App で、組み立てたプラグインだけ（pip install なし）で `/goal` の3ステップが回った（71 秒）。NOTE の確認の行は、記録の NOTE 81 行に Claude が正解を付けて規則を決めた（確認の行 29 のうち 23 を捕まえ、指摘を確認の行にしたのは 0）。準備の試しの実装で、既存テストの変更なし、全テスト 1622 件が通った。
 - 2026-12-08: Phase 112（プラグインを組み立てる）の準備。Phase 111 は3ステップとも1回で通り、来歴 VERIFIED、NOTE に確認の行なし。監査の指摘 AUD-1032（real、潜在的）。App の `/goal` で `auto-dev land` だけで電卓の3ステップが回った（115 秒）。準備の試しの実装で、同梱の `lib` だけ（auto-dev の入っていない Python）で着地できた。既存テストの変更なし、全テスト 1607 件が通った。

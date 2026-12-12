@@ -15,6 +15,7 @@ from auto_developer.commands.context import (
     _ensure_gitignore_entries,
     load_teams_manifest_or_error,
 )
+from auto_developer.commands.intake import run_intake
 from auto_developer.commands.land import run_land
 from auto_developer.commands.learning import run_failures
 from auto_developer.commands.recovery import run_recover
@@ -797,6 +798,56 @@ def build_parser() -> argparse.ArgumentParser:
         help="Output land report in JSON format",
     )
 
+    # Subcommand: intake
+    intake_parser = subparsers.add_parser(
+        "intake", help="Intake workflow commands (start, approve, check, review)"
+    )
+    intake_subparsers = intake_parser.add_subparsers(
+        dest="intake_subcommand", help="Intake subcommand actions"
+    )
+    intake_start_parser = intake_subparsers.add_parser(
+        "start", help="Initialize intake workspace directories and git repo if needed"
+    )
+    intake_start_parser.add_argument(
+        "--name",
+        type=str,
+        required=True,
+        help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
+    )
+    intake_approve_parser = intake_subparsers.add_parser(
+        "approve", help="Record approval of brief.md with an incrementing sequence number"
+    )
+    intake_approve_parser.add_argument(
+        "--name",
+        type=str,
+        required=True,
+        help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
+    )
+    intake_check_parser = intake_subparsers.add_parser(
+        "check", help="Validate brief.md, approval.json, draft/SPEC.md, and draft/PLAN.md"
+    )
+    intake_check_parser.add_argument(
+        "--name",
+        type=str,
+        required=True,
+        help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
+    )
+    intake_review_parser = intake_subparsers.add_parser(
+        "review", help="Run an independent model review of brief.md and draft SPEC/PLAN"
+    )
+    intake_review_parser.add_argument(
+        "--name",
+        type=str,
+        required=True,
+        help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
+    )
+    intake_review_parser.add_argument(
+        "--model",
+        type=str,
+        default="claude-sonnet-5-5",
+        help="Model identifier for intake review (default: claude-sonnet-5-5)",
+    )
+
     # Subcommand: teams
     teams_parser = subparsers.add_parser("teams", help="Multi-team execution commands")
     teams_subparsers = teams_parser.add_subparsers(
@@ -1017,6 +1068,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.subcommand == "land":
         return run_land(ctx)
+
+    if args.subcommand == "intake":
+        return run_intake(ctx)
 
     # Subcommand: pre-flight
     if args.subcommand == "pre-flight":
