@@ -254,6 +254,20 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--phase PHASE` | No | - | Phase name to filter (default: current phase from PLAN.md, or 'all') |
 | `--json` | No | `False` | Output land report in JSON format |
 
+### `auto-dev intake`
+
+#### `auto-dev intake start`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
+
+#### `auto-dev intake approve`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
+
 ### `auto-dev teams`
 
 #### `auto-dev teams init`
