@@ -274,6 +274,13 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | --- | --- | --- | --- |
 | `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
 
+#### `auto-dev intake review`
+
+| Argument / Option | Required | Default | Description |
+| --- | --- | --- | --- |
+| `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
+| `--model MODEL` | No | `claude-sonnet-5-5` | Model identifier for intake review (default: claude-sonnet-5-5) |
+
 ### `auto-dev teams`
 
 #### `auto-dev teams init`

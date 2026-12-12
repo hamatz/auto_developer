@@ -11,12 +11,34 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from auto_developer.checker_client import (
+    DEFAULT_MAX_TOKENS,
+    DEFAULT_MODEL,
+    DEFAULT_TIMEOUT,
+    CheckerClientError,
+    call_anthropic_messages,
+)
+from auto_developer.land import resolve_land_api_key
 from auto_developer.metrics import MetricsLog
+from auto_developer.runner import parse_checker_decision, parse_checker_notes
 
 INTAKE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
 MAX_STEP_BODY_LEN = 60
 MAX_STEP_RED_LEN = 60
+MAX_INTAKE_QUESTIONS = 5
 UNRESOLVED_MARKERS: tuple[str, ...] = ("TBD", "TODO", "未定", "要確認", "??", "？？")
+
+INTAKE_REVIEW_PROMPT = """\
+あなたは独立した受付査読エージェントです。
+入力は brief.md・SPEC.md・PLAN.md の下書きです。次の点を検査してください:
+1. brief.md のシナリオが意味を変えずに SPEC.md に入っているか
+2. 実装エージェント（Maker）が迷いそうなあいまいさがないか
+3. PLAN.md がすべての要件を小さな Red のステップで覆っているか
+4. brief.md の「作らないもの」を作ろうとしていないか
+
+利用者に聞かないと決められないことは、`QUESTION: <内容>` の行で 5 つまで書いてください。
+止めるほどではない指摘は、`NOTE: <内容>` の行で 10 行まで書いてください（判定行より前に書きます）。
+出力の最後の行には、判定行として「DECISION: APPROVE」または「DECISION: REJECT」のどちらか一方だけを単独で書いてください。"""
 
 _SCENARIO_ROW_RE = re.compile(r"^\s*\|\s*(S-\d+)\s*\|")
 _SPEC_REQ_LINE_RE = re.compile(r"^\s*-\s*\[\s*\]\s*\*\*([A-Z][A-Z0-9]*-\d+)\s+[^*]+\*\*")
@@ -28,6 +50,7 @@ _PLAN_TRAILING_REQS_RE = re.compile(
     r"（([A-Z][A-Z0-9]*-\d+(?:\s*[,、]\s*[A-Z][A-Z0-9]*-\d+)*)）\s*$"
 )
 _ID_SPLIT_RE = re.compile(r"[,、]")
+_QUESTION_LINE_RE = re.compile(r"^\s*QUESTION:\s*(.+?)\s*$")
 
 
 def _validate_name(name: str) -> str | None:
@@ -360,3 +383,158 @@ def intake_check(work_dir: Path, *, name: str) -> tuple[dict[str, Any], int]:
     if errors:
         return {"status": "NG", "errors": errors}, 3
     return {"status": "OK", "errors": []}, 0
+
+
+def _parse_intake_questions(output: str, limit: int = MAX_INTAKE_QUESTIONS) -> list[str]:
+    questions: list[str] = []
+    for line in output.splitlines():
+        match = _QUESTION_LINE_RE.match(line)
+        if not match:
+            continue
+        question = match.group(1).strip()
+        if question:
+            questions.append(question)
+            if len(questions) >= limit:
+                break
+    return questions
+
+
+def _build_intake_review_prompt(brief_text: str, spec_text: str, plan_text: str) -> str:
+    return (
+        f"{INTAKE_REVIEW_PROMPT}\n\n"
+        f"--- brief.md ---\n{brief_text}\n\n"
+        f"--- SPEC.md ---\n{spec_text}\n\n"
+        f"--- PLAN.md ---\n{plan_text}"
+    )
+
+
+def _read_latest_review(idir: Path) -> dict[str, Any] | None:
+    review_path = idir / "review.json"
+    if not review_path.is_file():
+        return None
+    try:
+        data = json.loads(review_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _next_review_seq(idir: Path) -> int:
+    reviews_dir = idir / "reviews"
+    if not reviews_dir.is_dir():
+        return 1
+    existing = [
+        int(entry.name)
+        for entry in reviews_dir.iterdir()
+        if entry.is_dir() and entry.name.isdigit()
+    ]
+    return max(existing, default=0) + 1
+
+
+def intake_review(
+    work_dir: Path,
+    *,
+    name: str,
+    model: str = DEFAULT_MODEL,
+    plan_path: Path | None = None,
+) -> tuple[dict[str, Any], int]:
+    """Run one independent review of brief/SPEC/PLAN drafts with history & question gate (INTAKE-3)."""
+    err = _validate_name(name)
+    if err is not None:
+        return {"status": "ERROR", "error": err}, 2
+
+    check_payload, check_rc = intake_check(work_dir, name=name)
+    if check_rc != 0:
+        return {"status": "NG", "errors": check_payload.get("errors", [])}, 3
+
+    api_key = resolve_land_api_key(work_dir)
+    if not api_key:
+        return {
+            "status": "NO_API_KEY",
+            "error": "ANTHROPIC_API_KEY is not set in environment, ~/.config/auto-developer/.env, or .env",
+        }, 2
+
+    idir = _intake_dir(work_dir, name)
+    current_approval_seq = _read_approval_seq(idir / "approval.json")
+    latest = _read_latest_review(idir)
+    if (
+        latest is not None
+        and latest.get("decision") == "REJECT"
+        and isinstance(latest.get("questions"), list)
+        and latest["questions"]
+        and latest.get("approval_seq") == current_approval_seq
+    ):
+        return {
+            "status": "QUESTIONS_PENDING",
+            "questions": latest["questions"],
+            "approval_seq": current_approval_seq,
+            "review_seq": latest.get("seq"),
+        }, 5
+
+    brief_path = idir / "brief.md"
+    spec_path = idir / "draft" / "SPEC.md"
+    plan_draft_path = idir / "draft" / "PLAN.md"
+    brief_bytes = brief_path.read_bytes()
+    spec_bytes = spec_path.read_bytes()
+    plan_bytes = plan_draft_path.read_bytes()
+    prompt_text = _build_intake_review_prompt(
+        brief_bytes.decode("utf-8"),
+        spec_bytes.decode("utf-8"),
+        plan_bytes.decode("utf-8"),
+    )
+
+    try:
+        response_text, usage = call_anthropic_messages(
+            api_key=api_key,
+            prompt_text=prompt_text,
+            model=model,
+            max_tokens=DEFAULT_MAX_TOKENS,
+            timeout=DEFAULT_TIMEOUT,
+        )
+    except CheckerClientError as exc:
+        return {"status": "ERROR", "error": str(exc)}, 1
+
+    decision = parse_checker_decision(response_text) or "UNDECIDED"
+    questions = _parse_intake_questions(response_text)
+    notes = parse_checker_notes(response_text)
+
+    review_seq = _next_review_seq(idir)
+    hist_dir = idir / "reviews" / str(review_seq)
+    hist_dir.mkdir(parents=True, exist_ok=True)
+    response_bytes = response_text.encode("utf-8")
+    (hist_dir / "review.txt").write_bytes(response_bytes)
+
+    record: dict[str, Any] = {
+        "seq": review_seq,
+        "decision": decision,
+        "questions": questions,
+        "notes": notes,
+        "approval_seq": current_approval_seq,
+        "request_model": usage.get("request_model") or model,
+        "response_model": usage.get("response_model"),
+        "response_id": usage.get("response_id"),
+        "input_tokens": usage.get("input_tokens"),
+        "output_tokens": usage.get("output_tokens"),
+        "brief_sha256": hashlib.sha256(brief_bytes).hexdigest(),
+        "spec_sha256": hashlib.sha256(spec_bytes).hexdigest(),
+        "plan_sha256": hashlib.sha256(plan_bytes).hexdigest(),
+        "output_sha256": hashlib.sha256(response_bytes).hexdigest(),
+        "reviewed_at": datetime.now(timezone.utc).isoformat(),
+    }
+    record_json = json.dumps(record, ensure_ascii=False, indent=2) + "\n"
+    (hist_dir / "review.json").write_text(record_json, encoding="utf-8")
+    (idir / "review.json").write_text(record_json, encoding="utf-8")
+
+    _record_intake_event(
+        work_dir,
+        "intake_review",
+        plan_path=plan_path,
+        name=name,
+        seq=review_seq,
+        decision=decision,
+        questions_count=len(questions),
+        checker_model=usage.get("response_model") or model,
+        input_tokens=usage.get("input_tokens"),
+        output_tokens=usage.get("output_tokens"),
+    )
+    return record, (0 if decision == "APPROVE" else 4)

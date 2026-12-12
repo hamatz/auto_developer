@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from auto_developer.commands.context import CommandContext
-from auto_developer.intake import intake_approve, intake_check, intake_start
+from auto_developer.intake import intake_approve, intake_check, intake_review, intake_start
 
 
 def run_intake(ctx: CommandContext) -> int:
@@ -21,10 +21,17 @@ def run_intake(ctx: CommandContext) -> int:
         payload, rc = intake_approve(ctx.work_dir, name=args.name, plan_path=args.plan)
     elif subcmd == "check":
         payload, rc = intake_check(ctx.work_dir, name=args.name)
+    elif subcmd == "review":
+        payload, rc = intake_review(
+            ctx.work_dir,
+            name=args.name,
+            model=args.model,
+            plan_path=args.plan,
+        )
     else:
         payload = {
             "status": "ERROR",
-            "error": "Specify an intake subcommand (start, approve, check)",
+            "error": "Specify an intake subcommand (start, approve, check, review)",
         }
         rc = 2
     print(json.dumps(payload, ensure_ascii=False, indent=2))
