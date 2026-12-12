@@ -1,0 +1,10 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "auto-developer-intake-p115",
+  "displayName": "Auto Developer intake (Phase 115 trial)",
+  "version": "0.13.0-p115",
+  "description": "Phase 115 trial: the intake. Turns what the user wants into an approved summary with scenarios, then SPEC.md and PLAN.md reviewed by a different model family, ready for /goal.",
+  "suggestedPrompts": [
+    "I want to build something. Use the ad-intake skill to clarify it with me."
+  ]
+}
