@@ -129,6 +129,20 @@ def _verify_adopt_conditions(
     return approval, review, design_record, errors
 
 
+def _head_contains_path(work_dir: Path, rel: str) -> bool:
+    """Return True if rel is already tracked in the HEAD commit (uses -z for GATE-19)."""
+    proc = subprocess.run(
+        ["git", "ls-tree", "--name-only", "-z", "HEAD", "--", rel],
+        cwd=work_dir,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return False
+    target = rel.encode("utf-8")
+    return any(entry == target for entry in proc.stdout.split(b"\0") if entry)
+
+
 def _write_adopted_files(
     work_dir: Path,
     idir: Path,
@@ -159,9 +173,14 @@ def _write_adopted_files(
             1,
         )
         _write_bytes(verify_rel, verify_content.encode("utf-8"), executable=True)
+    elif not _head_contains_path(work_dir, verify_rel):
+        written.append(verify_rel)
 
+    smoke_rel = "tests/test_smoke.py"
     if not (work_dir / "tests").exists():
-        _write_bytes("tests/test_smoke.py", DEFAULT_TEST_PY.encode("utf-8"))
+        _write_bytes(smoke_rel, DEFAULT_TEST_PY.encode("utf-8"))
+    elif (work_dir / smoke_rel).is_file() and not _head_contains_path(work_dir, smoke_rel):
+        written.append(smoke_rel)
 
     with contextlib.redirect_stdout(io.StringIO()):
         _ensure_gitignore_entries(work_dir)
