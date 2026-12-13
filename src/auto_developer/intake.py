@@ -97,19 +97,49 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _read_approval_seq(approval_path: Path) -> int:
+def _read_approval_record(approval_path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read approval.json and validate schema; return (record, error_if_broken)."""
     if not approval_path.is_file():
-        return 0
+        return None, None
     try:
         data = json.loads(approval_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return 0
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None, "approval.json is broken: unreadable or invalid JSON"
     if not isinstance(data, dict):
-        return 0
+        return None, "approval.json is broken: must be a JSON object"
     raw_seq = data.get("seq")
-    if isinstance(raw_seq, int) and not isinstance(raw_seq, bool) and raw_seq >= 1:
-        return raw_seq
-    return 0
+    if not isinstance(raw_seq, int) or isinstance(raw_seq, bool) or raw_seq < 1:
+        return None, "approval.json is broken: seq must be an integer >= 1"
+    raw_sha = data.get("brief_sha256")
+    if not isinstance(raw_sha, str) or not raw_sha:
+        return None, "approval.json is broken: brief_sha256 must be a string"
+    return data, None
+
+
+def _is_inside_git_work_tree(work_dir: Path) -> bool:
+    proc = subprocess.run(
+        ["git", "rev-parse", "--is-inside-work-tree"],
+        cwd=work_dir,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0 and proc.stdout.strip() == "true"
+
+
+def _read_strict_utf8(path: Path, label: str, errors: list[str]) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        errors.append(f"{label}: unreadable ({exc})")
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        errors.append(f"{label}: not valid UTF-8 (byte offset {exc.start})")
+        return None
 
 
 def intake_start(
@@ -118,13 +148,12 @@ def intake_start(
     name: str,
     plan_path: Path | None = None,
 ) -> tuple[dict[str, Any], int]:
-    """Initialize git (if needed), intake directories, and .gitignore entry (INTAKE-1)."""
+    """Initialize git (if needed), intake directories, and .gitignore entry (INTAKE-1 / INTAKE-4)."""
     err = _validate_name(name)
     if err is not None:
         return {"status": "ERROR", "error": err}, 2
 
-    git_entry = work_dir / ".git"
-    if not git_entry.exists():
+    if not _is_inside_git_work_tree(work_dir):
         proc = subprocess.run(
             ["git", "init", "-b", "main"],
             cwd=work_dir,
@@ -172,8 +201,15 @@ def intake_approve(
         }, 2
 
     approval_path = idir / "approval.json"
+    prev_approval, approval_err = _read_approval_record(approval_path)
+    if approval_err is not None:
+        return {
+            "status": "ERROR",
+            "error": f"approval record is broken ({approval_err})",
+        }, 2
+    prev_seq = int(prev_approval["seq"]) if prev_approval is not None else 0
     brief_sha = _sha256_file(brief_path)
-    seq = _read_approval_seq(approval_path) + 1
+    seq = prev_seq + 1
     approved_at = datetime.now(timezone.utc).isoformat()
     record: dict[str, Any] = {
         "brief_sha256": brief_sha,
@@ -351,33 +387,35 @@ def intake_check(work_dir: Path, *, name: str) -> tuple[dict[str, Any], int]:
 
     if not approval_path.is_file():
         errors.append("missing approval.json (run 'auto-dev intake approve' first)")
-    elif brief_path.is_file():
-        try:
-            approval = json.loads(approval_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            errors.append("approval.json is unreadable or invalid JSON")
-        else:
-            if not isinstance(approval, dict):
-                errors.append("approval.json must be a JSON object")
-            elif approval.get("brief_sha256") != _sha256_file(brief_path):
-                errors.append("brief.md changed after approval (re-run 'auto-dev intake approve')")
+    else:
+        approval, approval_err = _read_approval_record(approval_path)
+        if approval_err is not None:
+            errors.append(approval_err)
+        elif (
+            brief_path.is_file()
+            and approval is not None
+            and approval.get("brief_sha256") != _sha256_file(brief_path)
+        ):
+            errors.append("brief.md changed after approval (re-run 'auto-dev intake approve')")
 
-    brief_text = brief_path.read_text(encoding="utf-8", errors="replace") if brief_path.is_file() else ""
-    spec_text = spec_path.read_text(encoding="utf-8", errors="replace") if spec_path.is_file() else ""
-    plan_text = plan_path.read_text(encoding="utf-8", errors="replace") if plan_path.is_file() else ""
+    brief_text = _read_strict_utf8(brief_path, "brief.md", errors)
+    spec_text = _read_strict_utf8(spec_path, "draft/SPEC.md", errors)
+    plan_text = _read_strict_utf8(plan_path, "draft/PLAN.md", errors)
 
-    scenarios = _extract_scenarios(brief_text, errors) if brief_path.is_file() else set()
+    scenarios = _extract_scenarios(brief_text, errors) if brief_text is not None else set()
     reqs = (
-        _extract_spec_requirements(spec_text, scenarios, errors) if spec_path.is_file() else set()
+        _extract_spec_requirements(spec_text, scenarios, errors)
+        if spec_text is not None
+        else set()
     )
-    if plan_path.is_file():
+    if plan_text is not None:
         _check_plan(plan_text, reqs, errors)
 
-    if brief_path.is_file():
+    if brief_text is not None:
         _check_unresolved_markers("brief.md", brief_text, errors)
-    if spec_path.is_file():
+    if spec_text is not None:
         _check_unresolved_markers("draft/SPEC.md", spec_text, errors)
-    if plan_path.is_file():
+    if plan_text is not None:
         _check_unresolved_markers("draft/PLAN.md", plan_text, errors)
 
     if errors:
@@ -455,7 +493,10 @@ def intake_review(
         }, 2
 
     idir = _intake_dir(work_dir, name)
-    current_approval_seq = _read_approval_seq(idir / "approval.json")
+    approval_record, approval_err = _read_approval_record(idir / "approval.json")
+    if approval_err is not None or approval_record is None:
+        return {"status": "NG", "errors": [approval_err or "missing approval.json"]}, 3
+    current_approval_seq = int(approval_record["seq"])
     latest = _read_latest_review(idir)
     if (
         latest is not None
