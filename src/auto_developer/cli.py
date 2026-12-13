@@ -800,7 +800,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Subcommand: intake
     intake_parser = subparsers.add_parser(
-        "intake", help="Intake workflow commands (start, approve, check, review)"
+        "intake", help="Intake workflow commands (start, approve, check, review, adopt, goal)"
     )
     intake_subparsers = intake_parser.add_subparsers(
         dest="intake_subcommand", help="Intake subcommand actions"
@@ -852,6 +852,24 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default="claude-sonnet-5-5",
         help="Model identifier for intake review (default: claude-sonnet-5-5)",
+    )
+    intake_adopt_parser = intake_subparsers.add_parser(
+        "adopt", help="Adopt approved and reviewed intake drafts into SPEC.md and PLAN.md"
+    )
+    intake_adopt_parser.add_argument(
+        "--name",
+        type=str,
+        required=True,
+        help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
+    )
+    intake_goal_parser = intake_subparsers.add_parser(
+        "goal", help="Output /goal instructions for an adopted intake"
+    )
+    intake_goal_parser.add_argument(
+        "--name",
+        type=str,
+        required=True,
+        help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
     )
 
     # Subcommand: teams

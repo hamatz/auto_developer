@@ -7,6 +7,7 @@ from typing import Any
 
 from auto_developer.commands.context import CommandContext
 from auto_developer.intake import intake_approve, intake_check, intake_review, intake_start
+from auto_developer.intake_adopt import intake_adopt, intake_goal
 
 
 def run_intake(ctx: CommandContext) -> int:
@@ -33,10 +34,14 @@ def run_intake(ctx: CommandContext) -> int:
             model=args.model,
             plan_path=args.plan,
         )
+    elif subcmd == "adopt":
+        payload, rc = intake_adopt(ctx.work_dir, name=args.name, plan_path=args.plan)
+    elif subcmd == "goal":
+        payload, rc = intake_goal(ctx.work_dir, name=args.name)
     else:
         payload = {
             "status": "ERROR",
-            "error": "Specify an intake subcommand (start, approve, check, review)",
+            "error": "Specify an intake subcommand (start, approve, check, review, adopt, goal)",
         }
         rc = 2
     print(json.dumps(payload, ensure_ascii=False, indent=2))
