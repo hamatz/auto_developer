@@ -266,6 +266,80 @@ def _aggregate_task(
     return task_row, min_ts, max_ts
 
 
+def _build_intake_summary(events_path: Path) -> dict[str, Any]:
+    """Aggregate `intake_review` and `intake_adopt` events across all phases (RPT-22)."""
+    reviews = 0
+    approve = 0
+    reject = 0
+    undecided = 0
+    adopted = 0
+    names: list[str] = []
+    input_tokens = 0
+    output_tokens = 0
+    cost_total = 0.0
+    cost_unknown = False
+
+    if events_path.is_file():
+        try:
+            content = events_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            content = ""
+        for line in content.splitlines():
+            line_s = line.strip()
+            if not line_s:
+                continue
+            try:
+                ev = json.loads(line_s)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(ev, dict):
+                continue
+            ev_name = ev.get("event")
+            if ev_name not in ("intake_review", "intake_adopt"):
+                continue
+            _append_unique(names, ev.get("name"))
+            if ev_name == "intake_adopt":
+                adopted += 1
+                continue
+            reviews += 1
+            decision = ev.get("decision")
+            if decision == "APPROVE":
+                approve += 1
+            elif decision == "REJECT":
+                reject += 1
+            else:
+                undecided += 1
+            inp_val = _as_int(ev.get("input_tokens"))
+            out_val = _as_int(ev.get("output_tokens"))
+            if inp_val is not None:
+                input_tokens += inp_val
+            if out_val is not None:
+                output_tokens += out_val
+            if inp_val is not None or out_val is not None:
+                checker_model = ev.get("checker_model")
+                est = estimate_cost_usd(
+                    checker_model if isinstance(checker_model, str) else None,
+                    inp_val or 0,
+                    out_val or 0,
+                )
+                if est is None:
+                    cost_unknown = True
+                else:
+                    cost_total += est
+
+    return {
+        "reviews": reviews,
+        "approve": approve,
+        "reject": reject,
+        "undecided": undecided,
+        "adopted": adopted,
+        "names": names,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cost_usd": None if cost_unknown else round(cost_total, 6),
+    }
+
+
 def build_land_report(
     work_dir: Path,
     *,
@@ -276,7 +350,9 @@ def build_land_report(
     display_phase, filter_phase = _resolve_phase_filter(
         phase, work_dir=work_dir, plan_path=plan_path
     )
-    events = _read_land_events(_resolve_events_path_readonly(work_dir), filter_phase)
+    events_path = _resolve_events_path_readonly(work_dir)
+    events = _read_land_events(events_path, filter_phase)
+    intake = _build_intake_summary(events_path)
 
     grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for ev in events:
@@ -336,6 +412,7 @@ def build_land_report(
         "phase": display_phase,
         "tasks": tasks,
         "summary": summary,
+        "intake": intake,
     }
 
 
@@ -359,6 +436,15 @@ def format_land_report(report: dict[str, Any]) -> str:
             f"cost={_fmt_cost(s['cost_usd'])} gate={gate_label}"
         ),
     ]
+    intake = report.get("intake")
+    if isinstance(intake, dict) and (intake.get("reviews", 0) > 0 or intake.get("adopted", 0) > 0):
+        lines.append(
+            f"Intake: reviews={intake['reviews']} approve={intake['approve']} "
+            f"reject={intake['reject']} undecided={intake['undecided']} "
+            f"adopted={intake['adopted']} "
+            f"tokens={intake['input_tokens']}/{intake['output_tokens']} "
+            f"cost={_fmt_cost(intake['cost_usd'])}"
+        )
     tasks: list[dict[str, Any]] = report["tasks"]
     if not tasks:
         lines.append("(no land events recorded)")
