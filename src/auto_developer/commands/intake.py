@@ -16,7 +16,12 @@ def run_intake(ctx: CommandContext) -> int:
     payload: dict[str, Any]
     rc: int
     if subcmd == "start":
-        payload, rc = intake_start(ctx.work_dir, name=args.name, plan_path=args.plan)
+        payload, rc = intake_start(
+            ctx.work_dir,
+            name=args.name,
+            design=args.design,
+            plan_path=args.plan,
+        )
     elif subcmd == "approve":
         payload, rc = intake_approve(ctx.work_dir, name=args.name, plan_path=args.plan)
     elif subcmd == "check":

@@ -261,6 +261,7 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | Argument / Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
+| `--design DESIGN` | No | - | Final EGM design markdown file inside the workspace |
 
 #### `auto-dev intake approve`
 

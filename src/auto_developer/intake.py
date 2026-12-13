@@ -18,6 +18,7 @@ from auto_developer.checker_client import (
     CheckerClientError,
     call_anthropic_messages,
 )
+from auto_developer.compiler.outline import outline_design_file
 from auto_developer.land import resolve_land_api_key
 from auto_developer.metrics import MetricsLog
 from auto_developer.runner import parse_checker_decision, parse_checker_notes
@@ -39,6 +40,12 @@ INTAKE_REVIEW_PROMPT = """\
 利用者に聞かないと決められないことは、`QUESTION: <内容>` の行で 5 つまで書いてください。
 止めるほどではない指摘は、`NOTE: <内容>` の行で 10 行まで書いてください（判定行より前に書きます）。
 出力の最後の行には、判定行として「DECISION: APPROVE」または「DECISION: REJECT」のどちらか一方だけを単独で書いてください。"""
+
+INTAKE_DESIGN_REVIEW_ADDENDUM = """\
+設計書が正です。次の点も確かめてください:
+5. brief.md・SPEC.md・PLAN.md が設計書と食い違っていないか（設計書の判断を元に戻していないか）
+6. 設計書の要件・受け入れ条件・非機能要件・範囲外が SPEC.md に落ちずに入っているか
+7. 追記の節も設計書の一部として扱われているか"""
 
 _SCENARIO_ROW_RE = re.compile(r"^\s*\|\s*(S-\d+)\s*\|")
 _SPEC_REQ_LINE_RE = re.compile(r"^\s*-\s*\[\s*\]\s*\*\*([A-Z][A-Z0-9]*-\d+)\s+[^*]+\*\*")
@@ -142,16 +149,155 @@ def _read_strict_utf8(path: Path, label: str, errors: list[str]) -> str | None:
         return None
 
 
+def _read_design_record(design_json_path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Read design.json and validate path/sha256 strings; return (record, error_if_broken)."""
+    if not design_json_path.is_file():
+        return None, None
+    try:
+        data = json.loads(design_json_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None, "design.json is broken: unreadable or invalid JSON"
+    if not isinstance(data, dict):
+        return None, "design.json is broken: must be a JSON object"
+    raw_path = data.get("path")
+    raw_sha = data.get("sha256")
+    if not isinstance(raw_path, str) or not raw_path:
+        return None, "design.json is broken: path must be a non-empty string"
+    if not isinstance(raw_sha, str) or not raw_sha:
+        return None, "design.json is broken: sha256 must be a non-empty string"
+    return data, None
+
+
+def _prepare_design_record(
+    work_dir: Path,
+    design: Path,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Validate and outline --design before creating the intake directory (INTAKE-5)."""
+    resolved_root = work_dir.resolve()
+    candidate = design if design.is_absolute() else (resolved_root / design)
+    try:
+        resolved_design = candidate.resolve()
+    except (OSError, RuntimeError) as exc:
+        return None, {"status": "ERROR", "error": f"failed to resolve design path: {exc}"}
+    if not resolved_design.is_relative_to(resolved_root):
+        return None, {
+            "status": "ERROR",
+            "error": f"design path must be inside workspace: {design}",
+        }
+
+    outline_rc, outline_payload, outline_err = outline_design_file(
+        resolved_design, work_dir=resolved_root
+    )
+    if outline_rc == 3:
+        return None, {
+            "status": "DESIGN_IS_DRAFT",
+            "reasons": outline_payload.get("draft", {}).get("reasons", []),
+            "error": outline_err or "draft design document",
+        }
+    if outline_rc == 2:
+        return None, {
+            "status": "ERROR",
+            "error": outline_err or "failed to read design document",
+        }
+    if outline_rc == 1:
+        missing = outline_payload.get("missing", [])
+        return None, {
+            "status": "ERROR",
+            "error": f"design document missing required sections: {', '.join(missing)}",
+            "missing": missing,
+        }
+
+    rel_path = resolved_design.relative_to(resolved_root).as_posix()
+    record: dict[str, Any] = {
+        "path": rel_path,
+        "sha256": outline_payload["source"]["sha256"],
+        "sections": outline_payload["sections"],
+        "revisions": outline_payload["revisions"],
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    return record, None
+
+
+def _design_summary(record: dict[str, Any]) -> dict[str, Any]:
+    revisions = record.get("revisions")
+    rev_count = len(revisions) if isinstance(revisions, list) else 0
+    return {
+        "path": record["path"],
+        "sha256": record["sha256"],
+        "revisions_count": rev_count,
+    }
+
+
+def _check_design_binding(work_dir: Path, idir: Path, errors: list[str]) -> None:
+    design_json_path = idir / "design.json"
+    if not design_json_path.is_file():
+        return
+    record, err = _read_design_record(design_json_path)
+    if err is not None or record is None:
+        errors.append(err or "design.json is broken")
+        return
+    resolved_root = work_dir.resolve()
+    rel_path = str(record["path"])
+    expected_sha = str(record["sha256"])
+    target = (resolved_root / rel_path).resolve()
+    if not target.is_relative_to(resolved_root):
+        errors.append(f"design.json path escapes workspace: {rel_path}")
+        return
+    if not target.is_file():
+        errors.append(f"design document not found: {rel_path}")
+        return
+    try:
+        actual_sha = _sha256_file(target)
+    except OSError as exc:
+        errors.append(f"design document unreadable ({rel_path}): {exc}")
+        return
+    if actual_sha != expected_sha:
+        errors.append(f"design document changed after intake started: {rel_path}")
+
+
 def intake_start(
     work_dir: Path,
     *,
     name: str,
+    design: Path | None = None,
     plan_path: Path | None = None,
 ) -> tuple[dict[str, Any], int]:
-    """Initialize git (if needed), intake directories, and .gitignore entry (INTAKE-1 / INTAKE-4)."""
+    """Initialize git (if needed), intake directories, optional design.json, and .gitignore (INTAKE-1/4/5)."""
     err = _validate_name(name)
     if err is not None:
         return {"status": "ERROR", "error": err}, 2
+
+    idir = _intake_dir(work_dir, name)
+    design_json_path = idir / "design.json"
+    pending_design: dict[str, Any] | None = None
+    existing_design: dict[str, Any] | None = None
+
+    if design is not None:
+        pending_design, design_err = _prepare_design_record(work_dir, design)
+        if design_err is not None:
+            return design_err, 2
+        assert pending_design is not None
+        if design_json_path.is_file():
+            existing_design, existing_err = _read_design_record(design_json_path)
+            if existing_err is not None or existing_design is None:
+                return {
+                    "status": "ERROR",
+                    "error": existing_err or "existing design.json is broken",
+                }, 2
+            if (
+                existing_design["path"] != pending_design["path"]
+                or existing_design["sha256"] != pending_design["sha256"]
+            ):
+                return {
+                    "status": "ERROR",
+                    "error": (
+                        "intake already bound to a different or changed design document; "
+                        "start with a new --name"
+                    ),
+                }, 2
+            pending_design = None
+    elif design_json_path.is_file():
+        existing_design, _ = _read_design_record(design_json_path)
 
     if not _is_inside_git_work_tree(work_dir):
         proc = subprocess.run(
@@ -165,20 +311,40 @@ def intake_start(
             detail = (proc.stderr or proc.stdout).strip()
             return {"status": "ERROR", "error": f"git init failed: {detail}"}, 1
 
-    idir = _intake_dir(work_dir, name)
     draft_dir = idir / "draft"
     draft_dir.mkdir(parents=True, exist_ok=True)
     _ensure_gitignore_dev(work_dir)
-    _record_intake_event(work_dir, "intake_start", plan_path=plan_path, name=name)
 
-    return {
+    active_design = existing_design
+    if pending_design is not None:
+        design_json_path.write_text(
+            json.dumps(pending_design, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        active_design = pending_design
+
+    design_path_str = str(active_design["path"]) if active_design is not None else ""
+    design_sha_str = str(active_design["sha256"]) if active_design is not None else ""
+    _record_intake_event(
+        work_dir,
+        "intake_start",
+        plan_path=plan_path,
+        name=name,
+        design_path=design_path_str,
+        design_sha256=design_sha_str,
+    )
+
+    payload: dict[str, Any] = {
         "status": "STARTED",
         "name": name,
         "dir": str(idir),
         "brief": str(idir / "brief.md"),
         "draft_spec": str(draft_dir / "SPEC.md"),
         "draft_plan": str(draft_dir / "PLAN.md"),
-    }, 0
+    }
+    if active_design is not None:
+        payload["design"] = _design_summary(active_design)
+    return payload, 0
 
 
 def intake_approve(
@@ -418,6 +584,8 @@ def intake_check(work_dir: Path, *, name: str) -> tuple[dict[str, Any], int]:
     if plan_text is not None:
         _check_unresolved_markers("draft/PLAN.md", plan_text, errors)
 
+    _check_design_binding(work_dir, idir, errors)
+
     if errors:
         return {"status": "NG", "errors": errors}, 3
     return {"status": "OK", "errors": []}, 0
@@ -437,13 +605,26 @@ def _parse_intake_questions(output: str, limit: int = MAX_INTAKE_QUESTIONS) -> l
     return questions
 
 
-def _build_intake_review_prompt(brief_text: str, spec_text: str, plan_text: str) -> str:
-    return (
-        f"{INTAKE_REVIEW_PROMPT}\n\n"
+def _build_intake_review_prompt(
+    brief_text: str,
+    spec_text: str,
+    plan_text: str,
+    *,
+    design_path: str | None = None,
+    design_text: str | None = None,
+) -> str:
+    head = INTAKE_REVIEW_PROMPT
+    if design_path is not None and design_text is not None:
+        head = f"{head}\n\n{INTAKE_DESIGN_REVIEW_ADDENDUM}"
+    prompt = (
+        f"{head}\n\n"
         f"--- brief.md ---\n{brief_text}\n\n"
         f"--- SPEC.md ---\n{spec_text}\n\n"
         f"--- PLAN.md ---\n{plan_text}"
     )
+    if design_path is not None and design_text is not None:
+        prompt += f"\n\n--- design: {design_path} ---\n{design_text}"
+    return prompt
 
 
 def _read_latest_review(idir: Path) -> dict[str, Any] | None:
@@ -518,10 +699,20 @@ def intake_review(
     brief_bytes = brief_path.read_bytes()
     spec_bytes = spec_path.read_bytes()
     plan_bytes = plan_draft_path.read_bytes()
+    design_record, _ = _read_design_record(idir / "design.json")
+    design_path_val = ""
+    design_sha_val = ""
+    design_text_val: str | None = None
+    if design_record is not None:
+        design_path_val = str(design_record["path"])
+        design_sha_val = str(design_record["sha256"])
+        design_text_val = (work_dir.resolve() / design_path_val).read_text(encoding="utf-8")
     prompt_text = _build_intake_review_prompt(
         brief_bytes.decode("utf-8"),
         spec_bytes.decode("utf-8"),
         plan_bytes.decode("utf-8"),
+        design_path=design_path_val or None,
+        design_text=design_text_val,
     )
 
     try:
@@ -560,6 +751,8 @@ def intake_review(
         "spec_sha256": hashlib.sha256(spec_bytes).hexdigest(),
         "plan_sha256": hashlib.sha256(plan_bytes).hexdigest(),
         "output_sha256": hashlib.sha256(response_bytes).hexdigest(),
+        "design_path": design_path_val,
+        "design_sha256": design_sha_val,
         "reviewed_at": datetime.now(timezone.utc).isoformat(),
     }
     record_json = json.dumps(record, ensure_ascii=False, indent=2) + "\n"
