@@ -814,6 +814,12 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
     )
+    intake_start_parser.add_argument(
+        "--design",
+        type=Path,
+        default=None,
+        help="Final EGM design markdown file inside the workspace",
+    )
     intake_approve_parser = intake_subparsers.add_parser(
         "approve", help="Record approval of brief.md with an incrementing sequence number"
     )
