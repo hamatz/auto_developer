@@ -173,16 +173,16 @@ def decide(
                 "deny",
                 "Auto Developer: this command looks like it changes intake records.",
             )
-        if INTAKE_APPROVE_RE.search(cmd):
-            return (
-                "force_ask",
-                "Auto Developer: confirm only when the user approved the brief summary.",
-            )
         hits = _command_mentions(cmd, root)
         if hits and WRITE_LIKE_RE.search(cleaned):
             return (
                 "deny",
                 f"Auto Developer: this command looks like it changes the gate ({', '.join(hits)}).",
+            )
+        if INTAKE_APPROVE_RE.search(cmd):
+            return (
+                "force_ask",
+                "Auto Developer: confirm only when the user approved the brief summary.",
             )
         return "allow", ""
 
