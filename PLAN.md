@@ -76,7 +76,7 @@
 ## ステップ
 - [x] 1. `intake adopt`・`intake goal`（採用の条件、書くものとコミット、指示書）（Red: `intake adopt` がない）（INTAKE-6, INTAKE-7）
 - [x] 2. `land report` に受付の査読と採用を出す（Red: `land report` の JSON に `intake` がない）（RPT-22）
-- [ ] 3. プラグインに `ad-intake` と受付の守りを入れる（Red: `intake approve` が `allow` になる）（PLUG-4）
+- [x] 3. プラグインに `ad-intake` と受付の守りを入れる（Red: `intake approve` が `allow` になる）（PLUG-4）
 
 
 ## 止まっていること・判断待ち

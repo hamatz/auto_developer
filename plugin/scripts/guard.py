@@ -60,9 +60,26 @@ def _is_inside(path: Path, root: Path) -> bool:
         return False
 
 
+INTAKE_RECORD_FILES = frozenset({"approval.json", "review.json", "design.json"})
+INTAKE_RECORD_NAMES_RE = re.compile(r"(approval\.json|review\.json|design\.json|\breviews\b)")
+INTAKE_APPROVE_RE = re.compile(r"\bintake\s+approve\b")
+
+
 def _is_evidence_path(path: Path) -> bool:
     parts = path.parts
     return ".git" in parts and "nightly_evidence" in parts
+
+
+def _is_intake_record_path(path: Path) -> bool:
+    parts = path.parts
+    for i in range(len(parts) - 3):
+        if parts[i] == ".dev" and parts[i + 1] == "intake":
+            rest = parts[i + 3 :]
+            if len(rest) == 1 and rest[0] in INTAKE_RECORD_FILES:
+                return True
+            if len(rest) >= 1 and rest[0] == "reviews":
+                return True
+    return False
 
 
 def _command_mentions(cmd: str, plugin_root: Path) -> list[str]:
@@ -119,6 +136,11 @@ def decide(
                 "deny",
                 "Auto Developer: the API key file must not be read or changed by the agent.",
             )
+        if name in WRITE_TOOLS and _is_intake_record_path(target):
+            return (
+                "deny",
+                "Auto Developer: intake records are written only by auto-dev.",
+            )
         if name in WRITE_TOOLS and _is_inside(target, root):
             return (
                 "deny",
@@ -141,8 +163,22 @@ def decide(
                 "deny",
                 "Auto Developer: the API key file must not be read or changed by the agent.",
             )
-        hits = _command_mentions(cmd, root)
         cleaned = re.sub(r"\d?>&\d|&?\d?>\s*/dev/null", " ", cmd)
+        if (
+            ".dev/intake" in cmd
+            and INTAKE_RECORD_NAMES_RE.search(cmd)
+            and WRITE_LIKE_RE.search(cleaned)
+        ):
+            return (
+                "deny",
+                "Auto Developer: this command looks like it changes intake records.",
+            )
+        if INTAKE_APPROVE_RE.search(cmd):
+            return (
+                "force_ask",
+                "Auto Developer: confirm only when the user approved the brief summary.",
+            )
+        hits = _command_mentions(cmd, root)
         if hits and WRITE_LIKE_RE.search(cleaned):
             return (
                 "deny",
