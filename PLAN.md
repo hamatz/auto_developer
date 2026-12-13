@@ -80,7 +80,7 @@
 ## ステップ
 - [x] 1. 守りのフックで、止める判定をすべて先に、承認の確認を最後にする（Red: `intake approve` とプラグインの削除をつないだコマンドが確認になる）（PLUG-5）
 - [x] 2. 採用のやり直しで、検証スクリプトと雛形のテストをコミットに入れる（Red: やり直しの採用で `scripts/verify_local.sh` が未追跡のまま残る）（INTAKE-8）
-- [ ] 3. `ad-intake` の SKILL.md を、型と結果ごとの扱いを書いた文に直す（Red: SKILL.md の型を埋めても `intake check` が通らない）（PLUG-6）
+- [x] 3. `ad-intake` の SKILL.md を、型と結果ごとの扱いを書いた文に直す（Red: SKILL.md の型を埋めても `intake check` が通らない）（PLUG-6）
 
 
 ## 止まっていること・判断待ち
