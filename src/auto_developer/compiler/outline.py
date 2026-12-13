@@ -11,11 +11,15 @@ OUTLINE_OUTPUT_SCHEMA_VERSION = "auto-dev-outline/1"
 
 
 _HEADING_IR_MAP: tuple[tuple[str, str], ...] = (
+    ("rollout & acceptance criteria", "acceptance"),
+    ("non-functional requirements", "requirements"),
     ("detailed implementation plan", "steps"),
     ("architectural decisions", "decisions"),
     ("alternatives considered", "alternatives"),
     ("critical user journeys", "acceptance"),
+    ("acceptance criteria", "acceptance"),
     ("verification plan", "verification"),
+    ("open questions", "open_questions"),
     ("technical plan", "steps"),
     ("the problem", "purpose"),
     ("non-goals", "out_of_scope"),
@@ -25,6 +29,18 @@ _HEADING_IR_MAP: tuple[tuple[str, str], ...] = (
     ("goals", "requirements"),
     ("cuj", "acceptance"),
 )
+
+_REVISION_NOTES_RE = re.compile(r"\bnotes\s*\((\d{4}-\d{2}-\d{2})\)", re.IGNORECASE)
+_MD_LINK_RE = re.compile(r"\]\(\s*([^)\s#]+\.md)(?:#[^)]*)?\s*\)", re.IGNORECASE)
+_HEADER_STATUS_TABLE_RE = re.compile(
+    r"^\s*\|\s*\*?\*?status\*?\*?\s*\|\s*\*?\*?draft\*?\*?\s*\|",
+    re.IGNORECASE,
+)
+_HEADER_STATUS_BULLET_RE = re.compile(
+    r"^\s*[-*]\s+\*{0,2}status:?\*{0,2}:?\s+draft\b",
+    re.IGNORECASE,
+)
+_HEADER_STATUS_PLAIN_RE = re.compile(r"^\s*status\s*:\s*draft\b", re.IGNORECASE)
 
 
 _TRAILING_PAREN_RE = re.compile(r"(?:\s*(?:\([^)]*\)|（[^）]*）))+\s*$")
@@ -89,6 +105,41 @@ def _extract_headings(text_lines: list[str]) -> list[tuple[int, int, str]]:
     return headings
 
 
+def _extract_md_links(text: str) -> list[str]:
+    links: list[str] = []
+    for match in _MD_LINK_RE.finditer(text):
+        target = match.group(1).strip()
+        lowered = target.lower()
+        if lowered.startswith(("http://", "https://")):
+            continue
+        if target and target not in links:
+            links.append(target)
+    return links
+
+
+def _detect_draft(
+    doc_path: Path,
+    text_lines: list[str],
+    headings: list[tuple[int, int, str]],
+) -> dict[str, Any]:
+    reasons: list[str] = []
+    if doc_path.name.lower().startswith("design_draft"):
+        reasons.append("filename starts with 'design_draft'")
+
+    first_h2_line = next((line_no for line_no, level, _ in headings if level == 2), None)
+    header_end = (first_h2_line - 1) if first_h2_line is not None else len(text_lines)
+    for raw_line in text_lines[:header_end]:
+        line = raw_line.rstrip("\r\n")
+        if (
+            _HEADER_STATUS_TABLE_RE.match(line)
+            or _HEADER_STATUS_BULLET_RE.match(line)
+            or _HEADER_STATUS_PLAIN_RE.match(line)
+        ):
+            reasons.append("header Status is Draft")
+            break
+    return {"is_draft": bool(reasons), "reasons": reasons}
+
+
 def outline_design_file(
     doc_path: Path,
     work_dir: Path | None = None,
@@ -96,7 +147,7 @@ def outline_design_file(
     """Parse headings from a design markdown file and map them to IR elements.
 
     Returns (exit_code, json_payload, error_message).
-    Exit codes: 0 = all required sections found, 1 = missing required sections, 2 = unreadable.
+    Exit codes: 0 = ok, 1 = missing required sections, 2 = unreadable, 3 = draft design.
     """
     resolved_root = (work_dir or Path.cwd()).resolve()
     try:
@@ -124,6 +175,8 @@ def outline_design_file(
             "error": err,
             "source": {"path": display_path, "sha256": None},
             "sections": [],
+            "revisions": [],
+            "draft": {"is_draft": False, "reasons": []},
             "missing": [],
         }
         return 2, payload, err
@@ -131,8 +184,10 @@ def outline_design_file(
     file_sha = hashlib.sha256(raw_bytes).hexdigest()
     total_lines = len(byte_lines)
     headings = _extract_headings(text_lines)
+    draft = _detect_draft(doc_path, text_lines, headings)
 
     sections: list[dict[str, Any]] = []
+    revisions: list[dict[str, Any]] = []
     mapped_elements: set[str] = set()
     for idx, (start_line, level, title) in enumerate(headings):
         end_line = total_lines
@@ -142,6 +197,29 @@ def outline_design_file(
                 break
         slice_bytes = b"".join(byte_lines[start_line - 1 : end_line])
         section_sha = hashlib.sha256(slice_bytes).hexdigest()
+        rev_match = _REVISION_NOTES_RE.search(title) if level == 2 else None
+        if rev_match is not None:
+            sec_entry: dict[str, Any] = {
+                "level": level,
+                "title": title,
+                "ir_element": None,
+                "lines": [start_line, end_line],
+                "sha256": section_sha,
+                "revision": True,
+            }
+            sections.append(sec_entry)
+            section_text = "".join(text_lines[start_line - 1 : end_line])
+            revisions.append(
+                {
+                    "title": title,
+                    "date": rev_match.group(1),
+                    "lines": [start_line, end_line],
+                    "sha256": section_sha,
+                    "links": _extract_md_links(section_text),
+                }
+            )
+            continue
+
         ir_element = _map_heading_to_ir(title)
         if ir_element is not None:
             mapped_elements.add(ir_element)
@@ -169,8 +247,17 @@ def outline_design_file(
         "schema": OUTLINE_OUTPUT_SCHEMA_VERSION,
         "source": {"path": display_path, "sha256": file_sha},
         "sections": sections,
+        "revisions": revisions,
+        "draft": draft,
         "missing": missing,
     }
+    if draft["is_draft"]:
+        reasons_str = "; ".join(draft["reasons"])
+        return (
+            3,
+            payload,
+            f"draft design document ({reasons_str}); use the final product-named design document",
+        )
     exit_code = 1 if missing else 0
     return exit_code, payload, None
 
@@ -181,9 +268,20 @@ def format_outline_text(payload: dict[str, Any]) -> list[str]:
     lines = [f"Source: {src.get('path')} (sha256: {src.get('sha256')})"]
     for sec in payload.get("sections", []):
         start, end = sec["lines"]
-        target = sec["ir_element"] if sec["ir_element"] is not None else "(unmapped)"
+        if sec.get("revision"):
+            target = "(revision)"
+        elif sec["ir_element"] is not None:
+            target = sec["ir_element"]
+        else:
+            target = "(unmapped)"
         lines.append(
             f"L{start}-L{end} [H{sec['level']}] {sec['title']} -> {target} (sha256: {sec['sha256']})"
+        )
+    for rev in payload.get("revisions", []):
+        r_start, r_end = rev["lines"]
+        links_str = ", ".join(rev.get("links", [])) or "-"
+        lines.append(
+            f"REVISION: {rev['date']} L{r_start}-L{r_end} {rev['title']} (links: {links_str})"
         )
     for item in payload.get("missing", []):
         lines.append(f"MISSING: {item}")

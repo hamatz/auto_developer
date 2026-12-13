@@ -74,7 +74,7 @@
 
 ## ステップ
 - [x] 1. 受付の手直し（読めない文字は検査の誤り、`git rev-parse` で判定、壊れた承認の記録を拒む）（Red: `intake check` が読めない文字を通す）（INTAKE-4）
-- [ ] 2. `compile --outline` に節の対応・追記の節・下書きの見分けを足す（Red: `design_draft.md` が終了コード 0 で読める）（CMP-21）
+- [x] 2. `compile --outline` に節の対応・追記の節・下書きの見分けを足す（Red: `design_draft.md` が終了コード 0 で読める）（CMP-21）
 - [ ] 3. `auto-dev intake start --design`（設計書の記録、検査での照合、査読への同梱）（Red: `--design` がない）（INTAKE-5）
 
 
