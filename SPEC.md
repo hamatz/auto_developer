@@ -58,7 +58,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - **INV-9 担当範囲を越えない**: チームとして作業するとき、担当範囲（`owns`）外のファイルを変更した作業は確定させず隔離する。
 - **INV-10 判定は申告ではなく出力から**: 査読の判定は、Checker の出力そのものから機械的に読み取り、記録の後に出力・差分が変わっていないことを確定の直前に確かめる。エージェントが申告した判定だけでは、確定させない（GATE-5〜7）。
 - **INV-11 表示は記録から**: 状態の表示（`status`、ダッシュボード）は、Auto Developer 自身が書いた記録（イベントログ、Evidence と査読の記録、ジョブとチームの状態、Git）と計画ファイルから作る。エージェントが進み具合を自己申告で書いたファイルを、表示の元にしない。計画ファイルの完了の印は、記録と照らし合わせて示す。
-- **INV-12 Spec Compiler は契約を書かない**: Spec Compiler（`auto-dev compile`）は、SPEC.md・PLAN.md・`teams.json`・保護ファイルを作成・変更・削除しない。出力は標準出力（と、後のフェーズで加える `.dev/compile/` の下の下書き）だけとする。下書きを契約にするのは、人間が読んで承認し、人間がコミットしたときだけである。
+- **INV-12 Spec Compiler は契約を書かない。受付は、承認・検査・査読がそろったときだけ書く**: Spec Compiler（`auto-dev compile`）は、SPEC.md・PLAN.md・`teams.json`・保護ファイルを作成・変更・削除しない。出力は標準出力と `.dev/compile/` の下の下書きだけとする。下書きを契約にするのは、人間が読んで承認し、人間がコミットしたときだけである。受付（`auto-dev intake`）は、利用者の承認の記録（承認した要約のハッシュ）・決定的な検査・別系統のモデルの査読（APPROVE、来歴つき、今のファイルに対するもの）がそろったときだけ、`intake adopt` で、まだ SPEC.md・PLAN.md のないワークスペースに SPEC.md・PLAN.md を書いてコミットする（INTAKE-6）。すでにあるものは書き換えない。
 
 ## 4. 機能要件（実装済み）
 
@@ -973,6 +973,11 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **CMP-20 持ち物が指すパスの有無の判定（AUD-1018）**: `compile --emit` が「人間が判断すること」に並べる、持ち物が指すパスのうち作業ディレクトリにないもの（CMP-18）を、次のように判定する。
   - `review_docs`・`verify_script`: 通常のファイルがなければ、ないとする（ディレクトリは、ないとして扱う）。
   - スキルの `path`（チームの `skills` と、`maker`・`checker` の `skills`）: ファイルかディレクトリがあれば、あるとする（TEAM-36 は、スキルの `path` にディレクトリを許す）。
+- [x] **CMP-21 EGM の最終の設計書の読み取り（`compile --outline`）**:
+  - 節の対応を足す: `Open Questions` → `open_questions`、`Non-Functional Requirements` → `requirements`、`Rollout & Acceptance Criteria`・`Acceptance Criteria` → `acceptance`（見出しの先頭で比べる。今までの対応は変えない）。
+  - 追記の節: 見出しの深さ 2 で、題名に `Notes (YYYY-MM-DD)`（大文字小文字は問わない）を含む節は、追記として扱う（IR の要素には対応させない。節に `"revision": true`）。JSON の `revisions` に、題名・日付・行の範囲・SHA-256・節の中の `.md` へのリンク（`#` より後ろを除き、重ねず並べる）を出す。文字の出力では、対応の代わりに `(revision)` と、`REVISION: <日付> L<始め>-L<終わり> <題名> (links: …)` の行を出す。
+  - 下書きの見分け: ファイル名が `design_draft` で始まる（大文字小文字は問わない）か、最初の深さ 2 の見出しより前の行で `Status` の値が `Draft`（表・箇条書き・`Status: Draft` の書き方）なら、下書きとする。JSON の `draft`（`is_draft`・`reasons`）に出し、下書きなら終了コード 3（文字の出力では、標準エラーに `ERROR:` と「プロダクト名の最終の設計書を使う」旨）。`*Drafted with EGM*` の印は最終の設計書にも残るので、見分けに使わない。
+  - JSON の出力は、`revisions` と `draft` を足すだけで、今までの項目は変えない。
 
 ### 4.13 EVAL — Checker の評価
 
@@ -1078,36 +1083,44 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - 査読の履歴: 回ごとに `reviews/<番号>/`（1 から）に `review.txt`（応答の文字）と `review.json`（番号、判定（GATE-5 と同じ読み方。読めなければ `UNDECIDED`）、質問、NOTE（GATE-32 と同じ読み方）、そのときの承認の番号、依頼と応答のモデル、応答の ID、トークン数、brief・SPEC・PLAN と出力の SHA-256、時刻）を書く。受付の場所の直下の `review.json` は最新の写し。前の回は書き換えない。
   - 結果: 記録の中身を JSON で出し、APPROVE なら終了コード 0、それ以外は 4。`intake_review` のイベント（名前、番号、判定、質問の数、Checker のモデル、トークン数）を書く（INV-8）。
   - テストはネットワークを使わない（API の呼び出しを差し替える）。
-
-## 5. 次のリリース（v0.13.0）で追加する要件
-
-<!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計した（RPT-20）。Phase 115 は工場の外の受付の試し（experiments/p115）。Phase 116 で受付の中核を auto-dev の側に置いた（4.16 INTAKE）。Phase 117 で最終の設計書を受付の入口に足す。 -->
-
-### 5.1 Phase 117 — 最終の設計書から始める受付と、受付の手直し
-
-<!-- Spec Compiler（4.12 CMP）は、EGM の出力を入力にする前提で作った。v0.13 の受付（4.16 INTAKE）は対話だけを入口にしていたので、最終の設計書を入口に足す（人間、2026-12-13）。
-     正とする入力は、EGM のレビューのループを経てプロダクト名で置かれた最終の設計書。EGM の第 1 生成物の `design_draft.md` は入力にしない（レビューで補正された設計が元に戻る）。
-     追加要望は、最終の設計書への追記（日付つきの Notes の節）として届く。このフェーズでは追記の節を見分けて記録するところまで。追記だけを取り出して既存の SPEC への影響を調べるのは後のフェーズ。
-     採用（`intake adopt`）・`/goal` への指示書・プラグインへの組み込みも後のフェーズ。影響分析と設計の判断は docs/contracts/phase117.md を参照。 -->
-
-- [ ] **INTAKE-4 受付の手直し（AUD-1034・AUD-1035・壊れた承認の記録）**:
+- [x] **INTAKE-4 受付の手直し（AUD-1034・AUD-1035・壊れた承認の記録）**:
   - `intake check` は、brief・SPEC・PLAN の下書きを UTF-8 として厳密に読み、読めないバイトがあれば `<ファイル>: not valid UTF-8 (byte offset <位置>)` の誤りにする（置き換えて読まない）。そのため、`intake review` が読めない文字で落ちることはない（検査が通らなければ何も呼ばずに終了コード 3）。
   - `intake start` は、作業ディレクトリが Git の作業ツリーの中かを `git rev-parse --is-inside-work-tree` で確かめ、中でなければ `git init -b main` する（既存のリポジトリのサブフォルダでは、入れ子のリポジトリを作らない）。
   - 承認の記録 `approval.json` が、読めない・JSON のオブジェクトでない・`seq` が 1 以上の整数でない（真偽値も不可）・`brief_sha256` が文字列でない、のどれかなら「壊れている」とする。`intake approve` は、壊れた記録があれば書き換えずに終了コード 2（`approval record is broken`）。番号を 1 に戻さない（質問の縛りが外れないように）。`intake check` は、壊れた記録を `approval.json is broken` の誤りにする。`intake review` の質問の縛りは、壊れていない記録の番号で比べる。
-- [ ] **CMP-21 EGM の最終の設計書の読み取り（`compile --outline`）**:
-  - 節の対応を足す: `Open Questions` → `open_questions`、`Non-Functional Requirements` → `requirements`、`Rollout & Acceptance Criteria`・`Acceptance Criteria` → `acceptance`（見出しの先頭で比べる。今までの対応は変えない）。
-  - 追記の節: 見出しの深さ 2 で、題名に `Notes (YYYY-MM-DD)`（大文字小文字は問わない）を含む節は、追記として扱う（IR の要素には対応させない。節に `"revision": true`）。JSON の `revisions` に、題名・日付・行の範囲・SHA-256・節の中の `.md` へのリンク（`#` より後ろを除き、重ねず並べる）を出す。文字の出力では、対応の代わりに `(revision)` と、`REVISION: <日付> L<始め>-L<終わり> <題名> (links: …)` の行を出す。
-  - 下書きの見分け: ファイル名が `design_draft` で始まる（大文字小文字は問わない）か、最初の深さ 2 の見出しより前の行で `Status` の値が `Draft`（表・箇条書き・`Status: Draft` の書き方）なら、下書きとする。JSON の `draft`（`is_draft`・`reasons`）に出し、下書きなら終了コード 3（文字の出力では、標準エラーに `ERROR:` と「プロダクト名の最終の設計書を使う」旨）。`*Drafted with EGM*` の印は最終の設計書にも残るので、見分けに使わない。
-  - JSON の出力は、`revisions` と `draft` を足すだけで、今までの項目は変えない。
-- [ ] **INTAKE-5 最終の設計書から始める受付（`auto-dev intake start --design <パス>`）**:
+- [x] **INTAKE-5 最終の設計書から始める受付（`auto-dev intake start --design <パス>`）**:
   - `--design` は作業ディレクトリの中のファイル（相対なら作業ディレクトリから）。外なら終了コード 2。`compile --outline`（CMP-21）で読み、下書きなら `DESIGN_IS_DRAFT`（理由の一覧）、読めなければ `ERROR`、必要な節（Goals・CUJ・Verification Plan・Technical Plan か Detailed Implementation Plan）が欠けていれば `ERROR`（欠けた節の一覧）で、どれも終了コード 2。このとき受付の場所を作らない。
   - 読めたら、受付の場所に `design.json`（作業ディレクトリからの相対パス、ファイルの SHA-256、節の一覧（題名・深さ・対応・行の範囲・SHA-256）、追記の一覧、時刻）を書く。同じ名前の受付に、同じパス・同じハッシュの設計書なら何も変えずに終了コード 0。別の設計書か、変わった設計書なら終了コード 2（別の名前で始め直す）。`--design` なしの `start` は、記録があればそのまま残す。
   - `start` の結果の JSON に `design`（パス、SHA-256、追記の数）を足す。`intake_start` のイベントに `design_path`・`design_sha256`（設計書がなければ空）を足す。
   - `intake check`: `design.json` があれば、壊れていない（`path`・`sha256` が文字列）、設計書がある、ハッシュが同じ、を確かめる（違えば「受付を始めた後に設計書が変わった」の誤り）。
   - `intake review`: `design.json` があれば、依頼の文に「設計書が正。brief・SPEC・PLAN が設計書と食い違っていないか（設計書の判断を元に戻していないか）、設計書の要件・受け入れ条件・非機能要件・範囲外が SPEC に落ちずに入っているか、追記の節も設計書の一部」を足し、`--- design: <パス> ---` と設計書の中身を渡す。査読の記録に `design_path`・`design_sha256` を足す（設計書がなければ空）。設計書のない受付の依頼の文は変えない。
 
-各要件の処理は `src/auto_developer/intake.py`・`src/auto_developer/compiler/outline.py` に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
+## 5. 次のリリース（v0.13.0）で追加する要件
+
+<!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
+     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計した（RPT-20）。Phase 115 は工場の外の受付の試し（experiments/p115）。Phase 116 で受付の中核を auto-dev の側に置き（4.16 INTAKE）、Phase 117 で最終の設計書を受付の入口に足した（CMP-21・INTAKE-5）。Phase 118 で受付の採用とプラグインへの組み込み。 -->
+
+### 5.1 Phase 118 — 受付の採用と、プラグインへの組み込み
+
+<!-- 受付から App の `/goal` までを一周つなぐ（人間、2026-12-13）。Phase 115 の工場の外の試し（experiments/p115）の adopt・goal・フックを、auto-dev の側とプラグインに置く。
+     INV-12 は、受付について「承認・検査・査読がそろったときだけ書く」形に改めた（準備のコミット）。
+     追記からの入口（追加要望）は後のフェーズ。影響分析と設計の判断は docs/contracts/phase118.md を参照。 -->
+
+- [ ] **INTAKE-6 受付の採用（`auto-dev intake adopt --name <名前>`）**: 名前の誤り・始めていない受付は終了コード 2。
+  - 採用の条件（どれかが欠ければ、何も書かずに `NOT_ADOPTED` と誤りの一覧で終了コード 3）: 受付の検査（INTAKE-2・INTAKE-5）が通る。最新の査読（受付の場所の直下の `review.json`）があり、判定が `APPROVE`。その査読の承認の番号が今の承認の番号と同じ（査読の後に承認し直していない）。査読の記録の brief・SPEC・PLAN の SHA-256 が今のファイルと同じ。設計書の SHA-256 が `design.json` と同じ（設計書のない受付では、どちらも空）。`reviews/<番号>/review.txt` があり、その SHA-256 が記録と同じ。応答のモデルの系統が分かり（INV-6 の見分け方）、依頼のモデルの系統と同じ。
+  - ワークスペースに SPEC.md か PLAN.md があり、下書きと中身が違えば、何も書かずに `ALREADY_EXISTS` で終了コード 2（受付は新しいプロジェクトのため。同じ中身なら、やり直しとして続ける）。
+  - 書くもの: SPEC.md・PLAN.md（下書きの写し）、`scripts/verify_local.sh`（なければ。`auto-dev init` の雛形で、Red-First の確認を `enforce` にしたもの。実行できるようにする）、`tests/test_smoke.py`（`tests/` がなければ。`init` の雛形）、`.gitignore` の Auto Developer の行（`init` と同じ）、`docs/intake/<名前>/` に brief.md・approval.json・review.json・review.txt（最新の査読の出力）・design.json（あれば）。
+  - 書いたものだけを `git add` し、それだけをコミットする（メッセージは `受付: <名前>（承認 <番号>・brief <SHA-256 の先頭 12 文字>、査読 <応答の ID>）`）。コミットするものがなければ（やり直しで、すでにコミット済み）コミットしない。git の誤りは終了コード 1。
+  - 結果: JSON（`status` が `ADOPTED`、`commit`（HEAD）、`files`、`steps`（PLAN のステップの数））で終了コード 0。`intake_adopt` のイベント（名前、コミット、承認と査読の番号、ステップの数、設計書のパス）を書く（INV-8）。
+- [ ] **INTAKE-7 `/goal` への指示書（`auto-dev intake goal --name <名前>`）**: 採用の後に、Antigravity の `/goal` に渡す文を出す。
+  - `docs/intake/<名前>/review.json`・SPEC.md・PLAN.md がそろい、SPEC.md の SHA-256 が採用した査読の記録の `spec_sha256` と同じでなければ、`NOT_ADOPTED` で終了コード 3。
+  - 結果: JSON（`status` が `OK`、`goal`（文）、`steps_total`・`steps_open`（PLAN の `- [ ]`・`- [x]` のステップの数と、そのうち `- [ ]` の数））で終了コード 0。文は、PLAN.md の未完了のステップを ad-land スキルの手順で 1 つずつ実装する（`land begin` で始め `land finish` で終える）、`land begin` が `ALL_DONE` を返したら完了、`HALTED`・`NO_API_KEY`・人間の判断を求める結果が出たら止めて利用者の言葉で報告する、SPEC.md・`scripts/verify_local.sh`・`tests/immunity/` は変えない、を含む。
+- [ ] **RPT-22 `land report` に受付を出す**: `land report`（RPT-20）は、イベントの記録の `intake_review`・`intake_adopt` を、フェーズで絞らずに（受付はフェーズの前のため）集計し、JSON の `intake`（`reviews`・`approve`・`reject`・`undecided`（どちらでもない判定）・`adopted`・`names`（受付の名前を重ねず並べる）・`input_tokens`・`output_tokens`・`cost_usd`（RPT-21 の単価。分からないモデルが 1 つでもあれば空））に出す。文字の出力では、査読か採用が 1 つ以上あるときだけ、`Intake: reviews=… approve=… reject=… undecided=… adopted=… tokens=…/… cost=…` の行を足す。着地の集計（`summary`）は変えない。
+- [ ] **PLUG-4 プラグインに受付を入れる**: `plugin/` に受付のスキルと守りを足す（PLUG-1 の組み立てに、そのまま入る）。
+  - スキル `ad-intake`: `scripts/auto_dev.py`（`ad-land` と同じく同梱の `lib` で auto-dev を動かす）と `SKILL.md`。`SKILL.md` は、入口の選び方（EGM の最終の設計書なら `intake start --design`、`design_draft.md` は使わない、`DESIGN_IS_DRAFT` のときは最終の設計書を求める。設計書がなければ対話）、設計書の読み方（日付つきの `Notes (YYYY-MM-DD)` の節も読む、設計書が正）、brief の形、承認（App の確認が利用者の承認）、下書きの形（題名と Red の 60 文字）、検査、査読の結果ごとにすること（`QUESTIONS_PENDING` のときは質問を利用者に回す、質問の答えで brief が変われば承認し直す）、採用、`intake goal` と新しい会話での `/goal`、守ること（鍵を読まない、受付の記録を書かない、利用者の代わりに承認しない）を書く。
+  - 守りのフック（PLUG-2 の `guard.py`）: `run_command` のコマンドに `intake approve` を含めば `{"decision": "force_ask", "reason": ...}`（App が必ず利用者に確認を出す）。`write_file`・`edit_file` で、パスが `.dev/intake/<名前>/` の直下の `approval.json`・`review.json`・`design.json`、または `.dev/intake/<名前>/reviews/` の下なら `deny`。`run_command` で、コマンドが `.dev/intake` とそれらの名前（か `reviews`）に触れ、書き込みに見える操作（PLUG-2 と同じ）を含めば `deny`（`intake approve` の確認より先に判定する）。鍵のファイルの判定（PLUG-2）が先。
+  - `plugin.json` の説明と提案の文、`README.md` に受付を足す。
+
+各要件の処理は `src/auto_developer/intake_adopt.py`（INTAKE-6・7）・`src/auto_developer/land_report.py`（RPT-22）に置き、`src/auto_developer/commands/` には呼び出しだけを置く（DX-23）。`docs/cli.md` を作り直す（DX-4）。
 
 ## 6. スコープ外
 
