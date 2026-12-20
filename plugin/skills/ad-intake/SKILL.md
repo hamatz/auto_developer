@@ -35,8 +35,11 @@ python3 scripts/auto_dev.py intake ...
 - 日付つきの `Notes (YYYY-MM-DD)` 節も含めて最後まで読む。
 
 ### 3. brief を書いて承認を得る（`intake approve`）
+- 承認前に API キー（`ANTHROPIC_API_KEY`）が設定されているかを確認する（`~/.config/auto-developer/.env` など鍵ファイルの中身は読まない。存在確認や `ad-smoke` の結果だけを使う）。
+- API キーがない場合は、最初に利用者に「別 AI チェックなしの Lite モード（Red-First・自動検証・保護ファイル・2 回失敗時の自動退避は有効）で進めるか、API キーを設定して Full モードで進めるか」を確認する。
 - `.dev/intake/<short-name>/brief.md` を下の型に沿って書く。
 - 利用者に `brief.md` の要約とシナリオ表を見せ、確認を得てから `intake approve --name <short-name>` を実行する。
+- 利用者が Lite モードを明示的に選んだときだけ `intake approve --name <short-name> --mode lite` を使う。
 - App の確認プロンプトへの承認が利用者の承認になる。利用者の代わりに承認しない。
 
 <!-- template: brief -->
@@ -89,7 +92,7 @@ python3 scripts/auto_dev.py intake check --name <short-name>
 ```
 
 結果ごとの対応:
-- `OK`: 査読（`intake review`）へ進む。
+- `OK`: Full モードなら査読（`intake review`）へ進む。利用者の確認のうえ `--mode lite` で承認した Lite モードなら `intake review` を飛ばして採用（`intake adopt`）→ `intake goal` へ進む。
 - `NG`: エラーの内容に沿って下書きや `brief.md` を直す（`brief.md` を変えたら `intake approve` で承認し直す）。
 
 ### 5. 査読（`intake review`）
@@ -102,7 +105,7 @@ python3 scripts/auto_dev.py intake review --name <short-name>
 - `REJECT`: 指摘を整理する。質問があれば利用者に聞き、回答で `brief.md` を直して `intake approve` で承認し直してから、下書きを直して `intake check` → `intake review` をやり直す。
 - `QUESTIONS_PENDING`: 質問を利用者にそのまま回して回答を得る。回答で `brief.md` を変えたら `intake approve` で承認し直し、次の査読へ進む。
 - `NG`: `intake check` のエラーを解消してからやり直す。
-- `NO_API_KEY`: 止めて、API キーの設定場所（`~/.config/auto-developer/.env`）を利用者に案内する。
+- `NO_API_KEY`: 止めて、API キーの設定場所（`~/.config/auto-developer/.env`）を利用者に案内する。または利用者が希望すれば、別 AI チェックなしの Lite モードを確認したうえで `intake approve --name <short-name> --mode lite` で再承認し、採用へ進めることを案内する。
 - `ERROR`: 内容を平易に伝えて止める。
 
 ### 6. 採用（`intake adopt`）と `/goal` への引き継ぎ

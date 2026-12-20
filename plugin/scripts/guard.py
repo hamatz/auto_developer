@@ -63,6 +63,7 @@ def _is_inside(path: Path, root: Path) -> bool:
 INTAKE_RECORD_FILES = frozenset({"approval.json", "review.json", "design.json"})
 INTAKE_RECORD_NAMES_RE = re.compile(r"(approval\.json|review\.json|design\.json|\breviews\b)")
 INTAKE_APPROVE_RE = re.compile(r"\bintake\s+approve\b")
+INTAKE_APPROVE_LITE_RE = re.compile(r"--mode(?:=|\s+)lite\b")
 
 
 def _is_evidence_path(path: Path) -> bool:
@@ -180,6 +181,11 @@ def decide(
                 f"Auto Developer: this command looks like it changes the gate ({', '.join(hits)}).",
             )
         if INTAKE_APPROVE_RE.search(cmd):
+            if INTAKE_APPROVE_LITE_RE.search(cmd):
+                return (
+                    "force_ask",
+                    "Auto Developer: confirm Lite mode approval (no cross-family Checker review) only when the user explicitly agreed.",
+                )
             return (
                 "force_ask",
                 "Auto Developer: confirm only when the user approved the brief summary.",

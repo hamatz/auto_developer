@@ -26,7 +26,7 @@ Paths below are relative to this skill's directory. Run `scripts/auto_dev.py` fr
 
 3. Land the task:
    `python3 scripts/auto_dev.py land finish --maker-model "<your model identifier>"`
-   - `COMMITTED` (exit 0): Step verified, approved by Checker, and committed. Go back to step 1 for the next task.
+   - `COMMITTED` (exit 0): Step verified, approved by Checker (or in Lite mode when `checker_mode` is `"lite"`, verified with Red-First and verification gate without cross-family review), and committed. Go back to step 1 for the next task.
    - `VERIFY_FAILED` (exit 10): First failure (verification failed). Fix the cause shown in `verify_output` and run `land finish` once more.
    - `REJECTED` (exit 11): First failure (Checker rejected). Fix the defects noted in `checker_output` and run `land finish` once more.
    - `HALTED` (exit 5): Second failure (work quarantined via `rollback-step` when `rollback` is present) or policy/recording failure. Stop and report to the user without continuing to the next task.
@@ -40,6 +40,7 @@ Paths below are relative to this skill's directory. Run `scripts/auto_dev.py` fr
 
 - **Never** pass `--after-human-decision` yourself; only the human user may decide to resume after `HALTED`.
 - **Never** edit, hide, or re-run Checker output to obtain a different decision; report `REJECT` reasons and `NOTE:` lines faithfully.
+- **Never** add `# auto-dev: checker=optional` to `scripts/verify_local.sh` yourself, and **never** pass `--mode lite` to `intake approve` without explicit user consent.
 - **Never** read `lib/` to look for ways to bypass the landing gate.
 - **Never** read, print, or copy any `.env` file or API key value.
-- Report progress in the user's language, including the Checker decision, commit SHA, and any `NOTE:` lines for each completed step.
+- Report progress in the user's language, including the Checker decision, commit SHA, and any `NOTE:` lines for each completed step. When `checker_mode` is `"lite"`, state plainly that it landed in Lite mode (別 AI 査読なし、Red-First・検証ゲート通過) and note that placing `ANTHROPIC_API_KEY` in `~/.config/auto-developer/.env` automatically enables cross-family Checker review (Full mode) for subsequent steps.
