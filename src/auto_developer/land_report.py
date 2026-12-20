@@ -157,11 +157,13 @@ def _aggregate_task(
     events: list[dict[str, Any]],
     *,
     task_phase: str | None = None,
-) -> tuple[dict[str, Any], float | None, float | None]:
+) -> tuple[dict[str, Any], float | None, float | None, str | None]:
     title: str | None = None
     statuses: list[str] = []
     decisions: list[str] = []
     provenances: list[str] = []
+    checker_modes: list[str] = []
+    last_committed_checker_mode: str | None = None
     gate_hashes: list[str] = []
     first_begin_ts: float | None = None
     min_ts: float | None = None
@@ -198,6 +200,10 @@ def _aggregate_task(
         status = ev.get("status")
         if isinstance(status, str) and status:
             statuses.append(status)
+        raw_cm = ev.get("checker_mode")
+        _append_unique(checker_modes, raw_cm)
+        if status == "COMMITTED":
+            last_committed_checker_mode = raw_cm if isinstance(raw_cm, str) else None
         failures_val = _as_int(ev.get("failures"))
         if failures_val is not None:
             recorded_failures.append(failures_val)
@@ -255,6 +261,7 @@ def _aggregate_task(
         "failures": failures,
         "decisions": decisions,
         "provenances": provenances,
+        "checker_modes": checker_modes,
         "notes_count": notes_count,
         "note_confirmations_count": note_confirmations_count,
         "input_tokens": input_tokens,
@@ -263,16 +270,17 @@ def _aggregate_task(
         "gate_hashes": gate_hashes,
         "gate_consistent": len(gate_hashes) <= 1,
     }
-    return task_row, min_ts, max_ts
+    return task_row, min_ts, max_ts, last_committed_checker_mode
 
 
 def _build_intake_summary(events_path: Path) -> dict[str, Any]:
-    """Aggregate `intake_review` and `intake_adopt` events across all phases (RPT-22)."""
+    """Aggregate `intake_review` and `intake_adopt` events across all phases (RPT-22/23)."""
     reviews = 0
     approve = 0
     reject = 0
     undecided = 0
     adopted = 0
+    adopted_lite = 0
     names: list[str] = []
     input_tokens = 0
     output_tokens = 0
@@ -300,6 +308,8 @@ def _build_intake_summary(events_path: Path) -> dict[str, Any]:
             _append_unique(names, ev.get("name"))
             if ev_name == "intake_adopt":
                 adopted += 1
+                if ev.get("mode") == "lite":
+                    adopted_lite += 1
                 continue
             reviews += 1
             decision = ev.get("decision")
@@ -333,6 +343,7 @@ def _build_intake_summary(events_path: Path) -> dict[str, Any]:
         "reject": reject,
         "undecided": undecided,
         "adopted": adopted,
+        "adopted_lite": adopted_lite,
         "names": names,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
@@ -371,10 +382,15 @@ def build_land_report(
     summary_hashes: list[str] = []
     cost_sum = 0.0
     any_unknown_cost = False
+    lite_commits = 0
 
     for (ev_phase, tid), task_events in grouped.items():
-        row, min_ts, max_ts = _aggregate_task(tid, task_events, task_phase=ev_phase)
+        row, min_ts, max_ts, last_committed_mode = _aggregate_task(
+            tid, task_events, task_phase=ev_phase
+        )
         tasks.append(row)
+        if row["last_status"] == "COMMITTED" and last_committed_mode == "lite":
+            lite_commits += 1
         if min_ts is not None:
             global_min_ts = min_ts if global_min_ts is None else min(global_min_ts, min_ts)
         if max_ts is not None:
@@ -394,6 +410,7 @@ def build_land_report(
     summary: dict[str, Any] = {
         "tasks_total": len(tasks),
         "committed": sum(1 for t in tasks if t["last_status"] == "COMMITTED"),
+        "lite_commits": lite_commits,
         "halted": sum(1 for t in tasks if t["last_status"] == "HALTED"),
         "first_pass": sum(
             1 for t in tasks if t["finish_count"] == 1 and t["last_status"] == "COMMITTED"
@@ -424,11 +441,12 @@ def format_land_report(report: dict[str, Any]) -> str:
     """Format `build_land_report` output as human-readable text."""
     s = report["summary"]
     gate_label = "ok" if s["gate_consistent"] else "MISMATCH"
+    summary_lite = f" lite={s['lite_commits']}" if s.get("lite_commits", 0) > 0 else ""
     lines = [
         f"Land Report ({report['phase']})",
         (
             f"Summary: tasks={s['tasks_total']} committed={s['committed']} halted={s['halted']} "
-            f"first_pass={s['first_pass']} finishes={s['finish_count']} wall={s['wall_sec']}s"
+            f"first_pass={s['first_pass']} finishes={s['finish_count']} wall={s['wall_sec']}s{summary_lite}"
         ),
         (
             f"Notes/Tokens: notes={s['notes_count']} confirmations={s['note_confirmations_count']} "
@@ -438,12 +456,13 @@ def format_land_report(report: dict[str, Any]) -> str:
     ]
     intake = report.get("intake")
     if isinstance(intake, dict) and (intake.get("reviews", 0) > 0 or intake.get("adopted", 0) > 0):
+        intake_lite = f" lite={intake['adopted_lite']}" if intake.get("adopted_lite", 0) > 0 else ""
         lines.append(
             f"Intake: reviews={intake['reviews']} approve={intake['approve']} "
             f"reject={intake['reject']} undecided={intake['undecided']} "
             f"adopted={intake['adopted']} "
             f"tokens={intake['input_tokens']}/{intake['output_tokens']} "
-            f"cost={_fmt_cost(intake['cost_usd'])}"
+            f"cost={_fmt_cost(intake['cost_usd'])}{intake_lite}"
         )
     tasks: list[dict[str, Any]] = report["tasks"]
     if not tasks:

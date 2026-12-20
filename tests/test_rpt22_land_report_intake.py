@@ -76,6 +76,7 @@ class TestRpt22LandReportIntake(unittest.TestCase):
                     "reject": 0,
                     "undecided": 0,
                     "adopted": 0,
+                    "adopted_lite": 0,
                     "names": [],
                     "input_tokens": 0,
                     "output_tokens": 0,
