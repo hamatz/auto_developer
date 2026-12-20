@@ -444,7 +444,20 @@ def build_parser() -> argparse.ArgumentParser:
     commit_parser.add_argument("--task-id", type=str, required=True, help="Task ID to commit")
     commit_parser.add_argument("--checkpoint", type=str, default=None, help="Optional checkpoint commit hash to verify")
     commit_parser.add_argument("--maker-model", type=str, required=True, help="Model identifier for Maker")
-    commit_parser.add_argument("--checker-model", type=str, required=True, help="Model identifier for Checker")
+    commit_parser.add_argument(
+        "--checker-model",
+        type=str,
+        required=False,
+        default=None,
+        help="Model identifier for Checker (required in full mode)",
+    )
+    commit_parser.add_argument(
+        "--checker-mode",
+        type=str,
+        choices=("full", "lite"),
+        default="full",
+        help="Checker mode: full (default, cross-family review required) or lite (only when '# auto-dev: checker=optional')",
+    )
     commit_parser.add_argument("--maker-family", type=str, default=None, help="Explicit model family for Maker")
     commit_parser.add_argument("--checker-family", type=str, default=None, help="Explicit model family for Checker")
     commit_parser.add_argument(

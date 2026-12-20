@@ -18,7 +18,7 @@ from auto_developer.checker_client import run_checker
 from auto_developer.manifest import ManifestValidationError, resolve_team_context
 from auto_developer.metrics import MetricsLog
 from auto_developer.runner import parse_checker_decision, split_checker_notes
-from auto_developer.verifier import is_red_first_task
+from auto_developer.verifier import is_red_first_task, resolve_checker_mode
 
 MAX_LAND_FAILURES = 2  # INV-4
 
@@ -136,6 +136,20 @@ def resolve_land_api_key(work_dir: Path) -> str | None:
     return _read_anthropic_key_from_dotenv(user_env) or _read_anthropic_key_from_dotenv(
         work_dir / ".env"
     )
+
+
+def _resolve_land_checker_config(
+    work_dir: Path,
+    verify_script: Path | None,
+) -> tuple[str | None, str | None, str | None]:
+    """Return (checker_directive_mode, api_key, error_msg) for landing (LAND-8)."""
+    verify_script_path = verify_script or (work_dir / "scripts" / "verify_local.sh")
+    try:
+        cfg_mode = resolve_checker_mode(verify_script_path)
+    except ValueError as exc:
+        return None, None, str(exc)
+    api_key = resolve_land_api_key(work_dir)
+    return cfg_mode, api_key, None
 
 
 def _is_team_worktree(work_dir: Path) -> bool:
@@ -281,8 +295,9 @@ def _record_land_finish_event(
     commit: str | None = None,
     elapsed_sec: float | None = None,
     review_fields: dict[str, Any] | None = None,
+    checker_mode: str | None = None,
 ) -> None:
-    """Record a `land_finish` event with consistent fields (LAND-3 / INV-8)."""
+    """Record a `land_finish` event with consistent fields (LAND-3 / INV-8 / LAND-8)."""
     fields: dict[str, Any] = {
         "status": status,
         "task_id": task_id,
@@ -295,6 +310,8 @@ def _record_land_finish_event(
         fields["commit"] = commit
     if elapsed_sec is not None:
         fields["elapsed_sec"] = elapsed_sec
+    if checker_mode is not None:
+        fields["checker_mode"] = checker_mode
     if review_fields:
         fields.update(review_fields)
     _record_land_event(work_dir, "land_finish", plan_path=plan_path, **fields)
@@ -314,9 +331,10 @@ def land_begin(
     work_dir: Path,
     *,
     plan_path: Path | None = None,
+    verify_script: Path | None = None,
     after_human_decision: bool = False,
 ) -> tuple[dict[str, Any], int]:
-    """Run pre-flight, remember the next task and checkpoint, and record land_begin (LAND-2)."""
+    """Run pre-flight, remember the next task and checkpoint, and record land_begin (LAND-2/8)."""
     gate_sha = compute_gate_sha256()
     if _resolve_git_dir(work_dir) is None:
         return {
@@ -330,6 +348,15 @@ def land_begin(
             "detail": "Team worktree is not supported by auto-dev land",
             "gate_sha256": gate_sha,
         }, 2
+
+    cfg_mode, api_key, cfg_err = _resolve_land_checker_config(work_dir, verify_script)
+    if cfg_err is not None:
+        return {
+            "status": "ERROR",
+            "error": cfg_err,
+            "gate_sha256": gate_sha,
+        }, 2
+    effective_checker_mode = "lite" if (not api_key and cfg_mode == "optional") else "full"
 
     try:
         state = load_land_state(work_dir)
@@ -360,6 +387,7 @@ def land_begin(
             "task_id": state["task_id"],
             "title": state.get("title"),
             "checkpoint": state.get("checkpoint"),
+            "checker_mode": effective_checker_mode,
             "gate_sha256": gate_sha,
         }, 0
 
@@ -432,6 +460,7 @@ def land_begin(
         "title": title,
         "checkpoint": checkpoint,
         "red_first": red_first,
+        "checker_mode": effective_checker_mode,
         "gate_sha256": gate_sha,
     }, 0
 
@@ -448,6 +477,7 @@ def _halt_land(
     verify_script: Path | None,
     gate_sha256: str,
     review_fields: dict[str, Any] | None = None,
+    checker_mode: str | None = None,
 ) -> tuple[dict[str, Any], int]:
     """Optionally quarantine work via rollback-step, mark state halted, and return exit 5."""
     rb_info: dict[str, Any] | None = None
@@ -478,6 +508,7 @@ def _halt_land(
         gate_sha256=gate_sha256,
         gate_sha256_at_begin=state.get("gate_sha256"),
         review_fields=review_fields,
+        checker_mode=checker_mode,
     )
     return {
         "status": "HALTED",
@@ -732,8 +763,10 @@ def land_finish(
             "gate_sha256": gate_sha,
         }, 5
 
-    api_key = resolve_land_api_key(work_dir)
-    if not api_key:
+    cfg_mode, api_key, cfg_err = _resolve_land_checker_config(work_dir, verify_script)
+    if cfg_err is not None:
+        return {"status": "ERROR", "error": cfg_err, "gate_sha256": gate_sha}, 2
+    if not api_key and cfg_mode != "optional":
         _record_land_finish_event(
             work_dir,
             plan_path=plan_path,
@@ -748,6 +781,9 @@ def land_finish(
             "error": "ANTHROPIC_API_KEY is not set in environment, ~/.config/auto-developer/.env, or .env",
             "gate_sha256": gate_sha,
         }, 2
+
+    use_lite = (not api_key) and (cfg_mode == "optional")
+    effective_mode = "lite" if use_lite else "full"
 
     t0 = time.time()
     checkpoint = str(state["checkpoint"])
@@ -782,6 +818,7 @@ def land_finish(
                 spec_path=spec_path,
                 verify_script=verify_script,
                 gate_sha256=gate_sha,
+                checker_mode=effective_mode,
             )
         if failures >= MAX_LAND_FAILURES:
             return _halt_land(
@@ -794,6 +831,7 @@ def land_finish(
                 spec_path=spec_path,
                 verify_script=verify_script,
                 gate_sha256=gate_sha,
+                checker_mode=effective_mode,
             )
         _record_land_finish_event(
             work_dir,
@@ -803,6 +841,7 @@ def land_finish(
             failures=failures,
             gate_sha256=gate_sha,
             gate_sha256_at_begin=gate_sha_at_begin,
+            checker_mode=effective_mode,
         )
         return {
             "status": "VERIFY_FAILED",
@@ -811,6 +850,80 @@ def land_finish(
             "verify_output": _tail(v_text),
             "gate_sha256": gate_sha,
         }, 10
+
+    if use_lite:
+        lite_commit_args = [
+            "commit-step",
+            "--task-id",
+            task_id,
+            "--checkpoint",
+            checkpoint,
+            "--maker-model",
+            maker_model,
+            "--checker-mode",
+            "lite",
+            "--checker-reason",
+            "auto-dev land finish (lite mode)",
+        ]
+        if maker_family:
+            lite_commit_args.extend(["--maker-family", maker_family])
+        c_proc = _run_auto_dev(
+            work_dir,
+            lite_commit_args,
+            plan_path=plan_path,
+            spec_path=spec_path,
+            verify_script=verify_script,
+        )
+        c_text = c_proc.stdout + c_proc.stderr
+        if c_proc.returncode != 0:
+            return _halt_land(
+                work_dir,
+                state,
+                reason="commit-step refused",
+                rollback=False,
+                extra={"commit_output": _tail(c_text, 15)},
+                plan_path=plan_path,
+                spec_path=spec_path,
+                verify_script=verify_script,
+                gate_sha256=gate_sha,
+                checker_mode="lite",
+            )
+        commit_sha = next(
+            (line.split(": ", 1)[1].strip() for line in c_text.splitlines() if line.startswith("COMMITTED: ")),
+            None,
+        )
+        save_land_state(work_dir, None)
+        finish_gate_sha = compute_gate_sha256()
+        elapsed_sec = round(time.time() - t0, 2)
+        _record_land_finish_event(
+            work_dir,
+            plan_path=plan_path,
+            status="COMMITTED",
+            task_id=task_id,
+            failures=failures,
+            gate_sha256=finish_gate_sha,
+            gate_sha256_at_begin=gate_sha_at_begin,
+            commit=commit_sha,
+            elapsed_sec=elapsed_sec,
+            checker_mode="lite",
+            review_fields={"decision": "SKIPPED", "provenance": "NONE"},
+        )
+        return {
+            "status": "COMMITTED",
+            "task_id": task_id,
+            "title": state.get("title"),
+            "commit": commit_sha,
+            "checker_mode": "lite",
+            "decision": "SKIPPED",
+            "provenance": "NONE",
+            "tokens": {"input": None, "output": None},
+            "notes": [],
+            "elapsed_sec": elapsed_sec,
+            "gate_sha256": finish_gate_sha,
+            "gate_sha256_at_begin": gate_sha_at_begin,
+        }, 0
+
+    assert api_key is not None
 
     # 2-3. review-input -> Checker -> record-review
     review_res = _run_review_stage(
@@ -968,12 +1081,14 @@ def land_finish(
         commit=commit_sha,
         elapsed_sec=elapsed_sec,
         review_fields=review_event_fields,
+        checker_mode="full",
     )
     return {
         "status": "COMMITTED",
         "task_id": task_id,
         "title": state.get("title"),
         "commit": commit_sha,
+        "checker_mode": "full",
         "decision": decision,
         "provenance": review_res["provenance"],
         "tokens": review_res["tokens"],

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from auto_developer.verifier.candidate import RedTestVerifier, RedVerificationResult
 from auto_developer.verifier.config import (
+    DEFAULT_CHECKER_MODE,
     DEFAULT_VERIFY_TIMEOUT_SEC,
     RED_FIRST_FILE_TIMEOUT_SEC,
     find_changed_test_files,
     is_red_first_task,
     is_target_python_test_file,
+    parse_checker_mode_from_text,
+    resolve_checker_mode,
     resolve_red_first_mode,
     resolve_verify_timeout,
 )
@@ -19,6 +22,7 @@ from auto_developer.verifier.sandbox import _LINUX_PROC_DIR, _reset_sandbox_back
 from auto_developer.verifier.trivial_red import check_trivial_red_ast
 
 __all__ = [
+    "DEFAULT_CHECKER_MODE",
     "DEFAULT_VERIFY_TIMEOUT_SEC",
     "RED_FIRST_FILE_TIMEOUT_SEC",
     "_LINUX_PROC_DIR",
@@ -30,6 +34,8 @@ __all__ = [
     "find_changed_test_files",
     "is_red_first_task",
     "is_target_python_test_file",
+    "parse_checker_mode_from_text",
+    "resolve_checker_mode",
     "resolve_red_first_mode",
     "resolve_verify_timeout",
     "verify_red_first_tests",

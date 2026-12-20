@@ -97,7 +97,8 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | `--task-id TASK_ID` | Yes | - | Task ID to commit |
 | `--checkpoint CHECKPOINT` | No | - | Optional checkpoint commit hash to verify |
 | `--maker-model MAKER_MODEL` | Yes | - | Model identifier for Maker |
-| `--checker-model CHECKER_MODEL` | Yes | - | Model identifier for Checker |
+| `--checker-model CHECKER_MODEL` | No | - | Model identifier for Checker (required in full mode) |
+| `--checker-mode CHECKER_MODE` | No | `full` | Checker mode: full (default, cross-family review required) or lite (only when '# auto-dev: checker=optional') |
 | `--maker-family MAKER_FAMILY` | No | - | Explicit model family for Maker |
 | `--checker-family CHECKER_FAMILY` | No | - | Explicit model family for Checker |
 | `--maker-delegate-model MODEL[=FAMILY]` | No | - | Model identifier (with optional =family) to which Maker delegated code/test writing (repeatable) |

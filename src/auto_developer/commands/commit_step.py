@@ -25,6 +25,62 @@ from auto_developer.manifest import (
     check_team_declared_models,
 )
 from auto_developer.metrics import MetricsLog
+from auto_developer.verifier import parse_checker_mode_from_text, resolve_checker_mode
+
+
+def _validate_lite_mode_allowed(
+    work_dir: Path,
+    verify_script_path: Path,
+    chk_ref: str,
+    team_ctx: TeamContext | None,
+) -> str | None:
+    """LAND-8: Return an error message if `--checker-mode lite` is disallowed, else None."""
+    if team_ctx is not None:
+        return "Lite mode is not allowed in team worktrees."
+
+    resolved_root = work_dir.resolve()
+    candidate = (
+        verify_script_path if verify_script_path.is_absolute() else (resolved_root / verify_script_path)
+    )
+    try:
+        resolved_script = candidate.resolve()
+    except (OSError, RuntimeError) as exc:
+        return f"Lite mode denied: failed to resolve verify script '{verify_script_path}': {exc}"
+    if not resolved_script.is_relative_to(resolved_root):
+        return f"Lite mode denied: verify script '{verify_script_path}' is outside the repository."
+    rel_posix = resolved_script.relative_to(resolved_root).as_posix()
+
+    show_proc = subprocess.run(
+        ["git", "show", f"{chk_ref}:{rel_posix}"],
+        cwd=work_dir,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if show_proc.returncode != 0:
+        return f"Lite mode denied: '{rel_posix}' does not exist in checkpoint {chk_ref}."
+    try:
+        cp_mode = parse_checker_mode_from_text(show_proc.stdout, source_label=f"{chk_ref}:{rel_posix}")
+    except ValueError as exc:
+        return f"Lite mode denied: {exc}"
+    if cp_mode != "optional":
+        return (
+            f"Lite mode denied: '{rel_posix}' at checkpoint {chk_ref} does not declare "
+            "'# auto-dev: checker=optional'."
+        )
+
+    if not resolved_script.is_file():
+        return f"Lite mode denied: '{rel_posix}' is missing in the working tree."
+    try:
+        wt_mode = resolve_checker_mode(resolved_script)
+    except ValueError as exc:
+        return f"Lite mode denied: {exc}"
+    if wt_mode != "optional":
+        return (
+            f"Lite mode denied: '{rel_posix}' in working tree does not declare "
+            "'# auto-dev: checker=optional'."
+        )
+    return None
 
 
 def run_commit_step(ctx: CommandContext) -> int:
@@ -85,7 +141,16 @@ def run_commit_step(ctx: CommandContext) -> int:
         )
         return 4
 
-    # Checker Policy 検査 (機能XXX.1 / AGENTS.md Rule 6 / DX-7 / GATE-6 / TEAM-34)
+    # Checker Policy 検査 (機能XXX.1 / AGENTS.md Rule 6 / DX-7 / GATE-6 / TEAM-34 / LAND-8)
+    checker_mode = str(getattr(args, "checker_mode", "full") or "full")
+    if checker_mode not in ("full", "lite"):
+        print(f"ERROR: Invalid --checker-mode '{checker_mode}': must be 'full' or 'lite'.", file=sys.stderr)
+        return 2
+
+    if checker_mode == "full" and not args.checker_model:
+        print("ERROR: --checker-model is required when --checker-mode is 'full'.", file=sys.stderr)
+        return 2
+
     maker_delegates, delegate_explicit_families, delegate_err = _parse_maker_delegate_models(
         args.maker_delegate_model
     )
@@ -93,10 +158,147 @@ def run_commit_step(ctx: CommandContext) -> int:
         print(f"PRE-FLIGHT MODEL POLICY ERROR (--maker-delegate-model): {delegate_err}", file=sys.stderr)
         return 2
 
+    maker_fam, maker_fam_source, _ = resolve_model_family_safe(args.maker_model, args.maker_family)
+    if checker_mode == "lite":
+        lite_event_base: dict[str, Any] = {
+            "task_id": args.task_id,
+            "checker_mode": "lite",
+            "checker_decision": "SKIPPED",
+            "checker_model": "none",
+            "checker_family": "none",
+            "checker_family_source": "none",
+            "maker_model": args.maker_model,
+            "maker_family": maker_fam,
+            "maker_family_source": maker_fam_source,
+        }
+        verify_script_path = args.verify_script or (work_dir / "scripts" / "verify_local.sh")
+        lite_err = _validate_lite_mode_allowed(work_dir, verify_script_path, chk_ref, team_ctx)
+        if lite_err is not None:
+            print(f"CHECKER_POLICY_VIOLATION: {lite_err}", file=sys.stderr)
+            metrics.record_event(
+                "commit_step",
+                result="CHECKER_POLICY_VIOLATION",
+                commit=None,
+                **lite_event_base,
+            )
+            return 4
+
+        commit_evidence = evidence_store.get_evidence(args.task_id)
+        if commit_evidence is None:
+            print(
+                f"EVIDENCE ERROR: No valid verification evidence found for task {args.task_id}.",
+                file=sys.stderr,
+            )
+            metrics.record_event(
+                "commit_step",
+                result="EVIDENCE_ERROR",
+                commit=None,
+                **lite_event_base,
+            )
+            return 3
+
+        if not git_guard.check_protected_files_untouched(chk_ref):
+            evidence_store.clear_evidence(task_id=args.task_id)
+            print(
+                f"CIRCUIT BREAKER: Protected file modified since {chk_ref}",
+                file=sys.stderr,
+            )
+            metrics.record_event(
+                "commit_step",
+                result="CIRCUIT_BREAKER",
+                commit=None,
+                **lite_event_base,
+            )
+            return 10
+
+        current_tree_sha = git_guard.get_working_tree_sha()
+        secret_files = git_guard.find_secret_files_in_tree(chk_ref, current_tree_sha)
+        if secret_files:
+            print(
+                f"SECRET_FILE_IN_COMMIT: {', '.join(secret_files)} — remove or add to .gitignore before committing.",
+                file=sys.stderr,
+            )
+            metrics.record_event(
+                "commit_step",
+                result="SECRET_FILE_IN_COMMIT",
+                commit=None,
+                **lite_event_base,
+            )
+            return 4
+
+        current_spec_sha = git_guard.get_spec_sha(spec_path)
+        if not evidence_store.verify_and_consume(
+            task_id=args.task_id,
+            checkpoint=args.checkpoint,
+            expected_tree_sha=current_tree_sha,
+            expected_spec_sha=current_spec_sha,
+        ):
+            print(
+                f"EVIDENCE ERROR: No valid verification evidence found for task {args.task_id} matching current tree/spec. "
+                "Evidence missing or working tree/spec was tampered after verify-step.",
+                file=sys.stderr,
+            )
+            metrics.record_event(
+                "commit_step",
+                result="EVIDENCE_ERROR",
+                commit=None,
+                **lite_event_base,
+            )
+            return 3
+
+        commit_hash = git_guard.commit_task(target, tree_sha=current_tree_sha)
+        committed_tree = git_guard.get_commit_tree_sha("HEAD")
+        if committed_tree != current_tree_sha:
+            print(
+                f"FATAL INVARIANT BREACH: Committed tree {committed_tree} does not match verified tree {current_tree_sha}!",
+                file=sys.stderr,
+            )
+            metrics.record_event(
+                "commit_step",
+                result="EVIDENCE_ERROR",
+                commit=commit_hash,
+                **lite_event_base,
+            )
+            return 3
+
+        lite_checker_info: dict[str, Any] = {
+            "mode": "lite",
+            "decision": "SKIPPED",
+            "provenance": "NONE",
+            "reason": args.checker_reason or "lite mode (no checker)",
+            "model": "none",
+            "family": "none",
+            "maker_model": args.maker_model,
+            "maker_family": maker_fam,
+            "maker_family_source": maker_fam_source,
+        }
+        if maker_delegates:
+            lite_checker_info["maker_delegates"] = maker_delegates
+        evidence_store.archive_record(
+            task_id=args.task_id,
+            status="COMPLETED",
+            commit_info={
+                "hash": commit_hash,
+                "sha": commit_hash,
+                "commit_sha": commit_hash,
+                "tree_sha": committed_tree,
+                "tree_verified": True,
+            },
+            checker_info=lite_checker_info,
+            team_profile=None,
+        )
+        metrics.record_event(
+            "commit_step",
+            result="COMMITTED",
+            commit=commit_hash,
+            **lite_event_base,
+        )
+        print(f"COMMITTED: {commit_hash}")
+        return 0
+
     declared_decision = (
         args.checker_decision.strip().upper() if args.checker_decision is not None else None
     )
-    maker_fam, maker_fam_source, _ = resolve_model_family_safe(args.maker_model, args.maker_family)
     checker_fam, checker_fam_source, _ = resolve_model_family_safe(
         args.checker_model, args.checker_family
     )

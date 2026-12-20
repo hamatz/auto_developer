@@ -80,6 +80,40 @@ def resolve_red_first_mode(script_path: Path | None) -> str:
     return DEFAULT_RED_FIRST_MODE
 
 
+DEFAULT_CHECKER_MODE = "required"
+
+
+CHECKER_MODES = frozenset({"required", "optional"})
+
+
+CHECKER_DIRECTIVE_RE = re.compile(r"^\s*#\s*auto-dev:\s*checker\s*=\s*(.*?)\s*$")
+
+
+def parse_checker_mode_from_text(text: str, source_label: str = "verify script") -> str:
+    """検証スクリプト本文の先頭 20 行から `# auto-dev: checker=<required|optional>` を解決する。"""
+    lines = text.splitlines()[:VERIFY_TIMEOUT_DIRECTIVE_SCAN_LINES]
+    for line in lines:
+        match = CHECKER_DIRECTIVE_RE.match(line)
+        if not match:
+            continue
+        raw_val = match.group(1).strip()
+        if raw_val not in CHECKER_MODES:
+            raise ValueError(
+                f"Invalid '# auto-dev: checker=' value '{raw_val}' in {source_label}: "
+                "must be one of required, optional."
+            )
+        return raw_val
+    return DEFAULT_CHECKER_MODE
+
+
+def resolve_checker_mode(script_path: Path | None) -> str:
+    """検証スクリプト先頭 20 行以内の `# auto-dev: checker=<required|optional>` を解決する。"""
+    if script_path is not None and script_path.exists() and script_path.is_file():
+        text = script_path.read_text(encoding="utf-8", errors="replace")
+        return parse_checker_mode_from_text(text, source_label=str(script_path))
+    return DEFAULT_CHECKER_MODE
+
+
 def is_red_first_task(title: str) -> bool:
     """タスクの題名が Red-First の対象（`Red-First` または `Red:` を含む）か判定する。"""
     return "Red-First" in title or "Red:" in title

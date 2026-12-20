@@ -20,6 +20,7 @@ def run_land(ctx: CommandContext) -> int:
         payload, rc = land_begin(
             ctx.work_dir,
             plan_path=args.plan,
+            verify_script=args.verify_script,
             after_human_decision=bool(args.after_human_decision),
         )
     elif subcmd == "finish":
