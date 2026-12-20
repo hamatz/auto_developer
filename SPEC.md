@@ -58,7 +58,7 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - **INV-9 担当範囲を越えない**: チームとして作業するとき、担当範囲（`owns`）外のファイルを変更した作業は確定させず隔離する。
 - **INV-10 判定は申告ではなく出力から**: 査読の判定は、Checker の出力そのものから機械的に読み取り、記録の後に出力・差分が変わっていないことを確定の直前に確かめる。エージェントが申告した判定だけでは、確定させない（GATE-5〜7）。
 - **INV-11 表示は記録から**: 状態の表示（`status`、ダッシュボード）は、Auto Developer 自身が書いた記録（イベントログ、Evidence と査読の記録、ジョブとチームの状態、Git）と計画ファイルから作る。エージェントが進み具合を自己申告で書いたファイルを、表示の元にしない。計画ファイルの完了の印は、記録と照らし合わせて示す。
-- **INV-12 Spec Compiler は契約を書かない。受付は、承認・検査・査読がそろったときだけ書く**: Spec Compiler（`auto-dev compile`）は、SPEC.md・PLAN.md・`teams.json`・保護ファイルを作成・変更・削除しない。出力は標準出力と `.dev/compile/` の下の下書きだけとする。下書きを契約にするのは、人間が読んで承認し、人間がコミットしたときだけである。受付（`auto-dev intake`）は、利用者の承認の記録（承認した要約のハッシュ）・決定的な検査・別系統のモデルの査読（APPROVE、来歴つき、今のファイルに対するもの）がそろったときだけ、`intake adopt` で、まだ SPEC.md・PLAN.md のないワークスペースに SPEC.md・PLAN.md を書いてコミットする（INTAKE-6）。すでにあるものは書き換えない。
+- **INV-12 Spec Compiler は契約を書かない。受付は、承認・検査・査読がそろったときだけ書く**: Spec Compiler（`auto-dev compile`）は、SPEC.md・PLAN.md・`teams.json`・保護ファイルを作成・変更・削除しない。出力は標準出力と `.dev/compile/` の下の下書きだけとする。下書きを契約にするのは、人間が読んで承認し、人間がコミットしたときだけである。受付（`auto-dev intake`）は、Full モードでは「利用者の承認の記録（承認した要約のハッシュ）・決定的な検査・別系統のモデルの査読（APPROVE、来歴つき、今のファイルに対するもの）がそろったとき」、Lite モードでは「利用者が Lite モードを明示して承認した記録（`mode: "lite"`）と決定的な検査がそろったとき」だけ、`intake adopt` で、まだ SPEC.md・PLAN.md のないワークスペースに SPEC.md・PLAN.md を書いてコミットする（INTAKE-6・INTAKE-9）。すでにあるものは書き換えない。
 
 ## 4. 機能要件（実装済み）
 
@@ -1063,6 +1063,17 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
   - スキル `ad-intake`: `scripts/auto_dev.py`（`ad-land` と同じく同梱の `lib` で auto-dev を動かす）と `SKILL.md`。`SKILL.md` は、入口の選び方（EGM の最終の設計書なら `intake start --design`、`design_draft.md` は使わない、`DESIGN_IS_DRAFT` のときは最終の設計書を求める。設計書がなければ対話）、設計書の読み方（日付つきの `Notes (YYYY-MM-DD)` の節も読む、設計書が正）、brief の形、承認（App の確認が利用者の承認）、下書きの形（題名と Red の 60 文字）、検査、査読の結果ごとにすること（`QUESTIONS_PENDING` のときは質問を利用者に回す、質問の答えで brief が変われば承認し直す）、採用、`intake goal` と新しい会話での `/goal`、守ること（鍵を読まない、受付の記録を書かない、利用者の代わりに承認しない）を書く。
   - 守りのフック（PLUG-2 の `guard.py`）: `run_command` のコマンドに `intake approve` を含めば `{"decision": "force_ask", "reason": ...}`（App が必ず利用者に確認を出す）。`write_file`・`edit_file` で、パスが `.dev/intake/<名前>/` の直下の `approval.json`・`review.json`・`design.json`、または `.dev/intake/<名前>/reviews/` の下なら `deny`。`run_command` で、コマンドが `.dev/intake` とそれらの名前（か `reviews`）に触れ、書き込みに見える操作（PLUG-2 と同じ）を含めば `deny`。判定の順は PLUG-5 のとおり（止める判定をすべて先に、`intake approve` の確認を最後に）。
   - `plugin.json` の説明と提案の文、`README.md` に受付を足す。
+- [x] **PLUG-5 守りの判定の順（AUD-1036）**: 守りのフック（`plugin/scripts/guard.py`）の `run_command` の判定は、次の順にする。止める判定（`deny`）をすべて行ってから、最後に `intake approve` の確認（`force_ask`）を返す。
+  1. 鍵のファイルに触れる（PLUG-2）→ `deny`。
+  2. 受付の記録に書き込みに見える操作（PLUG-4）→ `deny`。
+  3. プラグインのフォルダ・`.gemini/config/plugins`・`nightly_evidence` に触れ、書き込みに見える操作（PLUG-2）→ `deny`。
+  4. `intake approve` を含む → `force_ask`。
+  - たとえば `intake approve` に `; rm -rf ~/.gemini/config/plugins/<名前>` や `&& echo x > .git/nightly_evidence/land_state.json` をつないだコマンドは `deny`。`intake approve` だけのコマンド（`2>&1` つきを含む）と、読むだけの操作をつないだものは、今までどおり `force_ask`。
+- [x] **PLUG-6 `ad-intake` のスキルの型**: `plugin/skills/ad-intake/SKILL.md` を、`intake check` が求める形が分かる文に書き直す。
+  - 型: `<!-- template: brief -->`・`<!-- template: spec -->`・`<!-- template: plan -->` の行の直後に、それぞれ ` ```markdown ` で囲んだ brief.md・draft/SPEC.md・draft/PLAN.md の型を置く。型の中の `<…>` は書き手が埋める所で、`<PREFIX>` は要件の ID の頭（英大文字）。型の `<PREFIX>` を英大文字の語に、ほかの `<…>` を任意の語に置き換え、承認してから `intake check` を動かすと `OK` になる（テストで確かめる）。型には未決の印を書かない。
+  - brief の型は、シナリオの表（`| S-1 | … | … |`）を含む。SPEC の型は、要件の行（`- [ ] **<PREFIX>-1 <名前>**: …（シナリオ: S-1）`）と受け入れ基準、`不変条件` の節を含む。PLAN の型は、`## 現在の目標` と `## ステップ`、ステップの行（`- [ ] 1. …（Red: …）（<PREFIX>-1）`）を含む。題名と Red の中がそれぞれ 60 文字までであることを書く。
+  - 結果ごとにすること: `DESIGN_IS_DRAFT`・`ERROR`（start）、`OK`・`NG`（check）、`APPROVE`・`REJECT`（質問があれば利用者に聞き、brief を直して承認し直してから次の査読）・`QUESTIONS_PENDING`・`NG`・`NO_API_KEY`・`ERROR`（review）、`ADOPTED`・`NOT_ADOPTED`・`ALREADY_EXISTS`・`ERROR`（adopt）、`intake goal` と新しい会話での `/goal`。判定の名前は `APPROVE`・`REJECT`（`APPROVED`・`REJECTED` と書かない）。
+  - そのほか: 利用者の言葉で、平易に話す。brief とシナリオを見せ、SPEC・PLAN は求められなければ見せない。パスはスキルのフォルダから見たもの（`python3 scripts/auto_dev.py …`）。入口の選び方と設計書の読み方（`design_draft.md` は使わない、`Notes (YYYY-MM-DD)` の節も読む、設計書が正）と、守ること（PLUG-4）は今までどおり書く。
 
 ### 4.16 INTAKE — 受付
 
@@ -1107,35 +1118,68 @@ v0.8.0 までの開発ログ形式の SPEC（機能A〜YYY）は docs/history/SP
 - [x] **INTAKE-7 `/goal` への指示書（`auto-dev intake goal --name <名前>`）**: 採用の後に、Antigravity の `/goal` に渡す文を出す。
   - `docs/intake/<名前>/review.json`・SPEC.md・PLAN.md がそろい、SPEC.md の SHA-256 が採用した査読の記録の `spec_sha256` と同じでなければ、`NOT_ADOPTED` で終了コード 3。
   - 結果: JSON（`status` が `OK`、`goal`（文）、`steps_total`・`steps_open`（PLAN の `- [ ]`・`- [x]` のステップの数と、そのうち `- [ ]` の数））で終了コード 0。文は、PLAN.md の未完了のステップを ad-land スキルの手順で 1 つずつ実装する（`land begin` で始め `land finish` で終える）、`land begin` が `ALL_DONE` を返したら完了、`HALTED`・`NO_API_KEY`・人間の判断を求める結果が出たら止めて利用者の言葉で報告する、SPEC.md・`scripts/verify_local.sh`・`tests/immunity/` は変えない、を含む。
+- [x] **INTAKE-8 採用のやり直しで漏らさない**: `intake adopt`（INTAKE-6）は、`scripts/verify_local.sh` と `tests/test_smoke.py` が作業ツリーにあって、HEAD のコミットにまだ入っていない（ステージにだけあるものを含む）ときは、今回書いたものでなくてもコミットの対象に入れ、結果の `files` に並べる。HEAD のコミットにすでに入っているものは、今までどおり触らない（書き換えず、コミットの対象にも入れない）。
+  - これで、1 回目の採用がコミットの手前で失敗した（例: Git の作者がない）後のやり直しで、検証スクリプトと雛形のテストがコミットに入る。
+  - HEAD に入っているかは、ファイル名を NUL で区切る Git のコマンドで確かめる（GATE-19）。
 
 ## 5. 次のリリース（v0.13.0）で追加する要件
 
 <!-- v0.13 は刷新の版。方向とフェーズごとの進み具合は docs/contracts/v0.13-draft.md、フェーズごとの影響分析と設計の判断は docs/contracts/phaseNN.md。
-     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計した（RPT-20）。Phase 115 は工場の外の受付の試し（experiments/p115）。Phase 116 で受付の中核を auto-dev の側に置き（4.16 INTAKE）、Phase 117 で最終の設計書を受付の入口に足した（CMP-21・INTAKE-5）。Phase 118 で受付の採用とプラグインへの組み込み（INTAKE-6・7、RPT-22、PLUG-4）。Phase 119 で、App で試す前の手直し。 -->
+     Phase 109・110 は工場の外の試し（experiments/p109・p110）。Phase 111 で着地を auto-dev の側に置き（4.14 LAND）、Phase 112 でプラグインに組み立てた（4.15 PLUG）。Phase 113 で着地の記録を集計した（RPT-20）。Phase 115 は工場の外の受付の試し（experiments/p115）。Phase 116 で受付の中核を auto-dev の側に置き（4.16 INTAKE）、Phase 117 で最終の設計書を受付の入口に足した（CMP-21・INTAKE-5）。Phase 118 で受付の採用とプラグインへの組み込み（INTAKE-6・7、RPT-22、PLUG-4）。Phase 119 で受付の守りの順とスキルの型を直した（PLUG-5・6、INTAKE-8）。Phase 120 で初回確認つきの 2 段階安全モード（Lite モード）を入れる。 -->
 
-### 5.1 Phase 119 — 受付の守りの順と、スキルの型
+### 5.1 Phase 120 — Lite モード（初回確認つきの 2 段階安全モード）
 
-<!-- Phase 118 の確認で見つけた 3 つを、App で受付を試す前に直す（人間、2026-12-13）。
-     AUD-1036: 守りのフックが、`intake approve` とプラグインを消す操作をつないだコマンドを、止めずに確認だけにしていた（準備の SPEC の判定の順の誤り）。
-     工場が書いた `ad-intake` の SKILL.md に、`intake check` が求める形（シナリオの表・要件の行・ステップの形）がなく、判定の名前が違っていた（準備の SPEC が形を求めていなかった）。
-     採用のやり直しで、検証スクリプトなどがコミットから漏れる（Checker の NOTE）。影響分析と設計の判断は docs/contracts/phase119.md を参照。 -->
+<!-- 3 段構えの第 1 段（2026-12-20）。API キーがない環境でも、利用者の初回確認を経て Lite モード（別 AI 査読なし、Red-First・自動検証・保護ファイル・2 回失敗時の隔離は有効）で受付〜着地まで完走できるようにする。保護ファイル `scripts/verify_local.sh` の `# auto-dev: checker=optional` で許可し、後から API キーを置けば自動で Full モードへ昇格する。同系統モデルによる偽承認（INV-6 違反）は許さない。影響分析と設計の判断は docs/contracts/phase120.md を参照。 -->
 
-- [ ] **PLUG-5 守りの判定の順（AUD-1036）**: 守りのフック（`plugin/scripts/guard.py`）の `run_command` の判定は、次の順にする。止める判定（`deny`）をすべて行ってから、最後に `intake approve` の確認（`force_ask`）を返す。
-  1. 鍵のファイルに触れる（PLUG-2）→ `deny`。
-  2. 受付の記録に書き込みに見える操作（PLUG-4）→ `deny`。
-  3. プラグインのフォルダ・`.gemini/config/plugins`・`nightly_evidence` に触れ、書き込みに見える操作（PLUG-2）→ `deny`。
-  4. `intake approve` を含む → `force_ask`。
-  - たとえば `intake approve` に `; rm -rf ~/.gemini/config/plugins/<名前>` や `&& echo x > .git/nightly_evidence/land_state.json` をつないだコマンドは `deny`。`intake approve` だけのコマンド（`2>&1` つきを含む）と、読むだけの操作をつないだものは、今までどおり `force_ask`。
-- [ ] **INTAKE-8 採用のやり直しで漏らさない**: `intake adopt`（INTAKE-6）は、`scripts/verify_local.sh` と `tests/test_smoke.py` が作業ツリーにあって、HEAD のコミットにまだ入っていない（ステージにだけあるものを含む）ときは、今回書いたものでなくてもコミットの対象に入れ、結果の `files` に並べる。HEAD のコミットにすでに入っているものは、今までどおり触らない（書き換えず、コミットの対象にも入れない）。
-  - これで、1 回目の採用がコミットの手前で失敗した（例: Git の作者がない）後のやり直しで、検証スクリプトと雛形のテストがコミットに入る。
-  - HEAD に入っているかは、ファイル名を NUL で区切る Git のコマンドで確かめる（GATE-19）。
-- [ ] **PLUG-6 `ad-intake` のスキルの型**: `plugin/skills/ad-intake/SKILL.md` を、`intake check` が求める形が分かる文に書き直す。
-  - 型: `<!-- template: brief -->`・`<!-- template: spec -->`・`<!-- template: plan -->` の行の直後に、それぞれ ` ```markdown ` で囲んだ brief.md・draft/SPEC.md・draft/PLAN.md の型を置く。型の中の `<…>` は書き手が埋める所で、`<PREFIX>` は要件の ID の頭（英大文字）。型の `<PREFIX>` を英大文字の語に、ほかの `<…>` を任意の語に置き換え、承認してから `intake check` を動かすと `OK` になる（テストで確かめる）。型には未決の印を書かない。
-  - brief の型は、シナリオの表（`| S-1 | … | … |`）を含む。SPEC の型は、要件の行（`- [ ] **<PREFIX>-1 <名前>**: …（シナリオ: S-1）`）と受け入れ基準、`不変条件` の節を含む。PLAN の型は、`## 現在の目標` と `## ステップ`、ステップの行（`- [ ] 1. …（Red: …）（<PREFIX>-1）`）を含む。題名と Red の中がそれぞれ 60 文字までであることを書く。
-  - 結果ごとにすること: `DESIGN_IS_DRAFT`・`ERROR`（start）、`OK`・`NG`（check）、`APPROVE`・`REJECT`（質問があれば利用者に聞き、brief を直して承認し直してから次の査読）・`QUESTIONS_PENDING`・`NG`・`NO_API_KEY`・`ERROR`（review）、`ADOPTED`・`NOT_ADOPTED`・`ALREADY_EXISTS`・`ERROR`（adopt）、`intake goal` と新しい会話での `/goal`。判定の名前は `APPROVE`・`REJECT`（`APPROVED`・`REJECTED` と書かない）。
-  - そのほか: 利用者の言葉で、平易に話す。brief とシナリオを見せ、SPEC・PLAN は求められなければ見せない。パスはスキルのフォルダから見たもの（`python3 scripts/auto_dev.py …`）。入口の選び方と設計書の読み方（`design_draft.md` は使わない、`Notes (YYYY-MM-DD)` の節も読む、設計書が正）と、守ること（PLUG-4）は今までどおり書く。
+- [ ] **INTAKE-9 受付の Lite モード承認・採用・`/goal` 指示書**:
+  - `auto-dev intake approve --name <名前> [--mode full|lite]`（既定 `full`、それ以外は終了コード 2）:
+    - `approval.json` に `"mode": "full" | "lite"` を記録する。既存の `approval.json` に `mode` がない場合は読み取り時に `"full"` とみなす。`mode` が `"full"`・`"lite"` 以外（非文字列を含む）なら「壊れた承認の記録」（INTAKE-4）とする。
+    - 戻り値 JSON に `mode` を含め、`intake_approve` イベントにも `mode` を足す（INV-8）。
+  - `auto-dev intake adopt --name <名前>`（INTAKE-6・INTAKE-8 の拡張）:
+    - `approval.json` の `mode` が `"full"`（または省略）のときは従来どおり（`review.json` の `APPROVE`・来歴・ハッシュ一致が必須）。
+    - `mode` が `"lite"` のときは、`intake check`（INTAKE-2・INTAKE-5）が通り、`approval.json` が壊れておらず `brief_sha256` が今の `brief.md` と一致していれば、`review.json` なしで採用を許可する。
+    - Lite モード採用時に新しく作る `scripts/verify_local.sh` には、`# auto-dev: red-first=enforce` に加えて先頭 20 行の中に `# auto-dev: checker=optional` の行を入れる（保護ファイル）。`docs/intake/<名前>/` には `review.json`・`review.txt` を書かず、`brief.md`・`approval.json`・`design.json`（あれば）に加えて `adopted.json` を書く。
+    - Full・Lite 共通で `docs/intake/<名前>/adopted.json`（`name`・`mode`・`approval_seq`・`spec_sha256`・`plan_sha256`・`brief_sha256`）を書き、コミット対象に含める。
+    - コミットメッセージは、Full モードは従来どおり、Lite モードは `受付: <名前>（承認 <番号>・brief <SHA-256 の先頭 12 文字>、Lite モード・査読なし）`。
+    - 戻り値 JSON に `"mode": mode` を足し、`intake_adopt` イベントに `mode`（Lite のとき `review_seq: 0`）を足す（INV-8）。
+  - `auto-dev intake goal --name <名前>`（INTAKE-7 の拡張）:
+    - `docs/intake/<名前>/adopted.json` があればそこから `spec_sha256` と `mode` を読んで `SPEC.md` と照合する（なければ従来の `docs/intake/<名前>/review.json` から読み、`mode` は `"full"` とする後方互換）。
+    - 戻り値 JSON に `"mode": mode` を含める。Lite モードのときは指示文に「API キーがない場合は Lite モードで着地する」旨を添え、INTAKE-7 の必須文言はすべて維持する。
+  - `docs/cli.md` を作り直す（DX-4）。
+- [ ] **LAND-8 保護設定に基づく着地の Lite モード（`# auto-dev: checker=optional`）**:
+  - 検証スクリプトの設定（`src/auto_developer/verifier/config.py`）: `resolve_checker_mode(script_path)` を追加し、先頭 20 行の `# auto-dev: checker=<required|optional>` を読む。行がなければ `"required"`。2 つ以外なら `ValueError`（終了コード 2）。
+  - `auto-dev commit-step`（`src/auto_developer/cli.py`・`src/auto_developer/commands/commit_step.py`）:
+    - `--checker-mode full|lite`（既定 `full`）を追加する。`--checker-model` は省略可にし、`--checker-mode full` で `--checker-model` が未指定なら終了コード 2 とする（既定の `full` モードの挙動と免疫テスト `tests/immunity/test_immunity_checker_policy.py` は一切変えない）。
+    - `--checker-mode lite` は次のすべてを満たすときだけ許可し、1 つでも欠ければ `CHECKER_POLICY_VIOLATION:` を出して終了コード 4（HEAD・PLAN.md・Evidence 不変）とする:
+      1. チームの worktree（`team_ctx is not None`）でないこと。
+      2. 検証スクリプト（`--verify-script` または `scripts/verify_local.sh`）が、**チェックポイント `chk_ref` のコミットの中**（`git show <chk_ref>:<rel_path>`。相対パスでリポジトリ内にあること）と**今の作業ツリー**の両方で `# auto-dev: checker=optional` を宣言していること。
+    - `--checker-mode lite` でも、Fail-Fast（`fail_counts["total"] >= 2`）・保護ファイル検査・機密ファイル検査（INV-5）・Evidence の Tree SHA / SPEC SHA 照合と消費は Full モードと完全に同じように行う。
+    - Lite コミット時は、`record-review` の照合と異系統モデル検査をスキップし、監査レコードの `checker` に `{"mode": "lite", "decision": "SKIPPED", "provenance": "NONE", "reason": ..., "model": "none", "family": "none", "maker_model": ..., "maker_family": ..., "maker_family_source": ...}` を、イベント `commit_step` に `checker_mode="lite"`, `checker_decision="SKIPPED"`, `checker_model="none"`, `checker_family="none"` を記録する。
+  - `auto-dev land begin` / `auto-dev land finish`（`src/auto_developer/land.py`）:
+    - `verify_script_path = verify_script or (work_dir / "scripts" / "verify_local.sh")` の `resolve_checker_mode` を読む（不正な値なら `ERROR` で終了コード 2）。
+    - `land begin`: `BEGUN`・`IN_PROGRESS` の戻り値 JSON に `checker_mode`（API キーがあれば `"full"`、なく `checker=optional` なら `"lite"`、それ以外は `"full"`）を足す。
+    - `land finish`:
+      - API キーが **ある** ときは、`checker=optional` でも自動で Full モード（異系統 Checker を呼ぶ）。コミット時の JSON と `land_finish` イベントに `checker_mode: "full"` を足す。
+      - API キーが **ない** とき、`checker=required`（既定）なら従来どおり `NO_API_KEY`（終了コード 2）。`checker=optional` なら **Lite モード** で `verify-step` を実行し、合格したら Checker を呼ばずに `commit-step --checker-mode lite` でコミットする（`verify-step` 失敗時の 1 回目 `VERIFY_FAILED`、2 回目 `HALTED` + `rollback-step` は従来どおり）。
+      - Lite モードでの `COMMITTED` 時は、JSON と `land_finish` イベントに `checker_mode: "lite"`, `decision: "SKIPPED"`, `provenance: "NONE"`（JSON には `tokens: {"input": None, "output": None}`, `notes: []` も含む）を記録し終了コード 0 とする。
+  - `docs/cli.md` を作り直す（DX-4）。
+- [ ] **RPT-23 `land report` に Lite モードの件数を出す**:
+  - `src/auto_developer/land_report.py` の `build_land_report` に次を足す:
+    - `tasks[]` の各タスクに `checker_modes`（そのタスクの `land_finish` イベントの `checker_mode` を重複なく並べたリスト。記録がない過去イベントは含めない）。
+    - `summary` に `lite_commits`（最終状態が `COMMITTED` で、最後の `COMMITTED` イベントの `checker_mode` が `"lite"` のタスク数）。
+    - `intake` に `adopted_lite`（`intake_adopt` イベントのうち `mode == "lite"` の件数）。
+  - `format_land_report` の文字出力では、`summary["lite_commits"] > 0` のときだけ `Summary:` 行の末尾に ` lite=<N>` を、`intake["adopted_lite"] > 0` のときだけ `Intake:` 行の末尾に ` lite=<N>` を足す（どちらも 0 のときは従来の文字出力を変えない）。
+- [ ] **PLUG-7 プラグインの守りとスキルを Lite モードに対応させる**:
+  - `plugin/scripts/guard.py`: `run_command` が `intake approve` に一致して `force_ask` を返すとき、コマンドに `--mode lite`（または `--mode=lite`）が含まれていれば、`reason` に別 AI 査読を行わない Lite モードでの承認であることを明記する（例: `"Auto Developer: confirm Lite mode approval (no cross-family Checker review) only when the user explicitly agreed."`）。PLUG-5 の判定順（すべての `deny` が先、最後に `force_ask`）は変えない。
+  - `plugin/skills/ad-intake/SKILL.md`: PLUG-6 の型（`<!-- template: brief/spec/plan -->`）・必須トークン・禁止語（`APPROVED`・`REJECTED`・`<plugin-root>` を書かない）をすべて保ったまま、次を追記する:
+    - 承認前に API キーの有無を確認する（鍵ファイルは絶対に読まない）。
+    - API キーがない場合は、最初に利用者に「別 AI チェックなしの Lite モード（Red-First・自動検証・保護ファイル・自動退避は有効）で進めるか、API キーを設定して Full モードで進めるか」を確認する。
+    - 利用者が Lite モードを選んだときだけ `intake approve --name <short-name> --mode lite` を使い、`intake check` が `OK` なら `intake review` を飛ばして `intake adopt` → `intake goal` へ進む。
+    - `intake review` が `NO_API_KEY` を返したときも、API キー設定または利用者確認のうえでの `--mode lite` 再承認を案内する。
+  - `plugin/skills/ad-land/SKILL.md`: `land finish` が `COMMITTED` で `checker_mode` が `"lite"` のときは「Lite モード（別 AI 査読なし、Red-First・検証ゲート通過）」であることを利用者の言葉で正直に報告し、API キーを `~/.config/auto-developer/.env` に置けば次回から自動で別 AI チェックが有効になることを案内する。また、`scripts/verify_local.sh` に自分で `checker=optional` を書かないルールを明記する。
+  - テストで、PLUG-6 の型検証が引き続き通ること、禁止語が含まれないこと、`guard.py` の `--mode lite` の `force_ask` 理由と `deny` 優先順を確認する。
 
-`docs/cli.md` は変わらない。
+`docs/cli.md` を作り直す（INTAKE-9・LAND-8。DX-4）。
 
 ## 6. スコープ外
 
