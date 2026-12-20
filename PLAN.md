@@ -78,6 +78,7 @@
   - `tests/test_plug6_intake_skill.py` は `ad-intake/SKILL.md` の型・必須トークン・禁止語を維持すること。
   - `tests/test_plug4_intake_plugin.py`・`tests/test_plug5_guard_order.py` は `guard.py` の判定順を維持すること。
   - `tests/test_rpt20_land_report.py`・`tests/test_rpt22_land_report_intake.py` は 0 件時の文字出力を変えないため影響なし。
+  - `tests/test_rpt22_land_report_intake.py`（`test_no_intake_events_returns_zero_intake_and_omits_text_line`）: 人間承認（2026-12-20）。`report["intake"]` の辞書完全一致を検査しているため、`RPT-23` で追加する `"adopted_lite": 0` の 1 行を期待辞書へ追加する。
   - CLI 引数を変えるステップ（1・2）では `python scripts/gen_cli_reference.py` で `docs/cli.md` を作り直す（DX-4）。
 - 失敗した既存テストがあれば、変えずに止まって報告する。
 - `tests/fixtures/checker_eval/` と `tests/fixtures/checker_notes/` の下は変えない（評価の集まり）。
