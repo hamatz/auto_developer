@@ -84,7 +84,7 @@
 - 免疫テスト（`tests/immunity/**`）は変更しない。
 
 ## ステップ
-- [ ] 1. 受付の Lite モード承認・採用・/goal 指示書を足す（Red: intake approve --mode lite が存在しない）（INTAKE-9）
+- [x] 1. 受付の Lite モード承認・採用・/goal 指示書を足す（Red: intake approve --mode lite が存在しない）（INTAKE-9）
 - [ ] 2. 保護設定に基づく着地の Lite モードを足す（Red: checker=optional でも API キーなしで NO_API_KEY になる）（LAND-8）
 - [ ] 3. land report に Lite モードの件数を出す（Red: land report の JSON に lite_commits と adopted_lite がない）（RPT-23）
 - [ ] 4. プラグインの守りとスキルを Lite モードに対応させる（Red: guard.py の force_ask 理由に Lite モードの案内がない）（PLUG-7）

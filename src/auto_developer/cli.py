@@ -829,6 +829,13 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Intake name ([a-z0-9][a-z0-9-]{0,40})",
     )
+    intake_approve_parser.add_argument(
+        "--mode",
+        type=str,
+        choices=("full", "lite"),
+        default="full",
+        help="Approval mode: full (default) or lite (no cross-family review)",
+    )
     intake_check_parser = intake_subparsers.add_parser(
         "check", help="Validate brief.md, approval.json, draft/SPEC.md, and draft/PLAN.md"
     )

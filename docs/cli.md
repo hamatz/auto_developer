@@ -268,6 +268,7 @@ Auto Developer: Trustworthy Autonomous Pipeline Orchestrator
 | Argument / Option | Required | Default | Description |
 | --- | --- | --- | --- |
 | `--name NAME` | Yes | - | Intake name ([a-z0-9][a-z0-9-]{0,40}) |
+| `--mode MODE` | No | `full` | Approval mode: full (default) or lite (no cross-family review) |
 
 #### `auto-dev intake check`
 

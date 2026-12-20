@@ -24,7 +24,12 @@ def run_intake(ctx: CommandContext) -> int:
             plan_path=args.plan,
         )
     elif subcmd == "approve":
-        payload, rc = intake_approve(ctx.work_dir, name=args.name, plan_path=args.plan)
+        payload, rc = intake_approve(
+            ctx.work_dir,
+            name=args.name,
+            mode=args.mode,
+            plan_path=args.plan,
+        )
     elif subcmd == "check":
         payload, rc = intake_check(ctx.work_dir, name=args.name)
     elif subcmd == "review":

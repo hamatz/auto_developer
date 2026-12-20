@@ -24,6 +24,7 @@ from auto_developer.metrics import MetricsLog
 from auto_developer.runner import parse_checker_decision, parse_checker_notes
 
 INTAKE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,40}$")
+INTAKE_APPROVAL_MODES = frozenset({"full", "lite"})
 MAX_STEP_BODY_LEN = 60
 MAX_STEP_RED_LEN = 60
 MAX_INTAKE_QUESTIONS = 5
@@ -120,6 +121,10 @@ def _read_approval_record(approval_path: Path) -> tuple[dict[str, Any] | None, s
     raw_sha = data.get("brief_sha256")
     if not isinstance(raw_sha, str) or not raw_sha:
         return None, "approval.json is broken: brief_sha256 must be a string"
+    if "mode" in data:
+        raw_mode = data["mode"]
+        if not isinstance(raw_mode, str) or raw_mode not in INTAKE_APPROVAL_MODES:
+            return None, "approval.json is broken: mode must be 'full' or 'lite'"
     return data, None
 
 
@@ -351,12 +356,18 @@ def intake_approve(
     work_dir: Path,
     *,
     name: str,
+    mode: str = "full",
     plan_path: Path | None = None,
 ) -> tuple[dict[str, Any], int]:
-    """Record approval of brief.md with incrementing sequence number (INTAKE-1)."""
+    """Record approval of brief.md with incrementing sequence number (INTAKE-1/9)."""
     err = _validate_name(name)
     if err is not None:
         return {"status": "ERROR", "error": err}, 2
+    if mode not in INTAKE_APPROVAL_MODES:
+        return {
+            "status": "ERROR",
+            "error": f"Invalid approval mode '{mode}': must be 'full' or 'lite'",
+        }, 2
 
     idir = _intake_dir(work_dir, name)
     brief_path = idir / "brief.md"
@@ -381,6 +392,7 @@ def intake_approve(
         "brief_sha256": brief_sha,
         "seq": seq,
         "approved_at": approved_at,
+        "mode": mode,
     }
     idir.mkdir(parents=True, exist_ok=True)
     approval_path.write_text(
@@ -394,6 +406,7 @@ def intake_approve(
         name=name,
         seq=seq,
         brief_sha256=brief_sha,
+        mode=mode,
     )
     return {
         "status": "APPROVED",
